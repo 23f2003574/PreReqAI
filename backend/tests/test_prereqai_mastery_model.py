@@ -11,7 +11,7 @@ def answers(*flags, confidence="medium"):
 
 
 def test_three_lucky_guesses_are_not_mastery_and_four_answers_on_two_questions_are():
-    three, four = m.estimate(answers(True, True, True)), m.estimate(answers(True, True, True, True))
+    three, four = m.estimate(answers(True, True, True)), m.estimate(answers(True, True, True, True, True, True))
     assert three["mastered"] is False and "at least 4" in three["reason"] and three["p"] > 0.9
     assert four["mastered"] is True and four["low"] >= m.MASTERED_LOWER and four["questions_correct"] == 2
 
@@ -67,8 +67,8 @@ def quiz(*rows):
 
 
 def test_profile_mastery_uses_the_estimate_and_old_profiles_load_unchanged():
-    graded = {"graded_attempts": 2, "graded_correct": 2, "graded_streak": 2}
-    item = mastery_on_day_3(quiz(("Calculus", 1, 2, 2, 2, graded), ("Calculus", 2, 2, 2, 2, graded)))[0]
+    graded = {"graded_attempts": 3, "graded_correct": 3, "graded_streak": 3}
+    item = mastery_on_day_3(quiz(("Calculus", 1, 3, 3, 3, graded), ("Calculus", 2, 3, 3, 3, graded)))[0]
     assert item["status"] == "mastered" and item["p_mastery"] >= 0.95 and item["mastery_low"] >= 0.85 and item["mastery_reason"]
     three = mastery_on_day_3(quiz(("Calculus", 1, 2, 2, 2, graded), ("Calculus", 2, 1, 1, 1, {"graded_attempts": 1, "graded_correct": 1, "graded_streak": 1})))[0]
     assert three["status"] == "progressing"
@@ -77,7 +77,7 @@ def test_profile_mastery_uses_the_estimate_and_old_profiles_load_unchanged():
 
 
 def test_the_adaptive_plan_compresses_only_when_the_lower_end_is_high_enough():
-    good = [{"question_id": f"Calculus:{n}", "concept": "Calculus", "graded": True, "correct": True, "confidence": "medium"} for n in (1, 2, 3, 4)]
+    good = [{"question_id": f"Calculus:{n}", "concept": "Calculus", "graded": True, "correct": True, "confidence": "medium"} for n in (1, 2, 3, 1, 2, 3)]
     evidence = adaptive_plan.evidence_from_attempts(good)["Calculus"]
     assert evidence["mastery_low"] >= adaptive_plan.COMPRESS_LOWER and adaptive_plan.decide("Calculus", 10, evidence)[0] == "compress"
     assert adaptive_plan.decide("Calculus", 10, {**evidence, "mastery_low": 0.5})[0] == "keep"

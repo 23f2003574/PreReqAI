@@ -15,6 +15,11 @@ from math import log, sqrt
 
 RETENTION_AT_INTERVAL, MIN_INTERVAL_DAYS, REFRESH_P = 0.90, 1.0, 0.80
 
+DIFFICULTY_GUESS = {"Easy": 1.4, "Medium": 1.0, "Hard": 0.6}  # a question's difficulty scales how likely a right answer is without knowing the concept (an easy one is often got right by elimination) ...
+DIFFICULTY_SLIP = {"Easy": 0.6, "Medium": 1.0, "Hard": 1.6}  # ... and how likely someone who knows it is to miss it (a hard one is missed by knowers too): a right answer to a hard question, and a miss of an easy one, say the most
+MAX_GUESS, MAX_SLIP = 0.60, 0.40
+RUN_WEIGHT = {"Easy": 0.75, "Medium": 1.0, "Hard": 1.25}
+RUN_CONFIDENCE = {"low": 0.75, "medium": 1.0, "high": 1.75}  # a confident right answer is less likely a guess (GUESS high is 0.15, medium 0.25), so it is worth more of a run
 PRIOR, LEARN = 0.30, 0.15
 GUESS = {"low": 0.35, "medium": 0.25, "high": 0.15}
 SLIP = {"low": 0.20, "medium": 0.10, "high": 0.05}
@@ -24,16 +29,18 @@ REPEAT_WEIGHT, QUESTION_CAP = 0.7, 1.5  # the nth answer to the same question mo
 MIN_EFFECTIVE = 3.0  # durable mastery needs at least this many independent answers' worth of evidence once repeats are discounted and capped: four answers on two questions (1.5 + 1.5) reach it, one question asked three or five times plus one other (1.5 + 1) does not
 RECENT_ANSWERS = 2  # durable mastery needs the latest RECENT_ANSWERS answers (in time order) to be correct: a recent miss is evidence the earlier successes may no longer hold
 MAX_CONFIDENT_WRONG = 1  # a learner who was confidently wrong twice has not shown understanding, whatever they answered since (the rule the streak-based mastery had)
+PERFECT_LOWER = 0.66  # a history with no miss must still reach this Wilson lower bound (4 right answers give 0.60, 5 give 0.65, 6 give 0.69; on 400 simulated 60-percent learners a run of 4 let 14 percent through, 6 lets 7 percent). Easy answers count 0.75 of an answer and Hard ones 1.25 (RUN_WEIGHT), low-confidence ones 0.75 and high-confidence ones 1.75 (RUN_CONFIDENCE): a lucky run of correct answers is not enough on its own
 ACCURACY_LOWER, ACCURACY_Z = 0.70, 1.645  # sustained accuracy: the one-sided (95%) Wilson lower bound of the share of graded answers that were correct must reach ACCURACY_LOWER. A learner who is right 60 percent of the time
 # passes the probability test by luck of the draw at some point in thirty answers (33 percent of simulated ones did); a history that contains misses must show it (a 95 percent knower with a slip needs a longer run). A history with no miss is judged as before: four right answers still count, which leaves a 60 percent learner a 0.6**4 chance of a lucky opening run.
 CONFIDENCE_P = {"low": 0.4, "medium": 0.65, "high": 0.9}  # what each stated confidence claims about being right, for the Brier score
 
 
-def update(p, correct, confidence="medium"):
-    """P(knows) after one graded answer."""
+def update(p, correct, confidence="medium", difficulty="Medium"):
+    """P(knows) after one graded answer to a question of the given difficulty (Easy, Medium or Hard; anything else counts as Medium)."""
     confidence = confidence if confidence in GUESS else "medium"
     p = p + (1 - p) * LEARN
-    guess, slip = GUESS[confidence], SLIP[confidence]
+    guess = min(MAX_GUESS, GUESS[confidence] * DIFFICULTY_GUESS.get(difficulty, 1.0))
+    slip = min(MAX_SLIP, SLIP[confidence] * DIFFICULTY_SLIP.get(difficulty, 1.0))
     if correct:
         return p * (1 - slip) / (p * (1 - slip) + (1 - p) * guess)
     return p * slip / (p * slip + (1 - p) * (1 - guess))
@@ -69,7 +76,24 @@ def last_block_start(times):
     return start
 
 
-def estimate(answers, times=None):
+_LEVELS = {}
+
+
+def difficulty_of(question_id, difficulties=None):
+    """The difficulty of a question: from `difficulties` ({question id: level}) when given, else from the quiz bank; None for a question that is in neither (a paper-made question, a simulated one)."""
+    if difficulties is not None and question_id in difficulties:
+        return difficulties[question_id]
+    if not _LEVELS:
+        try:
+            from backend.tutor.quiz_session import ASKABLE
+
+            _LEVELS.update({f"{concept}:{n}": item["difficulty"] for concept, items in ASKABLE.items() for n, item in enumerate(items, start=1)})
+        except Exception:  # the bank cannot be loaded: every question counts as Medium
+            _LEVELS["_"] = None
+    return _LEVELS.get(question_id)
+
+
+def estimate(answers, times=None, difficulties=None):
     """{"p", "low", "high", "answers", "questions_correct", "mastered", "reason"} from [(correct, confidence, question_id)] in the order given; None when there are none.
     `times` (one datetime or None per answer, optional) adds the spacing rule: when any answer has a known time, mastery also needs MIN_BLOCKS blocks of evidence (`spaced_blocks`), so answers given in one sitting
     never establish durable mastery however well they went; the result then carries `spaced_blocks`. With no times given (or none known, as in profiles saved before schema 3) the rule is not applied."""
@@ -77,10 +101,11 @@ def estimate(answers, times=None):
     if not answers:
         return None
     p, seen, per_question = PRIOR, {}, {}
-    for correct, confidence, question in answers:
+    levels = [difficulty_of(question, difficulties) for _, _, question in answers]
+    for (correct, confidence, question), level in zip(answers, levels):
         seen[question] = seen.get(question, 0) + 1
         weight = REPEAT_WEIGHT ** (seen[question] - 1)  # evidence of a question already answered counts less (a partial update toward the full one)
-        p, per_question[question] = p + weight * (update(p, correct, confidence) - p), per_question.get(question, 0.0) + weight
+        p, per_question[question] = p + weight * (update(p, correct, confidence, level or "Medium") - p), per_question.get(question, 0.0) + weight
     weight_total = sum(min(QUESTION_CAP, value) for value in per_question.values())
     n = len(answers)
     se = sqrt(p * (1 - p) / (n + 1))
@@ -95,8 +120,11 @@ def estimate(answers, times=None):
     recent_miss = any(not answers[i][0] for i in order[-RECENT_ANSWERS:])
     accuracy_low = wilson_lower(sum(1 for correct, _, _ in answers if correct), n)
     right = sum(1 for correct, _, _ in answers if correct)
-    accurate = right == n or accuracy_low >= ACCURACY_LOWER  # a history with no miss is judged by the probability and answer-count rules as before; one with misses must also show sustained accuracy
-    mastered = accurate and p >= MASTERED_P and low >= MASTERED_LOWER and n >= MIN_ANSWERS and questions >= MIN_QUESTIONS and confident_wrong <= MAX_CONFIDENT_WRONG and spaced and not recent_miss and weight_total >= MIN_EFFECTIVE - 1e-9
+    run = sum(RUN_WEIGHT.get(level, 1.0) * RUN_CONFIDENCE.get(confidence, 1.0) for (_, confidence, _), level in zip(answers, levels))
+    accurate = (right == n and wilson_lower(run, run) >= PERFECT_LOWER) or accuracy_low >= ACCURACY_LOWER  # a history with no miss is judged by the probability and answer-count rules as before; one with misses must also show sustained accuracy
+    known_levels = [level for level in levels if level]
+    depth = not known_levels or any(correct and level in ("Medium", "Hard") for (correct, _, _), level in zip(answers, levels))  # questions of known difficulty: right answers to Easy ones alone cannot establish mastery
+    mastered = depth and accurate and p >= MASTERED_P and low >= MASTERED_LOWER and n >= MIN_ANSWERS and questions >= MIN_QUESTIONS and confident_wrong <= MAX_CONFIDENT_WRONG and spaced and not recent_miss and weight_total >= MIN_EFFECTIVE - 1e-9
     if mastered:
         reason = f"{p:.2f} probability of knowing it (at least {low:.2f} with some confidence) from {n} graded answers on {questions} different questions"
     else:
@@ -113,6 +141,8 @@ def estimate(answers, times=None):
             need.append(f"accuracy is not yet shown to be sustained: the lower bound of the share of correct answers is {accuracy_low:.2f} ({sum(1 for correct, _, _ in answers if correct)} of {n}); mastery needs {ACCURACY_LOWER:.2f}")
         if weight_total < MIN_EFFECTIVE - 1e-9 and n >= MIN_ANSWERS:
             need.append(f"the answers are only worth {weight_total:.2f} independent answers because questions were repeated (at least {MIN_EFFECTIVE:g} needed): answer other questions")
+        if not depth:
+            need.append("every correct answer so far was to an Easy question: answer a Medium or Hard one correctly")
         if recent_miss and n >= MIN_ANSWERS:
             need.append(f"one of the last {RECENT_ANSWERS} answers was wrong (recent_miss): answer correctly {RECENT_ANSWERS} times in a row to show the earlier success still holds")
         if not spaced:

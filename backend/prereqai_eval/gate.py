@@ -259,7 +259,9 @@ def mastery_sim_checks(checks, floors):
 
     report = mastery_sim.evaluate()
     for metric, value in (("no_false_mastery_guesser", 1.0 - report["false_mastery_guesser"]), ("no_false_mastery_partial", 1.0 - report["false_mastery_partial"]),
-                          ("no_false_mastery_crammer", 1.0 - report["false_mastery_crammer"]), ("true_mastery_knower", report["true_mastery_knower"])):
+                          ("no_false_mastery_crammer", 1.0 - report["false_mastery_crammer"]), ("true_mastery_knower", report["true_mastery_knower"]),
+                          ("no_false_mastery_partial_mixed", 1.0 - report["mixed_false_mastery_partial"]), ("no_false_mastery_guesser_mixed", 1.0 - report["mixed_false_mastery_guesser"]),
+                          ("no_false_mastery_crammer_mixed", 1.0 - report["mixed_false_mastery_crammer"]), ("true_mastery_knower_mixed", report["mixed_true_mastery_knower"])):
         _check(checks, "mastery_simulation", metric, value, floors.get(metric, 1.0), f"{report['learners']} simulated learners of each kind over {report['days']} days")
     return report
 

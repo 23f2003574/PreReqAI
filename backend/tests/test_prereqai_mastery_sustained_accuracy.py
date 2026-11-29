@@ -22,7 +22,7 @@ def test_misses_need_a_sustained_accuracy_and_say_so():
 
 
 def test_a_perfect_history_is_unchanged():
-    assert _run([True] * 4)["mastered"] is True
+    assert _run([True] * 6)["mastered"] is True
 
 
 def test_partial_knowers_are_declared_mastered_less_often_than_before_and_knowers_still_are():

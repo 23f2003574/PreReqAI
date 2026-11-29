@@ -75,7 +75,7 @@ def test_a_question_that_was_not_served_or_is_already_answered_is_refused():
 
 def _master(path, concept, graded):
     for number in (1, 2):
-        for day in (2, 0):  # answered on two different days: one sitting is not durable mastery (backend/mastery_model.py)
+        for day in (4, 2, 0):  # answered on two different days: one sitting is not durable mastery (backend/mastery_model.py)
             learner_profile.record_quiz(path, f"{concept}:{number}", concept, "knew", moment=datetime.now(timezone.utc) - timedelta(days=day, minutes=-number), graded={"correct": True, "confidence": "medium"} if graded else None)
 
 
@@ -90,7 +90,7 @@ def test_self_reported_answers_alone_never_establish_mastery_but_assessed_ones_d
     assert "Probability" not in learner_profile.mastered(learner_profile.load_full(path)[0]["quiz"])
     _master(path, "Calculus", graded=True)
     calculus = status(path, "Calculus")
-    assert calculus["status"] == "mastered" and calculus["evidence"] == "assessed" and calculus["graded_attempts"] == 4 and calculus["graded_correct"] == 4
+    assert calculus["status"] == "mastered" and calculus["evidence"] == "assessed" and calculus["graded_attempts"] == 6 and calculus["graded_correct"] == 6
     assert set(learner_profile.mastered(learner_profile.load_full(path)[0]["quiz"])) == {"Calculus"}
 
 

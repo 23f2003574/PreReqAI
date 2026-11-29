@@ -15,7 +15,7 @@ def mastered_quiz(days_ago, concept="Calculus", last_outcome="knew", interval_ho
     """Two questions answered correctly four times in all (assessed), the last answer `days_ago` days before NOW."""
     seen = spaced_review.stamp(NOW - timedelta(days=days_ago))
     base = {"concept": concept, "attempts": 2, "knew": 2, "missed": 0, "streak": 2, "last_outcome": last_outcome, "first_seen": "2026-10-01T00:00:00Z", "last_seen": seen,
-            "interval_hours": interval_hours, "due": spaced_review.stamp(NOW - timedelta(days=days_ago) + timedelta(hours=interval_hours)), "graded_attempts": 2, "graded_correct": 2, "graded_streak": 2}
+            "interval_hours": interval_hours, "due": spaced_review.stamp(NOW - timedelta(days=days_ago) + timedelta(hours=interval_hours)), "graded_attempts": 3, "graded_correct": 3, "graded_streak": 3}
     if timed:
         base["graded_history"] = [f"1m@{spaced_review.stamp(NOW - timedelta(days=days_ago + 1))}", f"1m@{seen}"]
     return {f"{concept}:1": dict(base), f"{concept}:2": dict(base)}

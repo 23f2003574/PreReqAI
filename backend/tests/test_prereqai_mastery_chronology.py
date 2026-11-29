@@ -30,7 +30,7 @@ def test_interleaved_evidence_matches_the_chronological_update():
 
 
 def test_untimed_profiles_keep_their_existing_order():
-    a = {"graded_attempts": 2, "graded_correct": 2, "graded_streak": 2}
+    a = {"graded_attempts": 3, "graded_correct": 3, "graded_streak": 3}
     b = {"graded_attempts": 2, "graded_correct": 1, "graded_streak": 0}
     first = m.estimate_entries([("A:1", a), ("B:1", b)])
     answers = m.sequence_from_counters(a, "A:1") + m.sequence_from_counters(b, "B:1")

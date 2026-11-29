@@ -272,7 +272,7 @@ def test_the_profile_table_shows_the_estimate_its_range_the_refresh_state_and_su
     def entry(concept, days_ago, graded=True):
         seen = spaced_review.stamp(now - timedelta(days=days_ago))
         return {"concept": concept, "attempts": 2, "knew": 2, "missed": 0, "streak": 2, "last_outcome": "knew", "first_seen": "2026-10-01T00:00:00Z", "last_seen": seen, "interval_hours": 72.0, "due": seen,
-                **({"graded_attempts": 2, "graded_correct": 2, "graded_streak": 2} if graded else {})}
+                **({"graded_attempts": 3, "graded_correct": 3, "graded_streak": 3} if graded else {})}
     quiz = {"Calculus:1": entry("Calculus", 1), "Calculus:2": entry("Calculus", 1), "Probability:1": entry("Probability", 40), "Probability:2": entry("Probability", 40), "Softmax:1": entry("Softmax", 3, graded=False)}
     learner_profile.save(tmp / "profiles" / "me.json", [], [], quiz)
     context, page = open_page(browser, url)

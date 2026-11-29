@@ -22,8 +22,8 @@ def test_one_question_repeated_across_days_plus_one_other_is_not_durable_mastery
 
 
 def test_four_answers_on_two_questions_and_answers_on_distinct_questions_still_establish_mastery():
-    assert over_days("abab")["mastered"] is True and over_days("abab")["effective_answers"] == 3.0
-    assert over_days("abcd")["mastered"] is True and over_days("abcd")["effective_answers"] == 4.0
+    assert over_days("ababab")["mastered"] is True and over_days("ababab")["effective_answers"] == 3.0
+    assert over_days("abcdef")["mastered"] is True and over_days("abcdef")["effective_answers"] == 6.0
 
 
 def test_a_repeat_moves_the_estimate_less_than_a_new_question_and_one_question_is_capped():

@@ -13,7 +13,7 @@ pytestmark = pytest.mark.prereqai
 def entry(concept, days_ago, **extra):
     seen = spaced_review.stamp(spaced_review.now() - timedelta(days=days_ago))
     return {"concept": concept, "attempts": 2, "knew": 2, "missed": 0, "streak": 2, "last_outcome": "knew", "first_seen": "2026-10-01T00:00:00Z", "last_seen": seen, "interval_hours": 72.0,
-            "due": seen, "graded_attempts": 2, "graded_correct": 2, "graded_streak": 2, **extra}
+            "due": seen, "graded_attempts": 3, "graded_correct": 3, "graded_streak": 3, **extra}
 
 
 def test_the_cli_prints_estimate_range_refresh_reason_and_last_evidence(tmp_path, capsys):
