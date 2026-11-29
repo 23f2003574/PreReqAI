@@ -328,3 +328,14 @@ def test_a_due_review_is_answered_in_the_page_and_graded_by_the_server(browser, 
     entry = learner_profile.load_full(tmp / "profiles" / "default.json")[0]["quiz"]["Softmax:1"]
     assert entry["graded_attempts"] == 1 and entry["graded_history"][-1].startswith("1h@") and entry["last_grade"] == "easy"
     context.close()
+
+
+def test_the_page_analyses_through_an_asynchronous_job_and_shows_the_result(browser, plain):
+    context, page = open_page(browser, plain)
+    seen = []
+    page.on("request", lambda request: seen.append((request.method, request.url, request.headers.get("prefer"))))
+    analyse(page)
+    assert any(method == "POST" and url.endswith("/api/prerequisites/analyze") and prefer == "respond-async" for method, url, prefer in seen)
+    assert any(method == "GET" and "/api/prerequisites/jobs/" in url for method, url, prefer in seen)  # it polled the job
+    assert page.locator("#results").is_visible() and page.locator("#cancelJob").count() == 0  # the cancel button is gone once the job ended
+    context.close()

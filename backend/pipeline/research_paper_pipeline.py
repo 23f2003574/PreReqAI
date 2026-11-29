@@ -1,4 +1,6 @@
 import os
+
+from backend import analysis_jobs
 from dataclasses import dataclass, field
 from time import perf_counter
 
@@ -388,6 +390,8 @@ class ResearchPaperPipeline:
         for stage, component, method, inputs, output in _STAGES:
 
             timer.current = stage
+
+            analysis_jobs.report_stage(stage)  # an asynchronous job shows its stage here and stops here when it was cancelled (a no-op for every other caller)
 
             if isolated is not None and component in ("ingestion", "figure_extractor", "table_extractor"):  # read in the worker process, never in the server
                 step = {"ingestion": isolated.ingest, "figure_extractor": isolated.figures, "table_extractor": isolated.tables}[component]

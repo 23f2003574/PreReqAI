@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import tempfile
@@ -8,6 +9,7 @@ from fastapi import (
     UploadFile,
     File,
     Form,
+    Header,
 )
 
 from backend.study_plan_markdown import hours_per_day_from_plan, is_saved_plan, known_from_plan, resume_mismatch_warning, studied_from_plan
@@ -220,6 +222,8 @@ async def analyze_prerequisites(
     resume: UploadFile | None = File(default=None),
     hours_per_day: str | None = Form(default=None),
     profile: str | None = Form(default=None),
+    asynchronous: bool = Form(default=False, alias="async"),
+    prefer: str | None = Header(default=None),
 ):
     """Analyse an uploaded PDF (`paper`) or, instead, an arXiv link or DOI (`source`). `resume` is a plan saved earlier
     (the Markdown from GET /api/session/{id}/plan): its ticked concepts are added to `studied` and its "Already known"
@@ -326,10 +330,103 @@ async def analyze_prerequisites(
         return JSONResponse(status_code=503, headers={"Retry-After": str(analysis_slots.RETRY_AFTER_SECONDS)},
                             content=failure_body("analysis", f"The server is already analysing {analysis_slots.limit()} paper(s) and cannot take another right now.",
                                                  hint=f"Try again in about {analysis_slots.RETRY_AFTER_SECONDS} seconds; nothing was kept."))
+    if asynchronous or "respond-async" in (prefer or "").lower():  # the explicit asynchronous path (see backend/analysis_jobs.py): answer 202 with a job id and analyse in the background; without it nothing below changes
+        return await _submit_job(paper, source, known, studied, diagnostics, hours, plan_text, finish)
     try:
         return await _analyse_held(paper, source, known, studied, diagnostics, hours, plan_text, finish)
     finally:
         analysis_slots.release()
+
+
+class _StagedUpload:
+    """An upload copied out of the request (which closes its file when it ends) so a background job can read it: `file` and `filename` as `_analyze_upload` expects."""
+
+    def __init__(self, path, filename):
+        self.path, self.filename, self.file = path, filename, open(path, "rb")
+
+    def close(self):
+        self.file.close()
+        Path(self.path).unlink(missing_ok=True)
+
+
+async def _stage_upload(paper):
+    """The upload copied to a temporary file (bounded by MAX_UPLOAD_BYTES; an oversized one is refused here), or a refusal response."""
+    handle = tempfile.NamedTemporaryFile(suffix=".upload", delete=False)
+    copied = 0
+    try:
+        with handle:
+            while chunk := await paper.read(_CHUNK_BYTES):
+                copied += len(chunk)
+                if copied > MAX_UPLOAD_BYTES:
+                    Path(handle.name).unlink(missing_ok=True)
+                    return None, limit_exceeded_body("analysis", f"The paper is larger than the limit of {MAX_UPLOAD_BYTES} bytes.", hint="Upload a smaller paper; nothing was kept.")
+                handle.write(chunk)
+    except BaseException:
+        Path(handle.name).unlink(missing_ok=True)
+        raise
+    return _StagedUpload(handle.name, paper.filename), None
+
+
+async def _submit_job(paper, source, known, studied, diagnostics, hours, plan_text, finish):
+    """Starts the analysis as a background job holding the slot the caller took, and answers 202 at once. The slot is released, and a staged upload deleted, when the job ends however it ends."""
+    from backend import analysis_jobs, analysis_slots
+
+    staged = None
+    try:
+        if source is None:
+            staged, refusal = await _stage_upload(paper)
+            if refusal is not None:
+                analysis_slots.release()
+                return JSONResponse(status_code=HTTP_STATUS.get(refusal.get("status"), 413), content=refusal)
+    except BaseException:
+        analysis_slots.release()
+        raise
+
+    def work():
+        if source is not None:
+            outcome = _analyze_source(source, known, studied, diagnostics, hours)
+            if isinstance(outcome, JSONResponse):  # a refused source: the body it would have been sent with
+                return outcome.status_code, json.loads(outcome.body)
+            return 200, _with_request_warnings(finish(outcome), plan_text)
+        outcome = _analyze_upload(staged, known, studied, diagnostics, hours)
+        if outcome["status"] != SUCCESS:
+            return HTTP_STATUS[outcome["status"]], outcome
+        return 200, _with_request_warnings(finish(outcome), plan_text)
+
+    def cleanup():
+        try:
+            if staged is not None:
+                staged.close()
+        finally:
+            analysis_slots.release()
+
+    job = analysis_jobs.jobs.submit(work, cleanup)
+    return JSONResponse(status_code=202, headers={"Location": f"/api/prerequisites/jobs/{job.id}"},
+                        content={"status": "accepted", "feature": "analysis", "stage": "queued", "job_id": job.id, "status_url": f"/api/prerequisites/jobs/{job.id}", "hint": "Poll status_url until status is succeeded, failed or cancelled; DELETE it to cancel."})
+
+
+@router.get("/jobs/{job_id}")
+def job_status(job_id: str):
+    """The state of an asynchronous analysis: queued, running, succeeded, failed or cancelled, its current pipeline stage and, once it ends, the body the synchronous call would have returned."""
+    from backend import analysis_jobs
+
+    job = analysis_jobs.jobs.get(job_id)
+    if job is None:
+        return failure_response(404, "analysis", "There is no such analysis job (it may have expired or the server restarted).", hint="Submit the paper again.")
+    return {"status": "success", "feature": "analysis", **job.view()}
+
+
+@router.delete("/jobs/{job_id}")
+def cancel_job(job_id: str):
+    """Asks for an analysis job to stop: it ends at its next pipeline stage as `cancelled` and frees its slot. A job that has finished answers 409 and is left as it is."""
+    from backend import analysis_jobs
+
+    job, took_effect = analysis_jobs.jobs.cancel(job_id)
+    if job is None:
+        return failure_response(404, "analysis", "There is no such analysis job (it may have expired or the server restarted).", hint="Nothing to cancel.")
+    if not took_effect:
+        return failure_response(409, "analysis", f"The job has already {job.status}.", hint="A finished analysis cannot be cancelled; its session can be deleted instead.")
+    return JSONResponse(status_code=202, content={"status": "accepted", "feature": "analysis", "stage": job.stage or "queued", **job.view()})
 
 
 async def _analyse_held(paper, source, known, studied, diagnostics, hours, plan_text, finish):

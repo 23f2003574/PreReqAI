@@ -957,6 +957,25 @@ function failureText(body, status) {
   return [detail || ("The request failed (HTTP " + status + ")."), body && body.hint];
 }
 
+// An asynchronous analysis (POST ... Prefer: respond-async answers 202 with a status_url): poll it, show the stage it is in and offer to cancel it. Returns {response, body} shaped like the synchronous answer.
+async function followJob(url) {
+  var cancel = el("button", "Cancel the analysis", "small"); cancel.type = "button"; cancel.id = "cancelJob";
+  var cancelled = false;
+  cancel.addEventListener("click", function () { cancelled = true; cancel.disabled = true; fetch(url, { method: "DELETE" }); });
+  $("status").appendChild(cancel);
+  try {
+    for (;;) {
+      var reply = await fetch(url), job = await reply.json();
+      if (!reply.ok) return { response: reply, body: job };
+      if (job.status === "succeeded" || job.status === "failed") return { response: { ok: job.result_http_status < 400, status: job.result_http_status }, body: job.result };
+      if (job.status === "cancelled") return { response: { ok: false, status: 499 }, body: { status: "failure", detail: "The analysis was cancelled.", hint: "Nothing was kept. Choose a paper to analyse it again." } };
+      showStatus("info", "Analysing the paper... " + (job.stage ? "stage: " + job.stage.replace(/_/g, " ") + " (" + job.stages_done + " of about 31)" : "waiting to start") + (cancelled ? " - cancelling" : "") + ".");
+      $("status").appendChild(cancel);
+      await new Promise(function (resolve) { setTimeout(resolve, 400); });
+    }
+  } finally { cancel.remove(); }
+}
+
 async function submit(event) {
   event.preventDefault();
   var file = $("paper").files[0], source = $("source").value.trim(), known = $("known").value, hours = $("hours").value.trim();
@@ -974,9 +993,10 @@ async function submit(event) {
   $("submit").disabled = true;
   showStatus("info", "Analysing the paper... this can take a few seconds" + (source ? " (the paper is downloaded first)." : "."));
   try {
-    var response = await fetch("/api/prerequisites/analyze", { method: "POST", body: data });
+    var response = await fetch("/api/prerequisites/analyze", { method: "POST", body: data, headers: { "Prefer": "respond-async" } });
     var body = null;
     try { body = await response.json(); } catch (e) { body = null; }
+    if (response.status === 202 && body && body.status_url) { var finished = await followJob(body.status_url); response = finished.response; body = finished.body; }  // an asynchronous job: show its stage until it ends
     if (!response.ok || !body || body.status !== "success") {
       var text = failureText(body, response.status);
       showStatus("error", text[0], text[1]);
