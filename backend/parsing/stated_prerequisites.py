@@ -14,7 +14,11 @@ EXPLICIT = re.compile(r"\b(?:we|authors?)\s+(?:will\s+)?(?:assume|presuppose|req
 # A sentence that says a subject is NOT needed ("not required", "no prior knowledge of", "we do not assume", "helpful but not ...") states no prerequisite: it never makes or raises one.
 NEGATED = re.compile(r"\bnot\s+(?:be\s+)?(?:required|needed|necessary|assumed|expected|essential|mandatory)\b|\bno\s+(?:prior\s+|previous\s+|special\s+|particular\s+|specific\s+|formal\s+)?(?:knowledge|background|familiarity|understanding|experience|exposure)\b"
                      r"|\b(?:do|does|did|will|would|need|needs)\s*(?:not|n't)\s+(?:to\s+)?(?:assume|require|presuppose|expect|need|know|be\s+familiar)\w*|\b(?:don|doesn|didn|won)['\u2019]t\s+(?:assume|require|presuppose|expect|need)\b"
-                     r"|\bwithout\s+(?:any\s+)?(?:prior\s+|previous\s+)?(?:knowledge|background|familiarity)\b|\b(?:neither|never)\s+(?:assume|require)s?\b|\bhelpful\s+but\b", re.IGNORECASE)
+                     r"|\bwithout\s+(?:an?\s+|any\s+|the\s+|much\s+|formal\s+)?(?:prior\s+|previous\s+|formal\s+|specialised\s+|specialized\s+)?(?:knowledge|background|familiarity|expertise|training|experience|understanding)\b|\black(?:s|ing)?\s+(?:an?\s+)?(?:\w+\s+)?(?:background|familiarity|knowledge)\b|\bregardless\s+of\s+(?:their\s+)?(?:background|knowledge)\b|\b(?:neither|never)\s+(?:assume|require)s?\b|\bhelpful\s+but\b", re.IGNORECASE)
+# People other than the reader: a cue that says THEY were familiar with something ("annotators familiar with the task") states no prerequisite of the reader.
+THIRD_PARTY = re.compile(r"\b(?:annotators?|participants?|crowd\s?workers?|workers?|raters?|graders?|labell?ers?|evaluators?|reviewers?|subjects?|respondents?|students?|volunteers?|experts?|humans?|users?|co-?authors?|"
+                         r"engineers?|developers?|practitioners?|researchers?|people|persons?|individuals?|(?:prior|previous|earlier|related|other)\s+(?:work|papers?|studies|authors?)|authors\s+of)\b", re.IGNORECASE)
+READER_CUE = re.compile(r"\b(?:reader|readers|we|authors?|this\s+(?:paper|work|section|tutorial|survey)|the\s+(?:paper|text)|our\s+(?:analysis|approach|method)|you)\b|^\s*(?:familiar|familiarity|prior|basic|preliminary|background)\b", re.IGNORECASE)
 REMINDER = re.compile(r"\brecall\s+that\b|\bas\s+a\s+reminder\b|\bit\s+is\s+well[- ]known\s+that\b|\bwe\s+recall\b|\brecall\s+the\b", re.IGNORECASE)
 MIN_CHARS, MAX_CHARS = 25, 450
 # Subjects whose bare name is too common in running text to count as a mention anywhere (the concept detector ignores a lone "probability"), but that name the subject in a sentence with an explicit cue ("we assume familiarity with probability and statistics").
@@ -49,6 +53,13 @@ def find_in_sentence(sentence):
     if NEGATED.search(sentence):
         return {"cue": None, "subjects": [], "concepts": []}
     cue = "explicit" if EXPLICIT.search(sentence) else "reminder" if REMINDER.search(sentence) else None
+    if cue == "explicit":  # the cue must be about the reader: a third party named before it ("annotators were familiar with"), or no reader-directed subject at all with a third party present, states nothing
+        match = EXPLICIT.search(sentence)
+        before = sentence[:match.start()]
+        if THIRD_PARTY.search(before) and not re.search(r"\b(?:reader|readers|we)\b", before, re.IGNORECASE):
+            cue = None
+        elif match.group(0).lower().startswith(("familiar", "background", "comfortable")) and THIRD_PARTY.search(sentence) and not READER_CUE.search(before):
+            cue = None
     if cue is None:
         return {"cue": None, "subjects": [], "concepts": []}
     subjects = [s for s, pattern in _SUBJECT_PATTERNS.items() if pattern.search(text)]

@@ -107,5 +107,127 @@
     "Adam Optimizer"
    ]
   }
+ ],
+ "reader_negative_cases": [
+  {
+   "sentence": "Annotators were co-authors and familiar with the goal of chain of thought prompting.",
+   "expected": []
+  },
+  {
+   "sentence": "The GSM8K dataset conveniently provides reasoning chains written by crowd workers without a background in machine learning.",
+   "expected": []
+  },
+  {
+   "sentence": "Participants were familiar with linear algebra and calculus before the study began.",
+   "expected": []
+  },
+  {
+   "sentence": "Workers were required to have a background in probability to take part in the task.",
+   "expected": []
+  },
+  {
+   "sentence": "The raters were familiar with reinforcement learning and rated each response.",
+   "expected": []
+  },
+  {
+   "sentence": "Our human evaluators had a background in statistics and labelled 500 examples.",
+   "expected": []
+  },
+  {
+   "sentence": "The students were comfortable with neural networks after the course.",
+   "expected": []
+  },
+  {
+   "sentence": "The method works without a background in optimization theory.",
+   "expected": []
+  },
+  {
+   "sentence": "No prior knowledge of linear algebra is required to follow the proof.",
+   "expected": []
+  },
+  {
+   "sentence": "We do not assume familiarity with calculus.",
+   "expected": []
+  },
+  {
+   "sentence": "Experts familiar with transformers reviewed the generated summaries.",
+   "expected": []
+  },
+  {
+   "sentence": "The labelers, who were familiar with attention mechanisms, resolved disagreements.",
+   "expected": []
+  },
+  {
+   "sentence": "Crowdworkers without an understanding of probability were excluded.",
+   "expected": []
+  },
+  {
+   "sentence": "Users familiar with graph neural networks found the tool intuitive.",
+   "expected": []
+  },
+  {
+   "sentence": "The study recruited volunteers with a background in machine learning.",
+   "expected": []
+  },
+  {
+   "sentence": "The model can be used by practitioners without a background in statistics.",
+   "expected": []
+  },
+  {
+   "sentence": "Annotators who were comfortable with calculus checked the derivations.",
+   "expected": []
+  },
+  {
+   "sentence": "Developers familiar with transformers can reproduce the results.",
+   "expected": []
+  },
+  {
+   "sentence": "The evaluation relied on researchers familiar with reinforcement learning.",
+   "expected": []
+  },
+  {
+   "sentence": "Our approach lets people lacking a background in optimization train models.",
+   "expected": []
+  },
+  {
+   "sentence": "Human raters familiar with attention scored the outputs.",
+   "expected": []
+  },
+  {
+   "sentence": "The survey respondents had prior knowledge of neural networks.",
+   "expected": []
+  },
+  {
+   "sentence": "This is accessible to a broad audience regardless of their background in probability.",
+   "expected": []
+  },
+  {
+   "sentence": "Engineers without knowledge of linear algebra can still use the library.",
+   "expected": []
+  },
+  {
+   "sentence": "The annotators had a background in statistics and followed the guidelines.",
+   "expected": []
+  },
+  {
+   "sentence": "Subjects familiar with Markov decision processes performed better.",
+   "expected": []
+  },
+  {
+   "sentence": "Reviewers were familiar with transformers and checked the claims.",
+   "expected": []
+  },
+  {
+   "sentence": "Individuals with a background in calculus were assigned the hard problems.",
+   "expected": []
+  },
+  {
+   "sentence": "Several authors of prior work are familiar with probability but did not report it.",
+   "expected": []
+  },
+  {
+   "sentence": "Graders familiar with information theory rated the explanations.",
+   "expected": []
+  }
  ]
 }
