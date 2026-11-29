@@ -261,6 +261,7 @@ class Paper:
     # Diagnostic only: detected concepts with no entry at all in the prerequisite rules. That means "unsupported", not
     # "needs nothing" (a rule with an empty list is the explicit way to say the latter).
     concepts_without_rules: list[str] = field(default_factory=list)
+    gated_prerequisites: list = field(default_factory=list)  # [{concept, reason}]: mathematical subjects the rules implied but the paper shows no use of (backend/prerequisites/math_gating.py)
     weak_prerequisites: list = field(default_factory=list)  # [{concept, reason}]: prerequisites only a weakly supported concept (one mention) would imply; not recommended
     symbol_glossary: list = field(default_factory=list)  # [{symbol, meaning, sentence, page_number, section, equations}] from 'where X denotes ...' sentences (see parsing/equation_links.py)
     concept_roles: dict = field(default_factory=dict)  # {concept: {role: contribution|background|incidental, mentions, sections, evidence}} (see prerequisites/concept_roles.py)

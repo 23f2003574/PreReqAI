@@ -108,6 +108,8 @@ class PrerequisiteDetector:
                         if concept not in needed_by.setdefault(deeper, []):
                             needed_by[deeper].append(concept)
                 pending.extend(rules.get(deeper, []))
+        from backend.prerequisites import math_gating
+        paper.gated_prerequisites = math_gating.gate(paper, needed_by, role_map, concept_roles.is_full_paper(paper))  # mathematics the paper never uses is not recommended just because an idea it names builds on it
         # Importance comes only from dependency evidence, with no tuned weights. `confidence` is the share of the paper's
         # rule-bearing concepts (those with at least one prerequisite) that need the prerequisite, directly or through
         # another prerequisite: a measured fraction, not a certainty. A prerequisite needed by at least half of them
