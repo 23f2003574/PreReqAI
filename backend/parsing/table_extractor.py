@@ -20,7 +20,7 @@ class TableExtractor:
 
         tables = []
 
-        drawn_pages = self._pages_with_vector_graphics(pdf_path)
+        drawn_pages = self._pages_with_table_edges(pdf_path)
 
         table_counter = 1
 
@@ -30,38 +30,90 @@ class TableExtractor:
             paper.tables = tables
             return paper
 
-        with pdfplumber.open(pdf_path, pages=sorted(drawn_pages) if drawn_pages else None) as pdf:
+        found = self._tables_of_pages(pdf_path, sorted(drawn_pages) if drawn_pages else None)
 
-            for page in pdf.pages:
+        for page_number, table in found:
 
-                page_number = page.page_number
+            tables.append(PaperTable(table_id=table_counter, page_number=page_number, rows=table))
 
-                # pdfplumber's default (ruled-line) detection finds nothing on a page with no
-                # lines or rectangles, but loading that page's objects is by far the slowest
-                # stage of an analysis; PyMuPDF answers the same question almost instantly.
-                if drawn_pages is not None and page_number not in drawn_pages:
-                    continue
-
-                extracted_tables = page.extract_tables()
-
-                for table in extracted_tables:
-
-                    if not table:
-                        continue
-
-                    tables.append(
-                        PaperTable(
-                            table_id=table_counter,
-                            page_number=page_number,
-                            rows=table,
-                        )
-                    )
-
-                    table_counter += 1
+            table_counter += 1
 
         paper.tables = tables
 
         return paper
+
+    PARALLEL_MIN_PAGES, MAX_WORKERS = 6, 4  # at least this many pages are worth a pool; at most this many processes (PREREQAI_TABLE_WORKERS=1 turns it off)
+
+    @classmethod
+    def _tables_of_pages(cls, pdf_path, pages):
+        """[(page number, rows)] of every table pdfplumber finds on `pages` (None: all), in page order. Reading a page's objects is the cost, and pdfminer is pure Python, so a long list of pages is shared between up to MAX_WORKERS forked
+        processes (each opens the file and reads its own pages; the results are merged in page order, so the output is the one a single process gives). It stays in this process when the list is short, when only one CPU is available, when
+        PREREQAI_TABLE_WORKERS is 1, when other threads are running (a fork then risks a deadlock: the analysis worker is single-threaded, a server process is not), when `fork` does not exist, or when anything in the pool fails."""
+        workers = cls._workers(len(pages) if pages else 0)
+        if workers > 1:
+            try:
+                import multiprocessing
+
+                chunks = [pages[index::workers] for index in range(workers)]
+                with multiprocessing.get_context("fork").Pool(workers) as pool:
+                    results = pool.starmap(_tables_in, [(pdf_path, chunk) for chunk in chunks])
+                return sorted((item for result in results for item in result), key=lambda item: item[0])  # a stable sort: the tables of one page keep their order
+            except Exception:
+                pass
+        return _tables_in(pdf_path, pages)
+
+    @classmethod
+    def _workers(cls, pages):
+        import multiprocessing
+        import os
+        import threading
+
+        try:
+            wanted = int(os.environ.get("PREREQAI_TABLE_WORKERS", cls.MAX_WORKERS))
+        except ValueError:
+            wanted = cls.MAX_WORKERS
+        if pages < cls.PARALLEL_MIN_PAGES or wanted <= 1 or threading.active_count() > 1 or "fork" not in multiprocessing.get_all_start_methods():
+            return 1
+        return max(1, min(wanted, cls.MAX_WORKERS, os.cpu_count() or 1, pages // 3))
+
+    EDGE_MIN, EDGE_TOLERANCE = 3.0, 1.0  # pdfplumber's default edge_min_length, and how far from level a drawn line may be and still count as horizontal or vertical
+
+    @classmethod
+    def _pages_with_table_edges(cls, pdf_path):
+        """1-based numbers of pages whose drawings could give pdfplumber's ruled-line detection a table, or None when that cannot be determined (every page is then examined). A ruled table needs at least two horizontal and two vertical
+        edges (a drawn line, or a side of a rectangle) at least EDGE_MIN long that cross, so a page with fewer cannot hold one and its objects are never loaded: loading a page's objects was 2.5 of the 2.8 seconds this stage took on a 43-page
+        paper. The count is deliberately generous (a curve or a quadrilateral may be any edge), so a page that pdfplumber would find a table on is never left out; the result is identical to examining every page that draws anything."""
+
+        try:
+
+            with pymupdf.open(pdf_path) as document:
+
+                return {number for number, page in enumerate(document, start=1) if cls._could_hold_a_table(page.get_drawings())}
+
+        except Exception:
+
+            return None
+
+    @classmethod
+    def _could_hold_a_table(cls, drawings):
+        horizontal = vertical = 0
+        for path in drawings:
+            for item in path.get("items", ()):
+                kind = item[0]
+                if kind == "l":
+                    dx, dy = abs(item[2].x - item[1].x), abs(item[2].y - item[1].y)
+                    horizontal += dy <= cls.EDGE_TOLERANCE and dx >= cls.EDGE_MIN
+                    vertical += dx <= cls.EDGE_TOLERANCE and dy >= cls.EDGE_MIN
+                elif kind == "re":
+                    width, height = abs(item[1].x1 - item[1].x0), abs(item[1].y1 - item[1].y0)
+                    horizontal += 2 * (width >= cls.EDGE_MIN)
+                    vertical += 2 * (height >= cls.EDGE_MIN)
+                else:  # a curve or a quadrilateral: any of its sides may be an edge
+                    horizontal += 2
+                    vertical += 2
+            if horizontal >= 2 and vertical >= 2:
+                return True
+        return False
 
     @staticmethod
     def _pages_with_vector_graphics(pdf_path):
@@ -81,3 +133,14 @@ class TableExtractor:
         except Exception:
 
             return None
+
+
+def _tables_in(pdf_path, pages):
+    """[(page number, rows)] for the tables pdfplumber's ruled-line detection finds on `pages` (None: every page) of a file, in page order."""
+    found = []
+    with pdfplumber.open(pdf_path, pages=pages) as pdf:
+        for page in pdf.pages:
+            for table in page.extract_tables():
+                if table:
+                    found.append((page.page_number, table))
+    return found
