@@ -48,6 +48,71 @@ def _paper_topics(session):
     return [concept.name for concept in getattr(getattr(session, "paper", None), "concepts", []) if concept.name in QUIZ_BANK]
 
 
+SETTLED_LOW_P, SETTLED_MIN_ANSWERS = 0.15, 4  # a concept the learner clearly does not know yet (estimate at most this after this many answers) is settled too: asking more would only repeat the bad news
+
+
+def _estimate(session, name):
+    """The mastery estimate (backend/mastery_model.py) from the session's graded answers to a concept, None when there are none."""
+    from backend import mastery_model
+
+    return mastery_model.estimate_attempts([a for a in _attempts(session) if a.get("concept") == name])
+
+
+def _settled(estimate):
+    return estimate is not None and (estimate["mastered"] or (estimate["answers"] >= SETTLED_MIN_ANSWERS and estimate["p"] <= SETTLED_LOW_P))
+
+
+def _wanted_level(estimate):
+    """The difficulty most informative for what is known so far: Easy for a learner who looks weak, Hard for one who looks strong, Medium otherwise and without any answer."""
+    if estimate is None:
+        return "Medium"
+    return "Easy" if estimate["p"] < 0.4 else "Hard" if estimate["p"] > 0.7 else "Medium"
+
+
+def _information(estimate):
+    """The expected information of one more answer: the binary entropy of the chance it is right, from the estimate (a concept with no answers is the most uncertain, 1.0)."""
+    from math import log2
+
+    if estimate is None:
+        return 1.0
+    from backend import mastery_model
+
+    q = estimate["p"] * (1 - mastery_model.SLIP["medium"]) + (1 - estimate["p"]) * mastery_model.GUESS["medium"]
+    return -(q * log2(q) + (1 - q) * log2(1 - q))
+
+
+def _needs_first(topics):
+    """{concept: [the other candidate concepts it builds on, through the prerequisite rules]}: only dependencies among the candidates matter."""
+    from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner as Planner
+
+    needs = Planner._needs()
+    return {name: sorted(Planner._closure(name, needs) & set(topics)) for name in topics}
+
+
+def _most_informative(session, topics, taken):
+    """`topics` ordered best first: settled concepts (mastered, or clearly not known) last, concepts whose prerequisites among the candidates are still unsettled behind those whose are settled, then by the expected information of one more
+    answer (the entropy of the predicted result), then least practised, then by name; `session.selection_seed` (when set) breaks exact ties reproducibly instead of by name. A concept with no unasked question left is tried after those that have one, so no question repeats while an unasked one of an unsettled concept remains."""
+    import random
+
+    estimates = {name: _estimate(session, name) for name in topics}
+    unsettled = {name for name in topics if not _settled(estimates[name])}
+    needs = _needs_first(topics)
+    seed = getattr(session, "selection_seed", None)
+    noise = random.Random(seed) if seed is not None else None
+    tie = {name: (noise.random() if noise else 0.0) for name in sorted(topics)}
+    fresh = {name: any(taken.get(question_id(name, n), 0) == 0 for n in range(1, len(ASKABLE[name]) + 1)) for name in topics}
+
+    failed = {name for name in topics if estimates[name] is not None and not estimates[name]["mastered"] and _settled(estimates[name])}  # clearly not known yet
+
+    def key(name):
+        waiting = any(need in unsettled for need in needs[name])  # a prerequisite still to be probed comes first
+        deferred = any(need in failed for need in needs[name])  # a prerequisite the learner clearly lacks: its dependents cannot be mastered yet, so they are not probed until it is
+        attempts = sum(1 for a in _attempts(session) if a.get("concept") == name)
+        return (name not in unsettled or deferred, not fresh[name], waiting, -round(_information(estimates[name]), 6), attempts, tie[name], name)
+
+    return sorted(topics, key=key)
+
+
 def next_question(session, concept=None):
     """Serve one question without its answer. With a concept: its least-practised question (ties: the first). Without: among the paper's
     concepts with questions, the one with the lowest mastery (least attempted, then fewest "knew"), then by name. Marks it as served."""
@@ -61,13 +126,16 @@ def next_question(session, concept=None):
         topics = _paper_topics(session)
         if not topics:
             raise QuizError("unsupported", "None of this paper's concepts has practice questions.", "Try the text quiz or another paper.")
-    summary = {entry["concept"]: entry for entry in progress(session)["concepts"]}
-    chosen = min(topics, key=lambda name: (summary.get(name, {}).get("attempts", 0), summary.get(name, {}).get("knew", 0), name))
     taken = {}
     for attempt in _attempts(session):
         taken[attempt["question_id"]] = taken.get(attempt["question_id"], 0) + 1
+    if concept is None:
+        topics = _most_informative(session, topics, taken)
+    chosen = topics[0]
     last = _attempts(session)[-1]["question_id"] if _attempts(session) else None  # the question answered last is not served again while another exists
-    number = min(range(1, len(ASKABLE[chosen]) + 1), key=lambda n: (taken.get(question_id(chosen, n), 0), question_id(chosen, n) == last, n))
+    estimate = _estimate(session, chosen)
+    wanted = _wanted_level(estimate) if estimate is not None else None  # with no answer yet the questions go in their order (Easy, usually, first)
+    number = min(range(1, len(ASKABLE[chosen]) + 1), key=lambda n: (taken.get(question_id(chosen, n), 0), question_id(chosen, n) == last, ASKABLE[chosen][n - 1]["difficulty"] != wanted, n))
     identifier = question_id(chosen, number)
     session.quiz_pending[identifier] = session.quiz_pending.get(identifier) or {"revealed": False}
     item = ASKABLE[chosen][number - 1]
