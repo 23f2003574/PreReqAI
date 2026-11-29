@@ -115,30 +115,36 @@ def graded_update(entry, concept, grade, moment, difficulty="Medium", graded=Non
             **_graded_interval(entry, graded, round(wait.total_seconds() / 3600, 2))}
 
 
-def schedule(items, today, cap=10, horizon_days=30):
-    """Lay review items out over days without ever exceeding `cap` per day. `items` are queue entries ({question_id, concept, due}); `today` a date. Overdue and due-today items are placed
-    from today, most overdue first, `cap` a day, so a long absence becomes a few capped days, never one huge day; an item due on a later day is placed on that day or the first one with
-    room. Items that would fall after `horizon_days` days from today are returned as `deferred` (still due, not scheduled). Returns {"days": [{date, count, items}], "deferred": [...],
-    "cap", "backlog_days"}: backlog_days is how many days the overdue backlog takes to clear."""
+def schedule(items, today, cap=10, horizon_days=30, deadlines=None, rank=None):
+    """Lay review items out over days without ever exceeding `cap` per day. `items` are queue entries ({question_id, concept, due}); `today` a date. Each day, from today, takes at most `cap` of the items that are due by then, the one with the
+    EARLIEST DEADLINE first (`deadlines`: {question_id: date} by which the item must be reviewed, such as the day a mastered concept is forecast to lapse; an item with none has no deadline), then the most overdue, then the lowest `rank`
+    ({concept: number}, so a concept that others build on comes first), then the question id. A long absence therefore becomes a few capped days, never one huge day, and an item with a deadline is placed on or before it whenever the cap allows.
+    Items that would fall after `horizon_days` days from today are returned as `deferred` (still due, not scheduled). Returns {"days": [{date, count, items}], "deferred": [...], "cap", "backlog_days"}: backlog_days is how many days the overdue
+    backlog takes to clear."""
     from datetime import date as _date
 
     if not isinstance(cap, int) or isinstance(cap, bool) or cap < 1:
         raise ValueError("the daily review cap must be a whole number of at least 1")
-    ordered = sorted(items, key=lambda item: (parse_time(item["due"]) or datetime.max.replace(tzinfo=timezone.utc), item["question_id"]))
-    load, placed, deferred, overdue_days = {}, {}, [], set()
-    for item in ordered:
+    deadlines, rank = deadlines or {}, rank or {}
+    far = _date.max
+    pending = []
+    for item in items:
         due = parse_time(item["due"])
-        day = max(today, due.date()) if due else today
-        while load.get(day, 0) >= cap:
-            day += timedelta(days=1)
+        pending.append({"item": item, "day": max(today, due.date()) if due else today, "at": due or datetime.max.replace(tzinfo=timezone.utc), "overdue": bool(due and due.date() <= today)})
+    placed, deferred, overdue_days = {}, [], set()
+    day = today
+    while pending:
         if (day - today).days > horizon_days:
-            deferred.append(item)
-            continue
-        load[day] = load.get(day, 0) + 1
-        placed.setdefault(day, []).append(item)
-        if due and due.date() <= today:
-            overdue_days.add(day)
-    days = [{"date": day.isoformat(), "count": len(entries), "items": [{"question_id": e["question_id"], "concept": e.get("concept")} for e in entries]} for day, entries in sorted(placed.items())]
+            deferred = [entry["item"] for entry in sorted(pending, key=lambda e: (e["at"], e["item"]["question_id"]))]
+            break
+        ready = sorted((e for e in pending if e["day"] <= day), key=lambda e: (deadlines.get(e["item"]["question_id"], far), e["at"], rank.get(e["item"].get("concept"), 0), e["item"]["question_id"]))
+        for entry in ready[:cap]:
+            pending.remove(entry)
+            placed.setdefault(day, []).append(entry["item"])
+            if entry["overdue"]:
+                overdue_days.add(day)
+        day += timedelta(days=1)
+    days = [{"date": d.isoformat(), "count": len(entries), "items": [{"question_id": e["question_id"], "concept": e.get("concept")} for e in entries]} for d, entries in sorted(placed.items())]
     return {"days": days, "deferred": [{"question_id": e["question_id"], "concept": e.get("concept"), "due": e["due"]} for e in deferred], "cap": cap, "backlog_days": len(overdue_days)}
 
 

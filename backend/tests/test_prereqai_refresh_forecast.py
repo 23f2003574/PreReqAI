@@ -55,4 +55,5 @@ def test_the_profile_schedule_and_the_calendar_agree_on_the_refresh(tmp_path):
     study_calendar.add_reviews(calendar, schedule)
     refresh = calendar["refreshes"][0]
     assert refresh["due"] == schedule["refreshes"][0]["due"] and any(day["date"] == refresh["date"] and "Calculus" in day["concepts"] for day in calendar["reviews"])
-    assert refresh["date"] == max(date.fromisoformat(refresh["due"][:10]), NOW.date()).isoformat()
+    assert date.fromisoformat(refresh["date"]) <= max(date.fromisoformat(refresh["due"][:10]), NOW.date())  # reviewed on the day one of its questions is scheduled, no later than the lapse
+    assert refresh["date"] == next(day["date"] for day in schedule["days"] if any(i["question_id"] == schedule["refreshes"][0]["scheduled_by"] for i in day["items"]))

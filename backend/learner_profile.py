@@ -329,8 +329,41 @@ def record_review(path, question_id, concept, grade, moment=None, difficulty="Me
     return quiz[question_id]
 
 
+REVIEW_MARGIN_DAYS = 1  # a concept is reviewed at least this many days before the forgetting model says it lapses (today, when it already has)
+SPARSE_ANSWERS, SPARSE_FACTOR = 8, 0.6  # a concept rated mastered on fewer graded answers than this is reviewed after only this share of the time to its forecast lapse: little evidence, so a conservative date
+
+
+def review_deadlines(quiz, queue_items, now, horizon_days=365):
+    """({question_id: date} deadlines, {concept: forecast}) that make the question reviews and the forgetting forecast one plan: each concept the forecast says lapses (or has) is reviewed through ITS EARLIEST-DUE QUESTION, which must be placed
+    by REVIEW_MARGIN_DAYS before the lapse (SPARSE_FACTOR of the way when the evidence is sparse). A concept whose own questions are all due before that needs no extra item: its question's due date stands."""
+    from backend import mastery_model, spaced_review
+
+    deadlines, carried = {}, {}
+    for refresh in refresh_forecast(quiz, now, horizon_days):
+        lapse = spaced_review.parse_time(refresh["due"])
+        entries = [item for item in queue_items if item.get("concept") == refresh["concept"]]
+        if lapse is None or not entries:
+            continue
+        evidence_at = mastery_model.last_evidence_time([e for e in quiz.values() if e.get("concept") == refresh["concept"]])
+        sparse = sum(e.get("graded_attempts", 0) for e in quiz.values() if e.get("concept") == refresh["concept"]) < SPARSE_ANSWERS
+        by = evidence_at + (lapse - evidence_at) * SPARSE_FACTOR if sparse and evidence_at is not None and lapse > evidence_at else lapse
+        carrier = min(entries, key=lambda item: (item["due"], item["question_id"]))
+        deadlines[carrier["question_id"]] = max(now.date(), (by - timedelta(days=REVIEW_MARGIN_DAYS)).date())
+        carried[refresh["concept"]] = {**refresh, "scheduled_by": carrier["question_id"], "review_by": spaced_review.stamp(by)}
+    return deadlines, carried
+
+
+def review_ranks(concepts):
+    """{concept: depth in the prerequisite graph} so that, on one day, the concepts others build on are reviewed first."""
+    from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner as Planner
+
+    needs = Planner._needs()
+    return {name: Planner._depth(name, needs) for name in concepts if name}
+
+
 def review_schedule(path, today=None, cap=10, horizon_days=30):
-    """(schedule, problem): the profile's due and upcoming reviews laid out over days under a daily cap (see spaced_review.schedule)."""
+    """(schedule, problem): the profile's due and upcoming reviews laid out over days under a daily cap (see spaced_review.schedule), as ONE plan with the forgetting forecast: a concept the model says lapses is reviewed, through its earliest-due question, before
+    it does (see review_deadlines), the most urgent first, a concept others build on before the concepts that build on it. `refreshes` lists those concepts with the question and day that carry them."""
     from backend import spaced_review
 
     profile, problem = load_full(path)
@@ -338,8 +371,15 @@ def review_schedule(path, today=None, cap=10, horizon_days=30):
         return {"days": [], "deferred": [], "cap": cap, "backlog_days": 0}, problem
     moment = spaced_review.now()
     queue = spaced_review.queue(profile["quiz"], moment, upcoming_limit=len(profile["quiz"]))
-    schedule = spaced_review.schedule([*queue["due"], *queue["upcoming"]], today or moment.date(), cap, horizon_days)
-    schedule["refreshes"] = refresh_forecast(profile["quiz"], moment, horizon_days)  # concept refreshes the forgetting model asks for: a lapsed concept is due now, a mastered one on the day it will lapse
+    items = [*queue["due"], *queue["upcoming"]]
+    deadlines, carried = review_deadlines(profile["quiz"], items, moment)
+    schedule = spaced_review.schedule(items, today or moment.date(), cap, horizon_days, deadlines, review_ranks({item.get("concept") for item in items}))
+    placed = {item["question_id"]: day["date"] for day in schedule["days"] for item in day["items"]}
+    refreshes = []
+    for refresh in refresh_forecast(profile["quiz"], moment, horizon_days):  # the concept refreshes the forgetting model asks for: a lapsed concept is due now, a mastered one on the day it will lapse
+        found = carried.get(refresh["concept"])
+        refreshes.append({**refresh, **({"scheduled_by": found["scheduled_by"], "review_by": found["review_by"], "date": placed[found["scheduled_by"]]} if found and found["scheduled_by"] in placed else {})})
+    schedule["refreshes"] = refreshes
     return schedule, ""
 
 

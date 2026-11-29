@@ -191,14 +191,16 @@ def add_reviews(calendar, review_schedule, minutes_per_review=1.5):
     by_date = {day["date"]: day for day in days}
     refreshes = []
     for refresh in review_schedule.get("refreshes", []):  # a concept the forgetting model says is due for a refresh: on the day it lapses (today when it already has), five minutes each
+        scheduled = refresh.get("date")  # the day the schedule already reviews it, through one of its questions (learner_profile.review_schedule): the calendar shows that day and adds no time of its own
         due = _datetime.strptime(refresh["due"], "%Y-%m-%dT%H:%M:%SZ").date()
-        day = max(due, _first_day(calendar))
+        day = _datetime.strptime(scheduled, "%Y-%m-%d").date() if scheduled else max(due, _first_day(calendar))
         entry = by_date.setdefault(day.isoformat(), {"date": day.isoformat(), "count": 0, "minutes": 0.0, "concepts": []})
         if entry not in days:
             days.append(entry)
         entry["concepts"] = sorted({*entry["concepts"], refresh["concept"]})
-        entry["minutes"] = round(entry["minutes"] + REFRESH_MINUTES, 1)
-        refreshes.append({**refresh, "date": day.isoformat(), "minutes": REFRESH_MINUTES})
+        minutes = 0.0 if scheduled else REFRESH_MINUTES
+        entry["minutes"] = round(entry["minutes"] + minutes, 1)
+        refreshes.append({**refresh, "date": day.isoformat(), "minutes": minutes})
     days.sort(key=lambda item: item["date"])
     calendar["refreshes"] = refreshes
     calendar["reviews"], calendar["deferred_reviews"], calendar["review_cap"] = days, len(review_schedule["deferred"]), review_schedule["cap"]
