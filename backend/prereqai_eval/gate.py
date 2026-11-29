@@ -175,6 +175,10 @@ def real_retrieval_checks(checks, floors, searches=None):
         _check(checks, "retrieval_real", f"hybrid_not_below_lexical:{paper_id}", b, a, f"{paper_id}: lexical {a}, hybrid {b}; {detail}")
     _check(checks, "retrieval_real", "quotations_verified", min(lexical["quotations_verified"], hybrid["quotations_verified"]), 1.0, detail)
     _check(checks, "retrieval_real", "questions", float(report["questions"]), float(floors.get("questions", 30)), "the real-paper question set must not shrink: " + detail)
+    if searches is None and "blinded_hybrid_recall_at_k" in floors:  # the blinded questions (24, written before the query expansion and never tuned against)
+        blinded = retrieval_real.evaluate(_real_papers({q["paper"] for q in retrieval_real.load(retrieval_real.BLINDED_QUESTIONS)["questions"]}), retrieval_real.load(retrieval_real.BLINDED_QUESTIONS))["systems"]["hybrid"]
+        _check(checks, "retrieval_real", "blinded_hybrid_recall_at_k", blinded["recall_at_k"], floors["blinded_hybrid_recall_at_k"], "24 blinded questions on the three held-out papers")
+        _check(checks, "retrieval_real", "blinded_hybrid_mrr", blinded["mrr"], floors.get("blinded_hybrid_mrr", 0.0), "24 blinded questions on the three held-out papers")
     return report
 
 

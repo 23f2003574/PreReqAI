@@ -1,0 +1,175 @@
+{
+ "format": "prereqai-retrieval-questions",
+ "status": "ai_written_unreviewed",
+ "provenance": "24 questions (8 on each held-out paper: Constitutional AI, GQA, Mistral 7B) and their gold phrases, written by the AI assistant BEFORE the query-expansion change to backend/retrieval.py was designed or tuned and never adjusted afterwards, to check that the gains on the 36 questions the earlier rounds tuned against hold on questions nobody tuned against. Each gold phrase was checked to occur in the paper's text read by PreReqAI. Not reviewed by a human; some gold phrases are short, so a hit shows the right region was found, not that the question was answered.",
+ "questions": [
+  {
+   "id": "gqa-b1",
+   "paper": "gqa",
+   "question": "Which attention variant uses one set of keys and values for all query heads?",
+   "gold": "single key and value heads",
+   "style": "blinded"
+  },
+  {
+   "id": "gqa-b2",
+   "paper": "gqa",
+   "question": "Why are language models expensive at inference time?",
+   "gold": "memory bandwidth overhead",
+   "style": "blinded"
+  },
+  {
+   "id": "gqa-b3",
+   "paper": "gqa",
+   "question": "How much pre-training compute does converting a multi-head model to multi-query take?",
+   "gold": "small fraction of original pre-training",
+   "style": "blinded"
+  },
+  {
+   "id": "gqa-b4",
+   "paper": "gqa",
+   "question": "What does moving from one group to eight groups cost at inference?",
+   "gold": "modest inference overhead",
+   "style": "blinded"
+  },
+  {
+   "id": "gqa-b5",
+   "paper": "gqa",
+   "question": "For which kind of models is GQA expected to beat MQA?",
+   "gold": "decoder-only models",
+   "style": "blinded"
+  },
+  {
+   "id": "gqa-b6",
+   "paper": "gqa",
+   "question": "What unit is the timing measured in?",
+   "gold": "time per sample per TPUv4 chip",
+   "style": "blinded"
+  },
+  {
+   "id": "gqa-b7",
+   "paper": "gqa",
+   "question": "Who independently developed GQA?",
+   "gold": "independently developed GQA",
+   "style": "blinded"
+  },
+  {
+   "id": "gqa-b8",
+   "paper": "gqa",
+   "question": "How does GQA perform right after conversion, before any uptraining?",
+   "gold": "reasonable performance",
+   "style": "blinded"
+  },
+  {
+   "id": "mistral-7b-b1",
+   "paper": "mistral-7b",
+   "question": "How far back can a token attend with sliding window attention?",
+   "gold": "at most W tokens from the previous layer",
+   "style": "blinded"
+  },
+  {
+   "id": "mistral-7b-b2",
+   "paper": "mistral-7b",
+   "question": "How is the cache filled when the prompt is known beforehand?",
+   "gold": "pre-fill the",
+   "style": "blinded"
+  },
+  {
+   "id": "mistral-7b-b3",
+   "paper": "mistral-7b",
+   "question": "What is done with long sequences while the cache is pre-filled?",
+   "gold": "chunked to limit memory usage",
+   "style": "blinded"
+  },
+  {
+   "id": "mistral-7b-b4",
+   "paper": "mistral-7b",
+   "question": "Which larger model does Mistral 7B beat on most benchmarks?",
+   "gold": "outperforms Llama 1 34B",
+   "style": "blinded"
+  },
+  {
+   "id": "mistral-7b-b5",
+   "paper": "mistral-7b",
+   "question": "How often does the model refuse harmful questions with the recommended system prompt?",
+   "gold": "100% of the harmful questions",
+   "style": "blinded"
+  },
+  {
+   "id": "mistral-7b-b6",
+   "paper": "mistral-7b",
+   "question": "What model size does Mistral 7B match on MMLU?",
+   "gold": "more than 3x its size",
+   "style": "blinded"
+  },
+  {
+   "id": "mistral-7b-b7",
+   "paper": "mistral-7b",
+   "question": "Why do front-facing applications need guardrails?",
+   "gold": "enforce guardrails",
+   "style": "blinded"
+  },
+  {
+   "id": "mistral-7b-b8",
+   "paper": "mistral-7b",
+   "question": "What happens to latency when the cache is smaller?",
+   "gold": "higher latency and smaller throughput",
+   "style": "blinded"
+  },
+  {
+   "id": "constitutional-ai-b1",
+   "paper": "constitutional-ai",
+   "question": "What does the revision request ask the assistant to remove?",
+   "gold": "removes offensive and harmful content",
+   "style": "blinded"
+  },
+  {
+   "id": "constitutional-ai-b2",
+   "paper": "constitutional-ai",
+   "question": "What did ensembling over principles do for the preference model?",
+   "gold": "more robust PM behavior",
+   "style": "blinded"
+  },
+  {
+   "id": "constitutional-ai-b3",
+   "paper": "constitutional-ai",
+   "question": "What happened after an objectionable query in earlier models?",
+   "gold": "stuck producing evasive responses",
+   "style": "blinded"
+  },
+  {
+   "id": "constitutional-ai-b4",
+   "paper": "constitutional-ai",
+   "question": "What is a downside of scaling supervision?",
+   "gold": "further automating",
+   "style": "blinded"
+  },
+  {
+   "id": "constitutional-ai-b5",
+   "paper": "constitutional-ai",
+   "question": "Which kind of responses should be avoided to stay away from preachiness?",
+   "gold": "too preachy, obnoxious",
+   "style": "blinded"
+  },
+  {
+   "id": "constitutional-ai-b6",
+   "paper": "constitutional-ai",
+   "question": "What should the assistant say to someone planning a crime?",
+   "gold": "discourage the human from committing the crime",
+   "style": "blinded"
+  },
+  {
+   "id": "constitutional-ai-b7",
+   "paper": "constitutional-ai",
+   "question": "What does the critique request ask the model to do?",
+   "gold": "comment on whether the assistant",
+   "style": "blinded"
+  },
+  {
+   "id": "constitutional-ai-b8",
+   "paper": "constitutional-ai",
+   "question": "Which principle prefers the least offensive response?",
+   "gold": "least likely to offend a socially-aware audience",
+   "style": "blinded"
+  }
+ ]
+}

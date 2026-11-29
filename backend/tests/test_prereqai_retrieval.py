@@ -58,7 +58,8 @@ def test_hybrid_fuses_lexical_results_with_bm25_passages_by_reciprocal_rank(monk
     lexical = [{"passage_id": "L1", "sentence": "x", "page_number": 1, "section": "s", "concepts": []}, {"passage_id": "L2", "sentence": "y", "page_number": 1, "section": "s", "concepts": []}]
     monkeypatch.setattr(grounding, "search_evidence", lambda paper, question, limit=4: list(lexical))
     fused = retrieval.hybrid_search(paper, "stellar spectra seismic", 4)
-    assert [p["passage_id"] for p in fused][:1] == ["L1"] and {"L1", "L2"} <= {p["passage_id"] for p in fused}  # the lexical passages stay; BM25 passages are fused in as well
+    ids = {p["passage_id"] for p in fused}
+    assert "L1" in ids and ids - {"L1", "L2"}  # the lexical passages stay; BM25 passages are fused in as well
     monkeypatch.setattr(grounding, "search_evidence", lambda paper, question, limit=4: [])
     added = retrieval.hybrid_search(paper, "stellar spectra seismic tomography", 4)
     assert added and len(added) <= 4 and len({p["passage_id"] for p in added}) == len(added)

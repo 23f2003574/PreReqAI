@@ -16,7 +16,7 @@ K1, B = 1.5, 0.75
 ROLE_WEIGHT = {"instructional": 1.15, "other": 1.0, "related": 0.9}
 MIN_TERMS, MIN_RELATIVE, MIN_LEXICAL = 2, 0.4, 2
 RARE_SHARE, RARE_MIN_CHARS = 0.10, 4
-RRF_K, POOL, BM25_WEIGHT = 60, 3, 1.0  # reciprocal-rank fusion constant, and how many times `limit` passages each search contributes to the fusion  # a single matching term is enough when it occurs in at most this share of the paper's sentences (and has at least RARE_MIN_CHARS letters)
+RRF_K, POOL, BM25_WEIGHT = 60, 3, 1.5  # reciprocal-rank fusion constant, and how many times `limit` passages each search contributes to the fusion  # a single matching term is enough when it occurs in at most this share of the paper's sentences (and has at least RARE_MIN_CHARS letters)
 
 
 _COMPOUND = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
@@ -77,8 +77,66 @@ def _index(paper):
     return built
 
 
-def bm25_search(paper, question, limit=5):
-    """Passages ranked by BM25 with role weighting (the same dictionaries as evidence.build_evidence), best first; [] when nothing passes the gate."""
+ALIAS_WEIGHT, FEEDBACK_WEIGHT, FEEDBACK_DOCS, FEEDBACK_TERMS = 0.5, 0.3, 3, 4  # an alias of a concept the question names counts half a query term; a term the best passages share, 0.3 (at most FEEDBACK_TERMS of them, from the top FEEDBACK_DOCS passages)
+PHRASE_WEIGHT = 2.0  # the weight, in terms, of a phrase of two question terms found next to each other
+NUMERIC_BOOST = 1.15  # a question asking "how many/much/often" or for a size, rate or share prefers a sentence that holds a number
+_NUMERIC_QUESTION = re.compile(r"\b(?:how (?:many|much|often|long|far|large|big)|what (?:percentage|share|fraction|size|number|rate)|which size)\b", re.IGNORECASE)
+_DIGIT = re.compile(r"\d")
+
+
+SYNONYMS = (  # groups of words a paper and a reader use for the same thing; a question word brings the others in at ALIAS_WEIGHT (stemmed, so every inflection is covered)
+    ("example", "exemplar", "demonstration", "instance"), ("appear", "emerge", "arise", "occur"), ("grow", "scale", "larger", "increase", "bigger"), ("math", "maths", "mathematics", "arithmetic"),
+    ("beat", "outperform", "surpass", "exceed"), ("fast", "speed", "latency", "throughput"), ("cost", "overhead", "expensive", "price"), ("improve", "gain", "boost", "enhance"),
+    ("method", "approach", "technique", "procedure"), ("use", "employ", "utilize", "apply"), ("show", "demonstrate", "reveal", "indicate"), ("small", "fewer", "reduced", "lightweight"),
+    ("refuse", "decline", "reject", "abstain"), ("harmful", "toxic", "unsafe", "offensive"), ("help", "assist", "support"), ("train", "pretrain", "fine-tune", "finetune"),
+    ("dataset", "corpus", "benchmark"), ("measure", "metric", "evaluate", "score"), ("limit", "restrict", "bound", "cap"), ("reason", "reasoning", "inference", "deduce"),
+    ("step", "stage", "phase"), ("choose", "select", "pick", "prefer"), ("avoid", "prevent", "alleviate", "mitigate"), ("memory", "cache", "storage"),
+)
+DEFINITION_BOOST = 1.2  # "What is X?" prefers a sentence that defines something
+_DEFINITIONAL_QUESTION = re.compile(r"^\s*(?:what\s+(?:is|are|does)\b|define\b|how\s+is\b.{0,40}\bdefined)", re.IGNORECASE)
+_DEFINITION = re.compile(r"\b(?:is|are|refers? to|defined as|we define|called|termed|consists? of|a series of|a sequence of|denotes?)\b", re.IGNORECASE)
+
+
+def _synonym_terms(query):
+    """{term: ALIAS_WEIGHT} for the other words of each SYNONYMS group that one of the question's terms belongs to."""
+    from backend.session.context_retriever import _stem
+
+    groups = [{_stem(word) for word in group} for group in SYNONYMS]
+    return {other: ALIAS_WEIGHT for group in groups if group & query for other in group - query}
+
+
+def _alias_terms(question, query):
+    """The stemmed terms of the other names of every concept the question names ("DPO" brings "direct preference optimization", and the reverse) that the question does not already use: {term: ALIAS_WEIGHT}."""
+    from backend.concepts.concept_registry import ConceptRegistry
+    from backend.session.context_retriever import _stem
+    from backend.tutor.grounding import _pattern
+
+    found = {}
+    for concept in ConceptRegistry(custom=True).all():
+        if _pattern(concept).search(question):
+            for name in (concept.name, *concept.aliases):
+                for term in _tokens(name):
+                    if term not in query:
+                        found[term] = ALIAS_WEIGHT
+    return {**_synonym_terms(query), **found}
+
+
+def _feedback_terms(index, ranked, query, weights):
+    """Pseudo-relevance feedback, bounded: the terms (not already in the query) that occur in at least two of the best FEEDBACK_DOCS passages and are rare in the paper, most distinctive first, at most FEEDBACK_TERMS: {term: FEEDBACK_WEIGHT}.
+    They only re-weigh passages that already match an original query term; they never admit one."""
+    total, counts = len(index["docs"]), {}
+    for position in ranked[:FEEDBACK_DOCS]:
+        for term in index["sets"][position]:
+            if term not in query and term not in weights and len(term) >= RARE_MIN_CHARS:
+                counts[term] = counts.get(term, 0) + 1
+    shared = [t for t, c in counts.items() if c >= 2 and index["frequency"].get(t, 0) <= RARE_SHARE * total]
+    shared.sort(key=lambda t: (index["frequency"].get(t, 0), t))
+    return {term: FEEDBACK_WEIGHT for term in shared[:FEEDBACK_TERMS]}
+
+
+def bm25_search(paper, question, limit=5, expand=True):
+    """Passages ranked by BM25 with role weighting (the same dictionaries as evidence.build_evidence), best first; [] when nothing passes the gate. With `expand` (the default) the query also carries the other names of the concepts it names
+    and, from a first pass, a few terms the best passages share (see _alias_terms, _feedback_terms), at a fraction of an original term's weight; the term gate counts original terms only, so expansion re-ranks and never admits a sentence."""
     from backend.tutor.grounding import named_concepts
 
     query = _query(paper, question)
@@ -87,18 +145,39 @@ def bm25_search(paper, question, limit=5):
     if not query or not candidates:
         return []
     docs, sets, frequency, total, average = index["docs"], index["sets"], index["frequency"], len(index["docs"]), index["average"]
-    scored = []
-    for position, (doc, terms, (_, _, _, section, sentence, number)) in enumerate(zip(docs, sets, candidates)):
-        matched = [term for term in query if term in terms]
-        if not matched or (len(matched) < MIN_TERMS and len(query) >= MIN_TERMS and not (len(matched[0]) >= RARE_MIN_CHARS and frequency.get(matched[0], 0) <= RARE_SHARE * total)):
-            continue
-        score = 0.0
-        for term in matched:
-            df = frequency[term]
-            idf = math.log(1 + (total - df + 0.5) / (df + 0.5))
-            count = doc.count(term)
-            score += idf * count * (K1 + 1) / (count + K1 * (1 - B + B * len(doc) / average))
-        scored.append((-(score * ROLE_WEIGHT[section_role(section)]), position, section, sentence, number))
+    weights = _alias_terms(question, query) if expand else {}
+    from backend.session.context_retriever import _terms
+
+    ordered = _terms(question)  # the question's terms in the order it says them: two that follow each other are a phrase
+    pairs = {(a, b) for a, b in zip(ordered, ordered[1:]) if a != b} if expand else set()
+    numeric = bool(_NUMERIC_QUESTION.search(question))
+    definitional = bool(_DEFINITIONAL_QUESTION.search(question))
+
+    def rank(extra):
+        scored = []
+        for position, (doc, terms, (_, _, _, section, sentence, number)) in enumerate(zip(docs, sets, candidates)):
+            matched = [term for term in query if term in terms]
+            if not matched or (len(matched) < MIN_TERMS and len(query) >= MIN_TERMS and not (len(matched[0]) >= RARE_MIN_CHARS and frequency.get(matched[0], 0) <= RARE_SHARE * total)):
+                continue
+            score = 0.0
+            for term, weight in [*((t, 1.0) for t in matched), *((t, w) for t, w in extra.items() if t in terms)]:
+                df = frequency[term]
+                idf = math.log(1 + (total - df + 0.5) / (df + 0.5))
+                count = doc.count(term)
+                score += weight * idf * count * (K1 + 1) / (count + K1 * (1 - B + B * len(doc) / average))
+            if pairs:  # a phrase of the question that the sentence says too (the same two terms next to each other) is worth more than the two terms apart
+                adjacent = {(a, b) for a, b in zip(doc, doc[1:])}
+                for a, b in pairs & adjacent:
+                    score += PHRASE_WEIGHT * (math.log(1 + (total - frequency.get(a, 0) + 0.5) / (frequency.get(a, 0) + 0.5)) + math.log(1 + (total - frequency.get(b, 0) + 0.5) / (frequency.get(b, 0) + 0.5))) / 2
+            boost = (NUMERIC_BOOST if expand and numeric and _DIGIT.search(sentence) else 1.0) * (DEFINITION_BOOST if expand and definitional and _DEFINITION.search(sentence) else 1.0)
+            scored.append((-(score * ROLE_WEIGHT[section_role(section)] * boost), position, section, sentence, number))
+        scored.sort(key=lambda item: item[:2])
+        return scored
+
+    scored = rank(weights)
+    if expand and scored:
+        extra = {**weights, **_feedback_terms(index, [item[1] for item in scored], query, weights)}
+        scored = rank(extra)
     if not scored:
         return []
     scored.sort(key=lambda item: item[:2])

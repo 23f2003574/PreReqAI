@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 HERE = Path(__file__).parent
+BLINDED_QUESTIONS = Path(__file__).resolve().parent / "fixtures" / "retrieval_questions_blinded.json"  # written before the query-expansion change and never tuned against: a guard that the gains on QUESTIONS are not tuning
 QUESTIONS = HERE / "fixtures" / "retrieval_questions.json"
 K = 5
 PDF_DIRS = (HERE / "benchmark" / "pdfs", HERE / "heldout" / "pdfs")
