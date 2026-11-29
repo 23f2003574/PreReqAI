@@ -19,7 +19,7 @@ Rules. Names are compared like everywhere else in PreReqAI (case, spaces, hyphen
 PreReqAI's own subjects; a name PreReqAI does not know is never added from a request, and one already in a file is kept untouched and not used
 for anything. A subject is either known or studied: known wins. Explicit values given with a request add to the profile and never remove from
 it; to forget a subject, edit the file. A profile subject that is not in a paper's study plan is simply not needed there (no warning)."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
@@ -109,6 +109,8 @@ def _quiz_entries(value):
             if spaced_review.parse_time(entry["graded_first_at"]) is None:
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
             graded = {**graded, "graded_first_at": entry["graded_first_at"]}
+        if isinstance(entry.get("graded_interval_hours"), (int, float)) and not isinstance(entry.get("graded_interval_hours"), bool) and entry["graded_interval_hours"] > 0:  # the review interval of the last assessed answer (see spaced_review._graded_interval)
+            graded = {**graded, "graded_interval_hours": entry["graded_interval_hours"]}
         if "confusions" in entry:  # {other concept: times its answer was picked for this question}, an optional field (no version bump)
             found = entry["confusions"]
             if (not isinstance(found, dict) or len(found) > spaced_review.MAX_CONFUSIONS
@@ -371,8 +373,8 @@ def mastery(quiz, now=None):
         estimate = mastery_model.estimate_entries([(e.get("question_id", str(n)), e) for n, e in enumerate(sorted(entries, key=lambda e: (e.get("first_seen", ""), e.get("last_seen", ""))))])
         evidence_at = mastery_model.last_evidence_time(entries)
         if estimate is not None and evidence_at is not None:
-            newest = max((e for e in entries if e.get("graded_attempts")), key=lambda e: e.get("last_seen", ""))
-            estimate = mastery_model.apply_decay(estimate, (moment - evidence_at).total_seconds() / 86400, float(newest.get("interval_hours", 72.0)) / 24)
+            newest = max((e for e in entries if e.get("graded_attempts")), key=lambda e: (mastery_model.last_evidence_time([e]) or datetime.min.replace(tzinfo=timezone.utc), e.get("last_seen", "")))  # the entry of the newest ASSESSED answer
+            estimate = mastery_model.apply_decay(estimate, (moment - evidence_at).total_seconds() / 86400, float(newest.get("graded_interval_hours", newest.get("interval_hours", 72.0))) / 24)
         if any(e["last_outcome"] == "missed" for e in entries):
             status = "needs_practice"
         elif estimate is not None and estimate["mastered"]:

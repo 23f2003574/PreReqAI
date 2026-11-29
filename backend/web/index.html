@@ -1150,9 +1150,40 @@ async function loadReviews() {
       var row = el("p", item.concept + " (" + item.question_id + "): last answer " + item.last_outcome + ", " + item.overdue_hours + " h overdue ");
       var practise = el("button", "Practise " + item.concept, "small"); practise.type = "button";
       practise.addEventListener("click", function () { if (state.sid) { state.round = null; $("quizConcept").value = item.concept; nextQuestion(); } else showStatus("error", "Analyse or resume a paper to practise.", null, "reviewMsg"); });
-      row.appendChild(practise); box.appendChild(row);
+      var answerBtn = el("button", "Answer it", "small"); answerBtn.type = "button"; answerBtn.className = "small reviewAnswer";
+      var slot = el("div", ""); slot.className = "reviewQuestion";
+      answerBtn.addEventListener("click", function () { askReview(item, slot, name); });
+      row.appendChild(practise); row.appendChild(answerBtn); box.appendChild(row); box.appendChild(slot);
     });
     fill("reviewList", box);
+  } catch (e) { showStatus("error", "Could not reach the PreReqAI server.", "Check that it is running and your connection, then try again.", "reviewMsg"); }
+}
+// A due question answered here is graded by the server (POST /api/review/answer) and counts as assessed evidence; the learner never grades themselves.
+async function askReview(item, slot, name) {
+  slot.textContent = "";
+  try {
+    var response = await fetch("/api/review/question?question_id=" + encodeURIComponent(item.question_id) + (name ? "&profile=" + encodeURIComponent(name) : "")), body = await response.json();
+    if (!response.ok || body.status !== "success") { var text = failureText(body, response.status); showStatus("error", text[0], text[1], "reviewMsg"); return; }
+    slot.appendChild(el("p", body.question, "reviewPrompt"));
+    var group = el("div", ""); group.setAttribute("role", "radiogroup");
+    body.options.forEach(function (option, index) {
+      var label = document.createElement("label"), radio = document.createElement("input");
+      radio.type = "radio"; radio.name = "review-" + item.question_id; radio.value = String(index);
+      label.appendChild(radio); label.appendChild(document.createTextNode(" " + option)); group.appendChild(label); group.appendChild(document.createElement("br"));
+    });
+    var sure = document.createElement("select"); sure.setAttribute("aria-label", "How sure are you?");
+    body.confidence_levels.forEach(function (level) { var o = document.createElement("option"); o.value = level; o.textContent = "I am " + level + " confidence"; if (level === "medium") o.selected = true; sure.appendChild(o); });
+    var send = el("button", "Check my answer", "small"); send.type = "button";
+    var result = el("div", ""); result.setAttribute("role", "status"); result.setAttribute("aria-live", "polite");
+    send.addEventListener("click", async function () {
+      var picked = group.querySelector("input:checked");
+      if (!picked) { result.textContent = "Pick an answer first."; return; }
+      var reply = await fetch("/api/review/answer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question_id: item.question_id, choice: Number(picked.value), confidence: sure.value, profile: name || null }) }), answered = await reply.json();
+      if (!reply.ok || answered.status !== "success") { var t = failureText(answered, reply.status); result.textContent = t[0]; return; }
+      result.textContent = (answered.correct ? "Correct. " : "Not quite. The answer is: " + answered.answer + ". ") + (answered.explanation || "") + " Next review: " + answered.next_review + " (graded " + answered.grade + ").";
+      send.disabled = true;
+    });
+    slot.appendChild(group); slot.appendChild(sure); slot.appendChild(send); slot.appendChild(result);
   } catch (e) { showStatus("error", "Could not reach the PreReqAI server.", "Check that it is running and your connection, then try again.", "reviewMsg"); }
 }
 $("reviewBtn").addEventListener("click", loadReviews);

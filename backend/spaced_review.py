@@ -80,6 +80,13 @@ def _graded_counters(entry, graded, moment=None):
     return {**counters, "graded_history": history[-HISTORY_LIMIT:], **({"graded_first_at": first_at} if first_at else {})}
 
 
+def _graded_interval(entry, graded, hours):
+    """`graded_interval_hours`: the review interval that applied when the last ASSESSED answer was given. The forgetting model reads it (not `interval_hours`, which a self-graded review also moves), so a learner's own grading can never change the mastery estimate."""
+    if graded is not None:
+        return {"graded_interval_hours": hours}
+    return {"graded_interval_hours": entry["graded_interval_hours"]} if "graded_interval_hours" in entry else {}
+
+
 GRADES = ("again", "hard", "good", "easy")
 EASE_START = {"Easy": 2.7, "Medium": 2.5, "Hard": 2.3}  # the question's own difficulty sets how fast its interval may grow
 MIN_EASE, MAX_EASE, MAX_INTERVAL_DAYS = 1.3, 3.5, 365
@@ -104,7 +111,8 @@ def graded_update(entry, concept, grade, moment, difficulty="Medium", graded=Non
         base_hours = 24.0 if streak == 1 else 72.0 if streak == 2 else max(24.0, entry.get("interval_hours", 24.0)) * ease
         wait = timedelta(hours=min(MAX_INTERVAL_DAYS * 24, max(12.0, base_hours * _GRADE_FACTOR[grade])))
     return {**_graded(entry, graded, moment), "concept": concept, "attempts": knew + missed, "knew": knew, "missed": missed, "streak": streak, "last_outcome": outcome, "last_grade": grade, "ease": ease,
-            "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), "interval_hours": round(wait.total_seconds() / 3600, 2), "due": stamp(moment + wait)}
+            "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), "interval_hours": round(wait.total_seconds() / 3600, 2), "due": stamp(moment + wait),
+            **_graded_interval(entry, graded, round(wait.total_seconds() / 3600, 2))}
 
 
 def schedule(items, today, cap=10, horizon_days=30):
@@ -143,7 +151,7 @@ def update(entry, concept, outcome, moment, graded=None):
     extra = _graded(entry, graded, moment)
     return {**extra, "concept": concept, "attempts": knew + missed, "knew": knew, "missed": missed, "streak": streak, "last_outcome": outcome,
             "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), "interval_hours": round(wait.total_seconds() / 3600, 2),
-            "due": stamp(moment + wait)}
+            "due": stamp(moment + wait), **_graded_interval(entry, graded, round(wait.total_seconds() / 3600, 2))}
 
 
 def queue(questions, moment, upcoming_limit=10):

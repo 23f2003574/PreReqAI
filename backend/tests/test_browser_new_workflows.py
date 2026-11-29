@@ -307,3 +307,24 @@ def test_the_page_asks_for_the_access_token_once_and_then_works_with_it(browser,
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+def test_a_due_review_is_answered_in_the_page_and_graded_by_the_server(browser, rich):
+    from backend import learner_profile, spaced_review
+    from backend.tutor.quiz_session import ASKABLE
+
+    url, tmp = rich
+    context, page = open_page(browser, url)
+    analyse(page)
+    learner_profile.record_quiz(tmp / "profiles" / "default.json", "Softmax:1", "Softmax", "missed", spaced_review.now() - timedelta(days=2))
+    page.click("#reviewBtn")
+    page.wait_for_selector("#reviewList button:has-text('Answer it')")
+    page.click("#reviewList button:has-text('Answer it')")
+    page.wait_for_selector("#reviewList input[type=radio]")
+    page.locator("#reviewList label", has_text=ASKABLE["Softmax"][0]["answer"][:40]).locator("input").check()
+    page.select_option("#reviewList select", "high")
+    page.click("#reviewList button:has-text('Check my answer')")
+    page.wait_for_selector("#reviewList [role=status]:has-text('Correct')")
+    entry = learner_profile.load_full(tmp / "profiles" / "default.json")[0]["quiz"]["Softmax:1"]
+    assert entry["graded_attempts"] == 1 and entry["graded_history"][-1].startswith("1h@") and entry["last_grade"] == "easy"
+    context.close()
