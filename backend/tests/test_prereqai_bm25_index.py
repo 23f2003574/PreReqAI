@@ -62,7 +62,7 @@ QUESTIONS = ["What happened with the stellar spectra and the seismic tomography?
 def test_the_indexed_search_returns_exactly_what_rebuilding_everything_returns(question):
     paper = paper_of(60)
     for _ in range(2):  # the second call is served from the index
-        assert retrieval.bm25_search(paper, question, 5) == rebuilt_every_time(paper, question, 5)
+        assert retrieval.bm25_search(paper, question, 5, expand=False) == rebuilt_every_time(paper, question, 5)  # the reference is the plain BM25 ranking: query expansion is a separate, tested step
 
 
 def test_the_index_is_built_once_per_paper_and_follows_changes_and_deletion(monkeypatch):
