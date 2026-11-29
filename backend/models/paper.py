@@ -26,6 +26,13 @@ class Equation:
     page_number: int | None = None  # the page the equation is on (None when it was found in text without layout)
     tag: str = ""  # the equation number printed beside it ("7" for "(7)"), "" when it has none
     anchor: str = ""  # its first piece as the text layer reads it: where to find the equation in its section's text
+    # Its structure (backend/parsing/equation_structure.py); empty on a session saved before it existed.
+    lhs: str = ""  # the text before the first relation outside brackets, "" when the equation has no relation
+    rhs: str = ""  # the text after it (the whole rendered expression when there is no relation)
+    relation: str = ""  # =, ≈, ∝, ≡, :=, ←, ≤ or ≥
+    rendered: str = ""  # the expression with fraction bars, stray full stops and spacing repaired
+    operators: list = field(default_factory=list)  # ["sum", "logarithm", ...]
+    symbols: list = field(default_factory=list)  # [{symbol, meaning?, sentence?, page_number?}]: the symbols it uses, with the paper's own words for them where it gives some
 
 
 @dataclass

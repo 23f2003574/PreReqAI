@@ -130,6 +130,11 @@ class EquationExtractor:
 
                 equation_counter += 1
 
+        from .equation_structure import annotate
+
+        for equation in equations:
+            annotate(equation)
+
         paper.equations = equations
 
         return paper

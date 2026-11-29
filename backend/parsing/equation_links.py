@@ -42,6 +42,25 @@ def _lead_in(equation, pages, passage):
     return None
 
 
+TRAILING = re.compile(r"[\s,;:]+(?:respectively|resp\.|and|or)?\s*$", re.IGNORECASE)
+
+
+def complete_meaning(sentence, start, end):
+    """A symbol's meaning as the sentence words it: the matched text, extended to the bracket that closes one it left open ("amongst (y1, y2)") when the sentence closes it within 60 characters, and otherwise cut back to before the unclosed bracket, never
+    ending on a dangling comma or "respectively". Only text of the sentence: nothing is added."""
+    meaning = sentence[start:end]
+    opened = meaning.count("(") - meaning.count(")")
+    if opened > 0:
+        for index in range(end, min(len(sentence), end + 60)):
+            opened += (sentence[index] == "(") - (sentence[index] == ")")
+            if opened == 0:
+                meaning = sentence[start:index + 1]
+                break
+        else:
+            meaning = meaning[:meaning.rindex("(")]
+    return _flat(TRAILING.sub("", meaning)).strip()
+
+
 def link(paper):
     """{equation_id: {"references": [...], "introduction": {...} or None, "symbols": [...]}} for the paper's equations; every entry is a passage {sentence, page_number, section, concepts}."""
     if not getattr(paper, "equations", None) or not getattr(paper, "paragraphs", None):
@@ -72,7 +91,8 @@ def link(paper):
             for match in _DEFINES.finditer(sentence):
                 first, meaning = (match.group("first"), match.group("meaning")) if match.group("first") else (match.group("next"), match.group("more"))
                 if first and first in _flat(equation.expression) and exact(sentence, page) and not any(item["symbol"] == first for item in symbols):
-                    symbols.append({"symbol": first, "meaning": _flat(meaning), "sentence": sentence, "page_number": page, "section": section})
+                    span = match.span("meaning") if match.group("meaning") == meaning and match.group("first") else match.span("more")
+                    symbols.append({"symbol": first, "meaning": complete_meaning(sentence, span[0], span[1]), "sentence": sentence, "page_number": page, "section": section})
         if not references:
             intro = _lead_in(equation, pages, passage)
         result[equation.equation_id] = {"references": references, "introduction": intro, "symbols": symbols[:6]}

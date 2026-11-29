@@ -365,7 +365,12 @@ function renderMath(report) {
   if (!equations.length) box.appendChild(el("p", "No display equations were found in this paper.", "msg info"));
   equations.slice(0, 30).forEach(function (eq) {
     var card = el("div", null, "card");
-    card.appendChild(el("code", eq.expression));
+    var st = eq.structure || {};
+    card.appendChild(el("code", st.rendered || eq.expression));
+    if (st.relation) card.appendChild(el("p", "Left side: " + st.lhs + " | relation " + st.relation + " | right side: " + st.rhs, "meta"));
+    if ((st.operators || []).length) card.appendChild(el("p", "Uses: " + st.operators.join(", "), "meta"));
+    var meant = (st.symbols || []).filter(function (x) { return x.meaning; });
+    if (meant.length) card.appendChild(el("p", "In the paper's words: " + meant.slice(0, 4).map(function (x) { return x.symbol + " is " + x.meaning; }).join("; "), "meta"));
     card.appendChild(el("p", (eq.tag ? "Equation (" + eq.tag + "), " : "") + (eq.page_number ? "page " + eq.page_number + ", " : "") + "section " + eq.section + ((eq.concepts || []).length ? ". Be comfortable with: " + eq.concepts.join(", ") : "."), "meta"));
     box.appendChild(card);
   });

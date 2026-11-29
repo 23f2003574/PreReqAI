@@ -130,6 +130,15 @@ class LearningReportGenerator:
         return found
 
     @staticmethod
+    def _structure(equation, glossary) -> dict:
+        """The equation's sides, relation, operators, readable rendering and used symbols with the paper's own meanings (backend/parsing/equation_structure.py), with its page and section as the evidence for them."""
+        from backend.parsing import equation_structure
+
+        annotated = equation_structure.annotate(equation, glossary)
+        return {"lhs": annotated.lhs, "relation": annotated.relation, "rhs": annotated.rhs, "rendered": annotated.rendered, "operators": annotated.operators, "symbols": annotated.symbols,
+                "evidence": {"page_number": getattr(equation, "page_number", None), "section": equation.section, "tag": getattr(equation, "tag", "")}}
+
+    @staticmethod
     def _math_subtopics(paper: Paper) -> list:
         """The specific mathematical skills the paper's equations need, each with the equations that need it (see backend/parsing/math_subtopics.py)."""
         from backend.parsing.math_subtopics import analyse
@@ -187,6 +196,7 @@ class LearningReportGenerator:
                 "references": links.get(equation.equation_id, {}).get("references", []),
                 "introduction": links.get(equation.equation_id, {}).get("introduction"),
                 "symbols": links.get(equation.equation_id, {}).get("symbols", []),
+                "structure": LearningReportGenerator._structure(equation, paper.symbol_glossary),
             }
             for equation in paper.equations
         ]
