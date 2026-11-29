@@ -12,6 +12,8 @@ FORMAT, SCHEMA_VERSION = "prereqai-prerequisite-graph", 1
 KINDS = ("curated", "inferred")
 # Foundational subjects: valid prerequisites without being detectable registry concepts.
 BASE_SUBJECTS = frozenset({"Linear Algebra", "Probability", "Calculus", "Information Theory", "Graphs", "Neural Networks", "Optimization", "Statistics", "Stochastic Processes"})
+# Prerequisites the planner has curated study hours for; a concept-to-concept edge may point at any registry concept (the plan gives it a stated estimate, see prerequisite_learning_planner).
+HOURS_SUBJECTS = BASE_SUBJECTS | {"Attention", "Transformer", "Markov Decision Process"}
 MAINTAINERS = "curated by maintainers"
 _cache = {}
 
@@ -32,6 +34,14 @@ def _read(path):
     return data["rules"]
 
 
+def _concept_edges(path):
+    """The extra concept-to-concept edges of the file ("concept_edges": each names a concept, the concepts it needs, and why); [] when there are none."""
+    try:
+        return [dict(edge) for edge in json.loads(Path(path).read_text(encoding="utf-8")).get("concept_edges", [])]
+    except (OSError, ValueError):
+        return []
+
+
 def entries(path=None, include_expansion=True):
     """[{concept, needs, kind, source, rationale}] in rule order: the core file, then the modern ML concepts."""
     found = [dict(rule) for rule in _read(path or DATA)]
@@ -40,6 +50,15 @@ def entries(path=None, include_expansion=True):
 
         found += [{"concept": name, "needs": list(needs), "kind": "curated", "source": MAINTAINERS + " (concepts/ml_expansion.py)",
                    "rationale": f"Maintainers list {', '.join(needs)} as background needed to follow {name}."} for name, needs in EXPANSION.items()]
+    for edge in _concept_edges(path or DATA):  # a concept-to-concept edge joins the concept's rule (its own or the expansion's); each need keeps its own source and rationale in `edge_sources`
+        target = next((rule for rule in found if rule["concept"] == edge.get("concept")), None)
+        if target is None:
+            target = {"concept": edge.get("concept"), "needs": [], "kind": edge.get("kind"), "source": edge.get("source"), "rationale": edge.get("rationale")}
+            found.append(target)
+        for need in edge.get("needs") or []:
+            if need not in target["needs"]:
+                target["needs"].append(need)
+            target.setdefault("edge_sources", {})[need] = {"kind": edge.get("kind"), "source": edge.get("source"), "rationale": edge.get("rationale"), "edge": "concept"}
     return found
 
 
@@ -95,7 +114,7 @@ def validate(found, known=None, has_hours=None):
                 problems.append(f"{concept}: depends on itself")
             elif need not in known:
                 problems.append(f"{concept}: the prerequisite {need!r} is not a known concept or subject")
-            elif not has_hours(need):
+            elif need in HOURS_SUBJECTS and not has_hours(need):
                 problems.append(f"{concept}: the prerequisite {need!r} has no study hours in the planner")
         rules[concept] = needs
     cycle = _cycle(rules)
@@ -124,6 +143,8 @@ def rules(path=None):
 def provenance(concept, need):
     """{kind, source, rationale} of the edge concept -> need, or None when there is no such edge."""
     for entry in load():
+        if entry["concept"] == concept and need in entry["needs"] and need in entry.get("edge_sources", {}):
+            return dict(entry["edge_sources"][need])
         if entry["concept"] == concept and need in entry["needs"]:
             return {"kind": entry["kind"], "source": entry["source"], "rationale": entry["rationale"]}
     return None
@@ -134,7 +155,8 @@ def edges_into(paper_concepts, need):
     wanted, found = set(paper_concepts), []
     for entry in load():
         if entry["concept"] in wanted and need in entry["needs"]:
-            found.append({"needed_by": entry["concept"], "kind": entry["kind"], "source": entry["source"], "rationale": entry["rationale"]})
+            own = entry.get("edge_sources", {}).get(need) or entry
+            found.append({"needed_by": entry["concept"], "kind": own["kind"], "source": own["source"], "rationale": own["rationale"], "edge": "concept" if need in entry.get("edge_sources", {}) else "subject"})
     return found
 
 

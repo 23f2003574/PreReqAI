@@ -10,7 +10,8 @@ from backend.prerequisites.prerequisite_justification_engine import Prerequisite
 from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner
 from backend.resources.learning_resource_recommender import LearningResourceRecommender
 
-EMITTED = {name for names in PrerequisiteDetector.PREREQUISITE_RULES.values() for name in names}
+EMITTED = {name for names in PrerequisiteDetector.PREREQUISITE_RULES.values() for name in names if name in PrerequisiteLearningPlanner.STUDY_ORDER or name not in LearningResourceRecommender.CONCEPT_RESOURCES}
+CONCEPT_LEVEL = {name for names in PrerequisiteDetector.PREREQUISITE_RULES.values() for name in names} - EMITTED
 
 
 def test_every_emittable_prerequisite_has_a_resource_justification_and_time():
@@ -19,6 +20,10 @@ def test_every_emittable_prerequisite_has_a_resource_justification_and_time():
     assert EMITTED - set(PrerequisiteJustificationEngine.JUSTIFICATIONS) == set()
     assert EMITTED - set(PrerequisiteLearningPlanner.STUDY_TIME) == set()
     assert EMITTED - set(PrerequisiteLearningPlanner.STUDY_ORDER) == set()
+
+
+def test_every_concept_level_prerequisite_has_a_curated_link():
+    assert all(LearningResourceRecommender.for_concept(name) for name in CONCEPT_LEVEL)
 
 
 def test_a_paper_mixing_every_focus_area_gets_a_roadmap_step_for_each_plan_step(tmp_path, capsys):

@@ -53,7 +53,16 @@ from backend.concepts.rule_based_concept_detector import _SUBJECT_TERMS
 from backend.prerequisites.prerequisite_justification_engine import PrerequisiteJustificationEngine
 from backend.tutor.rule_based_tutor import PREREQUISITE_DEFINITIONS
 
-SUBJECTS = sorted(RULE_TARGETS)
+SUBJECTS = sorted(t for t in RULE_TARGETS if t not in REGISTRY_NAMES or t in PLANNER.STUDY_ORDER)  # planner subjects: the curated tables below apply to them
+CONCEPT_TARGETS = sorted(t for t in RULE_TARGETS if t in REGISTRY_NAMES and t not in PLANNER.STUDY_ORDER)  # registry concepts reached through a concept-to-concept edge
+
+
+@pytest.mark.parametrize("concept", CONCEPT_TARGETS)
+def test_every_concept_level_prerequisite_has_a_link_a_definition_and_a_stated_source_of_hours(concept):
+    assert LearningResourceRecommender.for_concept(concept), "a curated study link"
+    assert concept in ConceptExplanationEngine.EXPLANATIONS or concept in PREREQUISITE_DEFINITIONS, "a definition"
+    hours, source = PLANNER._hours_and_source(concept, PLANNER._needs())
+    assert hours > 0 and source in ("curated", "resource", "estimated")
 
 
 @pytest.mark.parametrize("subject", SUBJECTS)

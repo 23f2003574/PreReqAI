@@ -11,6 +11,7 @@ from backend.models import (
 logger = logging.getLogger("prereqai.prerequisites")
 
 
+CONCEPT_EDGE_MENTIONS = 5  # mentions of a dependent concept at which its concept-to-concept prerequisite edges count
 MAX_WEAK_MENTIONS = 1  # a concept mentioned at most this often in a full paper gives its prerequisites only weak support
 
 
@@ -65,6 +66,7 @@ class PrerequisiteDetector:
         # A prerequisite needed by several concepts is listed once, and its reason names every concept that
         # needs it (not only the first one found), so the learner sees how much of the paper depends on it.
         needed_by = {}
+        subject_driven = set()  # prerequisites some rule that is not a concept-to-concept edge asks for
         cited_only = self._cited_only(paper)  # concepts that appear only where the paper discusses other work: they are named, not used, so they do not make anything a prerequisite
         from backend.prerequisites import concept_roles
         role_map = concept_roles.classify(paper)
@@ -84,7 +86,14 @@ class PrerequisiteDetector:
                 [],
             ):
 
+                is_edge = (prerequisite_graph.provenance(concept.name, prerequisite) or {}).get("edge") == "concept"
+                if is_edge and not (
+                        role_map.get(concept.name, {}).get("role") == "contribution" or role_map.get(concept.name, {}).get("mentions", 0) >= CONCEPT_EDGE_MENTIONS):
+                    continue  # a concept-to-concept edge needs a dependent the paper is about (its contribution, or at least CONCEPT_EDGE_MENTIONS mentions): a brief mention of DPO does not make Bradley-Terry a prerequisite
+
                 needed_by.setdefault(prerequisite, []).append(concept.name)
+                if not is_edge:
+                    subject_driven.add(prerequisite)
 
         paper.weak_prerequisites = []  # prerequisites only a weakly supported concept (at most one mention) implies: reported as weak support, not recommended
         for concept in paper.concepts:
@@ -97,6 +106,8 @@ class PrerequisiteDetector:
         # assumes knowledge the plan never covers. Only prerequisites not already listed are added this way.
         direct = list(needed_by)
         for prerequisite in direct:
+            if prerequisite not in prerequisite_graph.HOURS_SUBJECTS or prerequisite not in subject_driven:
+                continue  # a concept reached through a concept-to-concept edge (Reinforcement Learning from Human Feedback) is named for the reader to know; the chain behind it is not followed unless the paper's own concepts need it
             pending, seen = list(rules.get(prerequisite, [])), {prerequisite}
             while pending:
                 deeper = pending.pop(0)

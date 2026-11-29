@@ -716,5 +716,67 @@
    "source": "curated by maintainers",
    "rationale": "Maintainers list Neural Networks as background needed to follow Transfer Learning."
   }
+ ],
+ "concept_edges": [
+  {
+   "concept": "Chain-of-Thought",
+   "needs": [
+    "Large Language Model"
+   ],
+   "kind": "curated",
+   "source": "curated by maintainers",
+   "rationale": "Chain-of-thought prompting is a way of prompting a large language model: the model it elicits reasoning from is assumed knowledge."
+  },
+  {
+   "concept": "Mixture of Experts",
+   "needs": [
+    "Softmax"
+   ],
+   "kind": "curated",
+   "source": "curated by maintainers",
+   "rationale": "A mixture of experts routes tokens to its experts with a softmax gate."
+  },
+  {
+   "concept": "Reinforcement Learning from Human Feedback",
+   "needs": [
+    "Reinforcement Learning",
+    "Reward Model",
+    "Supervised Fine-Tuning"
+   ],
+   "kind": "curated",
+   "source": "curated by maintainers",
+   "rationale": "RLHF optimises a policy with reinforcement learning against a learned reward model, starting from a supervised fine-tuned model."
+  },
+  {
+   "concept": "Constitutional AI",
+   "needs": [
+    "Large Language Model",
+    "Supervised Fine-Tuning",
+    "Reinforcement Learning from Human Feedback",
+    "Chain-of-Thought"
+   ],
+   "kind": "curated",
+   "source": "curated by maintainers",
+   "rationale": "Constitutional AI revises a language model's outputs with chain-of-thought critiques, fine-tunes on them and then applies RLHF-style training with AI feedback."
+  },
+  {
+   "concept": "Direct Preference Optimization",
+   "needs": [
+    "Reinforcement Learning from Human Feedback",
+    "Bradley-Terry Model"
+   ],
+   "kind": "curated",
+   "source": "curated by maintainers",
+   "rationale": "DPO replaces the RLHF reward-model and policy-optimisation stages and relies on the Bradley-Terry preference model."
+  },
+  {
+   "concept": "Proximal Policy Optimization",
+   "needs": [
+    "Reinforcement Learning"
+   ],
+   "kind": "curated",
+   "source": "curated by maintainers",
+   "rationale": "PPO is a policy-gradient algorithm of reinforcement learning."
+  }
  ]
 }

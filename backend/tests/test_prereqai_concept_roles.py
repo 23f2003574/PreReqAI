@@ -30,7 +30,7 @@ def test_a_background_concept_used_but_not_defined_becomes_a_background_prerequi
     paper = gate._real_papers({"dpo"})["dpo"]
     background = [p for p in paper.prerequisites if p.provenance == "background"]
     assert background and all(p.dependent_mentions >= concept_roles.BACKGROUND_MENTIONS for p in background)
-    assert "Reinforcement Learning" in {p.concept for p in background}
+    assert "Reinforcement Learning" in {p.concept for p in paper.prerequisites}  # background, or since the concept-to-concept edges (Proximal Policy Optimization needs it) inferred with that edge as its provenance
 
 
 def test_real_paper_prerequisite_precision_and_recall_both_improve_and_recall_never_drops():

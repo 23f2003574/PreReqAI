@@ -37,7 +37,7 @@ def test_there_are_fifty_unique_concepts_and_no_alias_belongs_to_two():
 
 @pytest.mark.parametrize("name", NAMES)
 def test_each_concept_is_wired_with_rules_resource_explanation_and_two_real_questions(name):
-    assert name in REGISTRY and RULES[name] and all(t in PrerequisiteLearningPlanner.STUDY_ORDER for t in RULES[name])
+    assert name in REGISTRY and RULES[name] and all(t in PrerequisiteLearningPlanner.STUDY_ORDER or t in REGISTRY for t in RULES[name])  # a planner subject, or a registry concept reached by a concept-to-concept edge
     assert name not in RULES[name] and len(set(RULES[name])) == len(RULES[name])
     definition, level = ConceptExplanationEngine.EXPLANATIONS[name]
     assert len(definition) > 40 and level in {"Beginner", "Intermediate", "Advanced"}
@@ -51,9 +51,10 @@ def test_each_concept_is_wired_with_rules_resource_explanation_and_two_real_ques
 
 
 def test_the_rule_graph_is_acyclic_and_only_planner_subjects_are_targets():
-    for name in NAMES:
-        assert all(target not in RULES or target not in NAMES for target in RULES[name])  # new concepts never need each other, so no cycle is possible
-    assert {t for n in NAMES for t in RULES[n]} <= set(PrerequisiteLearningPlanner.STUDY_ORDER)
+    from backend.prerequisites import prerequisite_graph
+
+    assert prerequisite_graph.validate(prerequisite_graph.entries()) == []  # concepts may need each other through concept-to-concept edges: the graph is checked for cycles instead
+    assert {t for n in NAMES for t in RULES[n]} <= set(PrerequisiteLearningPlanner.STUDY_ORDER) | set(REGISTRY)
 
 
 def test_every_alias_is_detected_as_its_concept():
