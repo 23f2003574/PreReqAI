@@ -26,7 +26,8 @@ class Model(TutorProvider):
     def generate(self, system_prompt, user_prompt):
         self.prompts.append(user_prompt)
         reply = self.make(json.loads(user_prompt)["paper_excerpts"])
-        return reply if isinstance(reply, str) else json.dumps({"answer": "Attention weighs the tokens.", "confidence": 0.7, **reply})
+        excerpts = json.loads(user_prompt)["paper_excerpts"]
+        return reply if isinstance(reply, str) else json.dumps({"answer": excerpts[0]["text"] if excerpts else "Attention weighs the tokens.", "confidence": 0.7, **reply})  # a claim must follow from the passage it cites, so the default answer restates it
 
 
 @pytest.fixture
@@ -75,7 +76,7 @@ def test_invalid_generated_answers_never_reach_the_learner_as_verified(sid, monk
     response, body, _ = ask(sid, monkeypatch, make)
     assert response["provider"] == "built-in" and response["grounding"] == "fallback" and response["citations"] == []
     assert "(ungrounded)" in response["notes"][0] and why in response["notes"][0] and "quotes the paper itself" in response["notes"][1]
-    assert "Attention weighs the tokens" not in response["answer"] and "42.7" not in response["answer"] and response["answer"]  # the built-in answer is shown and usable
+    assert "42.7" not in response["answer"] and response["answer"]  # the built-in answer is shown and usable
     assert response["notes"][0] in body["warnings"]
 
 

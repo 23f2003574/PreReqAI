@@ -103,7 +103,7 @@ def verify(raw, answer, evidence, known_text=""):
     """The verified citations of a model reply, [{passage_id, quote, sentence, page_number, section}] taken from the stored passages, or
     ProviderError("ungrounded", why). Checks, in order: a non-empty citation list; every passage id is one that was supplied; every quotation (at
     least MIN_QUOTE_CHARS characters, whitespace ignored) is a verbatim part of that stored passage; every number of the answer appears in a cited
-    passage or in `known_text` (the question and the facts supplied)."""
+    passage or in `known_text` (the question and the facts supplied); finally each claim of the answer is checked against the cited passages (claim_support.check)."""
     try:
         data = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip()))
     except ValueError:
@@ -128,6 +128,11 @@ def verify(raw, answer, evidence, known_text=""):
     for number in _NUMBER.findall(answer):
         if not re.search(rf"(?<![\w.]){re.escape(number)}(?![\w]|[.,]\d)", support):
             raise ProviderError("ungrounded", f"the answer states {number}, which no cited passage supports.")
+    from . import claim_support
+
+    problems = claim_support.check(answer, [c["sentence"] for c in verified], known_text)  # every claim must follow from the passages it cites (rule-based, not entailment: see claim_support)
+    if problems:
+        raise ProviderError("ungrounded", f"the answer makes a claim the cited passages do not support: {problems[0]}")
     return verified[:MAX_CITATIONS]
 
 

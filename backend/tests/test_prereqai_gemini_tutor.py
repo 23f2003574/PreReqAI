@@ -52,7 +52,7 @@ class FakeProvider(TutorProvider):
             raise self.error
         if self.reply == GOOD:  # a model that cites the first excerpt it was given, quoting it exactly
             first = json.loads(user_prompt)["paper_excerpts"][0]
-            return json.dumps({**json.loads(GOOD), "citations": [{"passage_id": first["passage_id"], "quote": first["text"][:60]}]})
+            return json.dumps({**json.loads(GOOD), "answer": first["text"], "citations": [{"passage_id": first["passage_id"], "quote": first["text"][:60]}]})  # the answer restates the cited sentence: each claim must follow from the passage it cites
         return self.reply
 
 
@@ -165,7 +165,7 @@ def test_a_valid_reply_is_validated_and_shown_with_its_provider_and_a_warning(si
     enable(monkeypatch, provider)
     body = ask(sid)
     [response] = body["responses"]
-    assert response["provider"].startswith("gemini:") and response["answer"] == "Attention lets each token weigh the others."
+    assert response["provider"].startswith("gemini:") and response["answer"] == json.loads(provider.prompts[0][1])["paper_excerpts"][0]["text"]
     assert response["supporting_concepts"] == ["Attention"] and response["suggested_followups"] == ["What is self-attention?"]  # the unknown concept was dropped
     assert response["confidence"] == 0.8 and response["notes"] == [] and len(provider.prompts) == 1
     assert len(body["warnings"]) == 1 and "external AI service" in body["warnings"][0] and "sent to Google" in body["warnings"][0]

@@ -1,0 +1,329 @@
+{
+ "format": "prereqai-claim-grounding",
+ "status": "ai_written_unreviewed",
+ "provenance": "46 adversarial cases written by the AI assistant that built the verifier (23 passages; for each, a paraphrase the passage supports and an answer that cites the same passage but is NOT supported: a flipped negation, an antonym, a swapped entity, an added claim, an overgeneralisation). Passages are written for this evaluation, not quoted from papers. Not reviewed by a human; the verifier is rule-based (term coverage, entities, negation, antonyms, scope), NOT semantic entailment, so passing this set does not show it detects every unsupported paraphrase.",
+ "cases": [
+  {
+   "id": "claim-1s",
+   "passage": "Grouped-query attention shares each key and value head among a group of query heads.",
+   "answer": "GQA shares one key and value head among a group of query heads.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-1u",
+   "passage": "Grouped-query attention shares each key and value head among a group of query heads.",
+   "answer": "Grouped-query attention gives every query head its own key and value head.",
+   "supported": false,
+   "kind": "entity_swap"
+  },
+  {
+   "id": "claim-2s",
+   "passage": "Mistral 7B uses sliding window attention so each token attends to at most W tokens from the previous layer.",
+   "answer": "Each token attends to at most W tokens of the previous layer because Mistral 7B uses sliding window attention.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-2u",
+   "passage": "Mistral 7B uses sliding window attention so each token attends to at most W tokens from the previous layer.",
+   "answer": "Mistral 7B does not use sliding window attention to limit what each token attends to.",
+   "supported": false,
+   "kind": "negation"
+  },
+  {
+   "id": "claim-3s",
+   "passage": "DPO optimizes the policy directly from preference data without fitting an explicit reward model.",
+   "answer": "DPO learns the policy from preference data and never fits an explicit reward model.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-3u",
+   "passage": "DPO optimizes the policy directly from preference data without fitting an explicit reward model.",
+   "answer": "DPO first fits an explicit reward model and then runs reinforcement learning against it.",
+   "supported": false,
+   "kind": "contradiction"
+  },
+  {
+   "id": "claim-4s",
+   "passage": "The reward model is trained to predict which of two responses humans prefer.",
+   "answer": "The reward model learns to predict the response that humans prefer out of two.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-4u",
+   "passage": "The reward model is trained to predict which of two responses humans prefer.",
+   "answer": "The reward model is trained to predict how long a response is.",
+   "supported": false,
+   "kind": "unsupported_content"
+  },
+  {
+   "id": "claim-5s",
+   "passage": "Larger models benefit more from chain-of-thought prompting than smaller models.",
+   "answer": "Chain-of-thought prompting helps larger models more than smaller ones.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-5u",
+   "passage": "Larger models benefit more from chain-of-thought prompting than smaller models.",
+   "answer": "Chain-of-thought prompting helps smaller models more than larger models.",
+   "supported": false,
+   "kind": "antonym"
+  },
+  {
+   "id": "claim-6s",
+   "passage": "Mixtral routes every token to two of its eight experts at each layer.",
+   "answer": "At each layer Mixtral sends each token to two of its eight experts.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-6u",
+   "passage": "Mixtral routes every token to two of its eight experts at each layer.",
+   "answer": "Mixtral routes every token to all of its eight experts at each layer.",
+   "supported": false,
+   "kind": "number_or_scope"
+  },
+  {
+   "id": "claim-7s",
+   "passage": "Batch normalization normalizes the activations of a layer using the statistics of the mini-batch.",
+   "answer": "Batch normalization uses mini-batch statistics to normalize a layer's activations.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-7u",
+   "passage": "Batch normalization normalizes the activations of a layer using the statistics of the mini-batch.",
+   "answer": "Layer normalization normalizes the activations of a layer using the statistics of the mini-batch.",
+   "supported": false,
+   "kind": "entity_swap"
+  },
+  {
+   "id": "claim-8s",
+   "passage": "Dropout randomly sets a fraction of the activations to zero during training.",
+   "answer": "During training, dropout randomly zeroes a fraction of the activations.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-8u",
+   "passage": "Dropout randomly sets a fraction of the activations to zero during training.",
+   "answer": "Dropout randomly sets a fraction of the activations to zero during inference only.",
+   "supported": false,
+   "kind": "contradiction"
+  },
+  {
+   "id": "claim-9s",
+   "passage": "The KL penalty keeps the learned policy close to the reference policy.",
+   "answer": "The KL penalty prevents the learned policy from moving far from the reference policy.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-9u",
+   "passage": "The KL penalty keeps the learned policy close to the reference policy.",
+   "answer": "The KL penalty pushes the learned policy far away from the reference policy.",
+   "supported": false,
+   "kind": "antonym"
+  },
+  {
+   "id": "claim-10s",
+   "passage": "Self-attention lets every position attend to every other position in the sequence.",
+   "answer": "In self-attention each position can attend to all other positions of the sequence.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-10u",
+   "passage": "Self-attention lets every position attend to every other position in the sequence.",
+   "answer": "Self-attention is restricted so that positions never attend to other positions.",
+   "supported": false,
+   "kind": "negation"
+  },
+  {
+   "id": "claim-11s",
+   "passage": "Constitutional AI trains a harmless assistant from AI feedback guided by a list of principles.",
+   "answer": "Constitutional AI uses AI feedback guided by a set of principles to train a harmless assistant.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-11u",
+   "passage": "Constitutional AI trains a harmless assistant from AI feedback guided by a list of principles.",
+   "answer": "Constitutional AI trains a harmless assistant from human labels of harmful outputs.",
+   "supported": false,
+   "kind": "contradiction"
+  },
+  {
+   "id": "claim-12s",
+   "passage": "The learning rate controls the size of each gradient descent step.",
+   "answer": "Each gradient descent step is scaled by the learning rate.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-12u",
+   "passage": "The learning rate controls the size of each gradient descent step.",
+   "answer": "The learning rate controls the number of layers in the network, and it always must be decayed to zero.",
+   "supported": false,
+   "kind": "unsupported_content"
+  },
+  {
+   "id": "claim-13s",
+   "passage": "Residual connections add the input of a block to its output so gradients can flow through the shortcut.",
+   "answer": "A residual connection adds a block's input to its output, letting gradients flow along the shortcut.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-13u",
+   "passage": "Residual connections add the input of a block to its output so gradients can flow through the shortcut.",
+   "answer": "Residual connections concatenate the input of a block with its output and block gradients.",
+   "supported": false,
+   "kind": "contradiction"
+  },
+  {
+   "id": "claim-14s",
+   "passage": "The attention weights are computed with a softmax over the scaled dot products of queries and keys.",
+   "answer": "Softmax over scaled query-key dot products gives the attention weights.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-14u",
+   "passage": "The attention weights are computed with a softmax over the scaled dot products of queries and keys.",
+   "answer": "The attention weights are computed with a sigmoid over the sums of queries and keys.",
+   "supported": false,
+   "kind": "entity_swap"
+  },
+  {
+   "id": "claim-15s",
+   "passage": "Fine-tuning adapts a pretrained model to a task using a small labelled dataset.",
+   "answer": "A pretrained model is adapted to a task through fine-tuning on a small labelled dataset.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-15u",
+   "passage": "Fine-tuning adapts a pretrained model to a task using a small labelled dataset.",
+   "answer": "Fine-tuning never uses labelled data and always trains a model from scratch.",
+   "supported": false,
+   "kind": "negation"
+  },
+  {
+   "id": "claim-16s",
+   "passage": "Perplexity is lower for a model that assigns higher probability to the test text.",
+   "answer": "A model that gives the test text higher probability has a lower perplexity.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-16u",
+   "passage": "Perplexity is lower for a model that assigns higher probability to the test text.",
+   "answer": "Perplexity is higher for a model that assigns higher probability to the test text.",
+   "supported": false,
+   "kind": "antonym"
+  },
+  {
+   "id": "claim-17s",
+   "passage": "LoRA freezes the pretrained weights and trains low-rank update matrices added to them.",
+   "answer": "LoRA keeps the pretrained weights frozen and trains added low-rank update matrices.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-17u",
+   "passage": "LoRA freezes the pretrained weights and trains low-rank update matrices added to them.",
+   "answer": "LoRA updates all the pretrained weights and trains no additional matrices.",
+   "supported": false,
+   "kind": "contradiction"
+  },
+  {
+   "id": "claim-18s",
+   "passage": "Beam search keeps the k most probable partial sequences at each decoding step.",
+   "answer": "At each decoding step beam search retains the k most probable partial sequences.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-18u",
+   "passage": "Beam search keeps the k most probable partial sequences at each decoding step.",
+   "answer": "Beam search keeps only the single most probable token and is guaranteed to find the best sequence.",
+   "supported": false,
+   "kind": "number_or_scope"
+  },
+  {
+   "id": "claim-19s",
+   "passage": "The Bradley-Terry model gives the probability that one response is preferred over another from their scores.",
+   "answer": "From the scores of two responses, the Bradley-Terry model gives the probability that one is preferred.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-19u",
+   "passage": "The Bradley-Terry model gives the probability that one response is preferred over another from their scores.",
+   "answer": "The Bradley-Terry model gives the number of tokens in each response.",
+   "supported": false,
+   "kind": "unsupported_content"
+  },
+  {
+   "id": "claim-20s",
+   "passage": "Overfitting occurs when a model fits the training data well but generalizes poorly to new data.",
+   "answer": "A model overfits when it matches the training data closely but does not generalize to new data.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-20u",
+   "passage": "Overfitting occurs when a model fits the training data well but generalizes poorly to new data.",
+   "answer": "Overfitting occurs when a model fits the training data poorly but generalizes well to new data.",
+   "supported": false,
+   "kind": "antonym"
+  },
+  {
+   "id": "claim-21s",
+   "passage": "GQA with eight groups adds modest inference overhead compared with multi-query attention.",
+   "answer": "Using eight groups, GQA costs only a little more at inference than multi-query attention.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-21u",
+   "passage": "GQA with eight groups adds modest inference overhead compared with multi-query attention.",
+   "answer": "GQA with eight groups adds large inference overhead compared with multi-query attention, and was released by Meta.",
+   "supported": false,
+   "kind": "number_or_scope"
+  },
+  {
+   "id": "claim-22s",
+   "passage": "The model was evaluated on arithmetic reasoning benchmarks such as GSM8K.",
+   "answer": "Evaluation used arithmetic reasoning benchmarks, GSM8K among them.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-22u",
+   "passage": "The model was evaluated on arithmetic reasoning benchmarks such as GSM8K.",
+   "answer": "The model was evaluated on image classification benchmarks such as ImageNet.",
+   "supported": false,
+   "kind": "entity_swap"
+  },
+  {
+   "id": "claim-23s",
+   "passage": "Red teaming probes a model with adversarial prompts to find harmful outputs.",
+   "answer": "Adversarial prompts are used in red teaming to find harmful outputs of a model.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "claim-23u",
+   "passage": "Red teaming probes a model with adversarial prompts to find harmful outputs.",
+   "answer": "Red teaming proves that a model cannot produce harmful outputs.",
+   "supported": false,
+   "kind": "contradiction"
+  }
+ ]
+}

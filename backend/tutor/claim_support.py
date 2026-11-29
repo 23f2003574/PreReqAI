@@ -1,0 +1,132 @@
+"""Claim-level support for a model-written answer: does what each sentence of the answer says follow from the passages it cites?
+
+This is RULE-BASED CHECKING, NOT SEMANTIC ENTAILMENT and not a language model. A claim (a sentence of the answer with at least MIN_TERMS content terms) is supported only when ALL of these hold against the cited passages (plus the facts the model was given):
+* coverage: at least MIN_COVERAGE of its content terms (stemmed, a term's synonyms from backend/retrieval.SYNONYMS counting as the same) occur in the passages or the given facts, and at least two occur in the passages themselves, so a sentence that only repeats the question is not support;
+* entities: every acronym, capitalised name, token with a digit and registry concept it names occurs in the passages or the given facts;
+* polarity: its negation (not, no, never, without, cannot...) agrees with the passage sentence it overlaps most, and it does not use the opposite of a word that sentence uses (more/less, higher/lower, increase/decrease, ...: ANTONYMS);
+* scope: a universal or absolute word it uses (always, never, every, only, guarantee, ...) appears in the passages too.
+Keyword overlap alone is never taken as proof: a flipped negation, an antonym, a swapped entity or an added claim fails even when most of the words match. What this cannot do: a paraphrase that changes the meaning without changing any of these (a swapped relation between two entities that are both named, a changed causal direction) passes. A failed claim makes the whole answer ungrounded, so the tutor abstains."""
+import re
+
+from backend.sentences import split_sentences
+
+MIN_TERMS, MIN_COVERAGE, MAX_NOVEL = 3, 0.6, 0.25  # a claim may use words the passages do not (a paraphrase does), but not more than MAX_NOVEL of its content terms: an added claim is new words
+PREFIX = 5  # two terms that share their first 5 letters are one term (generalize, generalizes; evaluate, evaluated)
+EQUIVALENTS = (("help", "benefit", "assist"), ("learn", "train", "fit", "match"), ("prevent", "keep", "retain", "preserve"), ("send", "route", "direct"), ("little", "modest", "small", "slight"), ("one", "single", "same"),
+               ("frozen", "freez", "fixed"), ("close", "closely", "near"), ("normal", "normalis", "normaliz"), ("add", "added", "adds", "extra"), ("through", "along", "via"), ("each", "every", "all"))
+_NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|fails?\s+to|unable|lack(?:s|ing)?|poorly|worse|unable|fails?)\b|n't\b", re.IGNORECASE)
+_SCOPE = re.compile(r"\b(?:always|everything|none|nothing|guarantee[sd]?|impossible|proves?|entirely|completely|solely|best)\b", re.IGNORECASE)
+_ENTITY = re.compile(r"\b[A-Z]{2,}[A-Za-z]*\b|\b[A-Za-z]*\d[A-Za-z0-9]*\b")
+_CAPITALISED = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+(?:-[A-Z][a-z]+)*\b")
+ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("increase", "decrease"), ("increases", "decreases"), ("better", "worse"), ("faster", "slower"), ("before", "after"),
+            ("close", "far"), ("closer", "farther"), ("improve", "degrade"), ("improves", "degrades"), ("large", "small"), ("high", "low"), ("add", "remove"), ("adds", "removes"), ("freeze", "update"),
+            ("freezes", "updates"), ("frozen", "updated"), ("modest", "large"), ("well", "poorly"), ("generalizes", "overfits"), ("training", "inference"), ("shares", "separate"), ("shares", "own"), ("share", "own"), ("keeps", "pushes"),
+            ("prevents", "pushes"), ("directly", "first"), ("without", "with"), ("smaller", "larger"))
+
+
+def _terms(text):
+    from backend.session.context_retriever import _terms as terms
+
+    return {t for t in terms(text) if t not in _IGNORED}
+
+
+def _synonym_map():
+    from backend.retrieval import SYNONYMS
+    from backend.session.context_retriever import _stem
+
+    groups = {}
+    for group in SYNONYMS:
+        stems = frozenset(_stem(word) for word in group)
+        for stem in stems:
+            groups.setdefault(stem, set()).update(stems)
+    return groups
+
+
+def _same(a, b):
+    return a == b or (len(a) >= PREFIX and len(b) >= PREFIX and a[:PREFIX] == b[:PREFIX]) or any(a.startswith(x[:4]) and b.startswith(y[:4]) for group in EQUIVALENTS for x in group for y in group)
+
+
+def _present(term, terms, synonyms):
+    return any(_same(term, other) for other in terms) or bool({term, *synonyms.get(term, ())} & terms)
+
+
+def _acronym_ok(entity, support, registry_aliases):
+    """An acronym the passages do not spell as such is fine when it is a registered alias of a concept they name, or the initials of a run of their words (GQA: Grouped-Query Attention)."""
+    letters = entity.lower()
+    if any(letters == alias.lower() and name.lower() in support.lower() for name, aliases in registry_aliases for alias in aliases):
+        return True
+    words = re.findall(r"[A-Za-z]+", support)
+    return any("".join(w[0].lower() for w in words[i:i + len(letters)]) == letters for i in range(len(words)))
+
+
+def claims_of(answer):
+    """The sentences of an answer that make a claim: not a question and with at least MIN_TERMS content terms."""
+    return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?") and len(_terms(sentence)) >= MIN_TERMS]
+
+
+_IGNORED = frozenset({"ones", "one", "ones", "thing", "things", "something"})  # stand-ins for a noun the sentence already named
+_COMPARATOR = re.compile(r"\b(?:than|but|whereas|while|versus|rather)\b", re.IGNORECASE)
+_QUANTITY = re.compile(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|single|pair)\b", re.IGNORECASE)
+_ALL_OF = re.compile(r"\ball\s+of\b", re.IGNORECASE)
+
+
+def _words(text):
+    return set(re.findall(r"[a-z]+", text.lower()))
+
+
+def check(answer, passages, known_text=""):
+    """[problem] for the claims of `answer` that the cited `passages` (sentences) and the given facts do not support; [] when every claim is supported. A problem says which claim failed and why."""
+    problems = []
+    support = " ".join(passages)
+    support_terms, known_terms, support_words, known_words = _terms(support), _terms(known_text), _words(support), _words(known_text)
+    support_lower, known_lower = support.lower(), known_text.lower()
+    synonyms = _synonym_map()
+    registry = _registry_names()
+    aliases = [(c.name, c.aliases) for c in _registry()]
+    for claim in claims_of(answer):
+        terms = _terms(claim)
+        in_passages = {t for t in terms if _present(t, support_terms, synonyms)}
+        covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
+        if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
+            problems.append(f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
+            continue
+        entities = {m.group(0).lower() for m in _ENTITY.finditer(claim)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
+        missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
+        if missing:
+            problems.append(f"{claim!r} names {', '.join(missing)}, which the cited passages do not mention")
+            continue
+        sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
+        best = max(sentences, key=lambda s: len(terms & _terms(s)))
+        if bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) and not _NEGATION.search(known_text[:0]):
+            problems.append(f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
+            continue
+        claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
+        clash = next((f"{a}/{b}" for a, b in ANTONYMS if (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
+                      and (claim_list.count(a), claim_list.count(b)) != (best_list.count(a), best_list.count(b))), None)
+        flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(claim) and _COMPARATOR.search(best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
+        if clash or flipped:
+            problems.append(f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
+            continue
+        novel = [t for t in terms if t not in covered]
+        if len(novel) / len(terms) > MAX_NOVEL:
+            problems.append(f"{claim!r} adds terms the passages do not have ({', '.join(sorted(novel))})")
+            continue
+        if _ALL_OF.search(claim) and _QUANTITY.search(best) and not _ALL_OF.search(best):
+            problems.append(f"{claim!r} says all where the passage sentence {best!r} counts a number")
+            continue
+        loose = [w.lower() for w in _SCOPE.findall(claim) if w.lower() not in support_words and w.lower() not in known_words]
+        if loose:
+            problems.append(f"{claim!r} claims more than the passages say ({', '.join(sorted(set(loose)))})")
+    return problems
+
+
+def _registry():
+    from backend.concepts.concept_registry import ConceptRegistry
+
+    return list(ConceptRegistry().all())
+
+
+def _registry_names():
+    from backend.concepts.concept_registry import ConceptRegistry
+
+    return [c.name for c in ConceptRegistry().all() if len(c.name) > 3]

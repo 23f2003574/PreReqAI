@@ -194,6 +194,17 @@ def math_checks(checks, floors):
     _check(checks, "math_subtopics", "equations", float(report["equations"]), float(floors.get("equations", 30)), "the labelled equation set must not shrink")
 
 
+def claim_grounding_checks(checks, floors):
+    """The claim-level verifier on 46 adversarial answers that cite a valid passage (answer_grounding.evaluate_claims): the share of supported answers accepted and of unsupported ones rejected. Rule-based, AI-written cases."""
+    from . import answer_grounding
+
+    report = answer_grounding.evaluate_claims()
+    detail = f"{report['cases']} cases ({report['status']}); false rejects {report['false_rejects']}, missed {report['missed']}"
+    _check(checks, "claim_grounding", "supported_accepted", report["supported_accepted"], floors.get("supported_accepted", 0.9), detail)
+    _check(checks, "claim_grounding", "unsupported_rejected", report["unsupported_rejected"], floors.get("unsupported_rejected", 0.9), detail)
+    return report
+
+
 def answer_grounding_checks(checks, floors):
     """The real-paper questions through the tutor's whole answer path (answer_grounding.py): how many answers show the gold phrase, how many are built-in text with no quotation, and that every quotation is exact."""
     from . import answer_grounding, retrieval_real
@@ -312,6 +323,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     negative_control_checks(checks, floors.get("negative_controls", {}))
     graph_checks(checks, floors.get("prerequisite_graph", {}))
     mastery_sim_checks(checks, floors.get("mastery_simulation", {}))
+    claim_grounding_checks(checks, floors.get("claim_grounding", {}))
     math_checks(checks, floors.get("math_subtopics", {}))
     measured = real_retrieval_checks(checks, floors.get("retrieval_real", {}))
     answers = answer_grounding_checks(checks, floors.get("answer_grounding", {}))

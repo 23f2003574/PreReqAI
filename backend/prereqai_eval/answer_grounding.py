@@ -44,3 +44,23 @@ def evaluate(papers, data=None):
         else:
             counts["off_target"] += 1
     return {"questions": total, **counts, "citations": quotes, "citations_verified": (verified / quotes if quotes else 1.0), "status": data["status"]}
+
+
+CLAIMS = retrieval_real.HERE / "fixtures" / "claim_grounding.json"
+
+
+def evaluate_claims(data=None):
+    """{"cases", "supported", "unsupported", "supported_accepted", "unsupported_rejected", "missed", "false_rejects"} over fixtures/claim_grounding.json: answers that cite a passage validly, half supported by it and half not (flipped negation,
+    antonym, swapped entity, added claim, overgeneralisation). `supported_accepted` and `unsupported_rejected` are shares. Rule-based checking (backend/tutor/claim_support.py), measured on AI-written cases the rules were developed against: NOT a
+    measure of semantic entailment."""
+    import json
+
+    from backend.tutor import claim_support
+
+    data = data or json.loads(CLAIMS.read_text(encoding="utf-8"))
+    supported = [c for c in data["cases"] if c["supported"]]
+    unsupported = [c for c in data["cases"] if not c["supported"]]
+    accepted = [c["id"] for c in supported if not claim_support.check(c["answer"], [c["passage"]])]
+    rejected = [c["id"] for c in unsupported if claim_support.check(c["answer"], [c["passage"]])]
+    return {"cases": len(data["cases"]), "supported": len(supported), "unsupported": len(unsupported), "supported_accepted": len(accepted) / len(supported), "unsupported_rejected": len(rejected) / len(unsupported),
+            "false_rejects": [c["id"] for c in supported if c["id"] not in accepted], "missed": [c["id"] for c in unsupported if c["id"] not in rejected], "status": data["status"]}
