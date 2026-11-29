@@ -118,6 +118,18 @@ class LearningReportGenerator:
         return propose(paper)
 
     @staticmethod
+    def _plan_coverage(paper: Paper) -> list:
+        """What became of every reported prerequisite: a study step, or "covered_by_paper" (the paper teaches it, so no study step is needed). Nothing is left out silently."""
+        steps = {step.concept for step in paper.learning_plan}
+        missing = {item.concept: item for item in paper.missing_prerequisites}
+        found = []
+        for prerequisite in paper.prerequisites:
+            item = missing.get(prerequisite.concept)
+            disposition = "study_step" if prerequisite.concept in steps else "covered_by_paper" if item is not None and item.satisfied else "not_planned"
+            found.append({"concept": prerequisite.concept, "evidence_strength": prerequisite.evidence_strength, "disposition": disposition, "reason": getattr(item, "reason", "")})
+        return found
+
+    @staticmethod
     def _math_subtopics(paper: Paper) -> list:
         """The specific mathematical skills the paper's equations need, each with the equations that need it (see backend/parsing/math_subtopics.py)."""
         from backend.parsing.math_subtopics import analyse
@@ -325,10 +337,14 @@ class LearningReportGenerator:
                     "step": step.order,
                     "concept": step.concept,
                     "estimated_hours": step.estimated_hours,
+                    "hours_source": getattr(step, "hours_source", "curated"),
+                    "after": list(getattr(step, "after", [])),
                 }
 
                 for step in paper.learning_plan
             ],
+
+            "plan_coverage": self._plan_coverage(paper),
 
             "paper_difficulty": (
 

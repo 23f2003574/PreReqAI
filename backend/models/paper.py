@@ -136,6 +136,8 @@ class LearningStep:
     order: int
     concept: str
     estimated_hours: int
+    hours_source: str = "curated"  # "curated" (the planner's table), "resource" (the hours of the concept's curated study link) or "estimated" (from the concept's depth in the prerequisite graph: a stated estimate, not a curated fact)
+    after: list = field(default_factory=list)  # the concepts of this plan that this step builds on, all of which come earlier
 
 
 @dataclass

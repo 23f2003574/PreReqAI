@@ -1,4 +1,5 @@
 from backend.concepts.ml_expansion import RESOURCES as _EXPANSION_RESOURCES
+from backend.resources.core_concept_resources import CORE_RESOURCES as _CORE_RESOURCES
 from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner
 from backend.models import (
     Paper,
@@ -100,7 +101,7 @@ class LearningResourceRecommender:
     }
 
     # One curated study link per registry concept that is not a planner subject (the modern ML concepts); (title, provider, url, hours).
-    CONCEPT_RESOURCES = dict(_EXPANSION_RESOURCES)
+    CONCEPT_RESOURCES = {**_EXPANSION_RESOURCES, **_CORE_RESOURCES}
 
     @classmethod
     def for_concept(cls, name):
@@ -119,9 +120,7 @@ class LearningResourceRecommender:
             if prerequisite.satisfied:
                 continue
 
-            resource = self.RESOURCE_LIBRARY.get(
-                prerequisite.concept
-            )
+            resource = self.for_concept(prerequisite.concept)  # a planner subject's course, or the curated link of a registry concept
 
             if resource is None:
                 continue
