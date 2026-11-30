@@ -85,6 +85,9 @@ def _clean(fields):
 def log_event(event, level=logging.INFO, **fields):
     """Emit one structured event (see the module description); returns the dict that was logged."""
     record = {"event": event, "request_id": request_id_var.get(), **_clean(fields)}
+    from backend import metrics
+
+    metrics.observe(event, record)  # counted whether or not a log handler is listening
     if _log.isEnabledFor(level):
         _log.log(level, json.dumps(record, sort_keys=True), extra={"fields": record})
     return record

@@ -144,6 +144,32 @@ def health():
     return {"status": "ok", "service": "PreReqAI", "version": __version__, "auth": api_auth.auth_state(), "analysis": analysis, **({"warnings": warnings} if warnings else {})}
 
 
+@app.get("/ready", tags=["Service"])
+def ready():
+    """Readiness probe: 200 when the server can take work (writable slot and job folders, the PDF library, a usable authentication setting), else 503 with the failing checks. /health says the process is up; this says it can serve."""
+    from fastapi.responses import JSONResponse
+
+    from backend import metrics
+
+    is_ready, body = metrics.readiness()
+    return JSONResponse(body, status_code=200 if is_ready else 503)
+
+
+@app.get("/metrics", tags=["Service"], include_in_schema=False)
+def metrics_text(request: Request):
+    """Prometheus text-format metrics (see backend/metrics.py). With a token configured it needs the same bearer token as the API; the series carry no learner, paper, session or address."""
+    from fastapi.responses import PlainTextResponse
+
+    from backend import api_auth, metrics
+
+    tokens = api_auth.configured_tokens()
+    if tokens:
+        refusal = api_auth.check(request.headers.get("authorization", ""), tokens)
+        if refusal:
+            return PlainTextResponse(refusal[1], status_code=refusal[0], headers={"WWW-Authenticate": "Bearer"} if refusal[0] == 401 else {})
+    return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
 def _field(location) -> str:
     """("body", "mode") -> "mode": the request field a client actually sent."""
     parts = [str(part) for part in location if part not in ("body", "query", "path")]

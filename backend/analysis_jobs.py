@@ -277,6 +277,16 @@ class JobManager:
                 return sum(1 for job in self._jobs.values() if job.status not in FINISHED)
         return count
 
+    def counts(self):
+        """{state: number of jobs} over the records of every process (a job whose owner is gone counts as failed, as `get` would report it)."""
+        found = {}
+        for path in _directory().glob("*.json"):
+            record = _read(path.stem)
+            if record:
+                state = FAILED if record["status"] not in FINISHED and _owner_is_gone(record) else record["status"]
+                found[state] = found.get(state, 0) + 1
+        return found
+
     def clear(self):
         """Forgets this process's jobs and deletes their records (those of other processes are left alone)."""
         with self._lock:
