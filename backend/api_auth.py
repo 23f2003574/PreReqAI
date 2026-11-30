@@ -17,6 +17,8 @@ import threading
 import time
 from pathlib import Path
 
+from backend.private_dir import UnsafeDirectory, open_private, private_dir
+
 try:
     import fcntl
 except ImportError:  # no POSIX file locks: count within this process only
@@ -82,8 +84,7 @@ def _key(client):
 def _store_file():
     configured = (os.environ.get(DIR_ENV) or "").strip()
     owner = os.getuid() if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
-    folder = Path(configured) if configured else Path(tempfile.gettempdir()) / f"prereqai-auth-{owner}"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = private_dir(Path(configured) if configured else Path(tempfile.gettempdir()) / f"prereqai-auth-{owner}")
     return folder / "auth-failures.json"
 
 
@@ -96,8 +97,11 @@ def _state(window):
         handle = None
         if fcntl is not None:
             try:
-                handle = os.fdopen(os.open(_store_file(), os.O_RDWR | os.O_CREAT, 0o600), "r+b")
+                handle = os.fdopen(open_private(_store_file()), "r+b")
                 fcntl.flock(handle, fcntl.LOCK_EX)
+            except UnsafeDirectory as error:
+                _log.error("the shared authentication-counter directory is not private (%s): counting wrong tokens in this process only", error)
+                handle = None
             except OSError:
                 handle = None
         try:

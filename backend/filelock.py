@@ -13,6 +13,8 @@ import threading
 import time
 from pathlib import Path
 
+from backend.private_dir import open_private, private_dir
+
 try:
     import fcntl
 except ImportError:  # Windows
@@ -32,9 +34,8 @@ class LockTimeout(OSError):
 def lock_path(path):
     """The lock file of the data file at `path`: in a private per-user folder of the temporary directory, named by the hash of the data file's absolute path."""
     owner = os.getuid() if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
-    folder = Path(tempfile.gettempdir()) / f"prereqai-locks-{owner}"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return folder / (hashlib.sha256(str(Path(path).absolute()).encode("utf-8")).hexdigest()[:40] + ".lock")
+    folder = private_dir(Path(tempfile.gettempdir()) / f"prereqai-locks-{owner}")  # UnsafeDirectory when another user could control it
+    return folder / (hashlib.sha256(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:40] + ".lock")  # resolved, so a symlinked alias of a data file takes the same lock
 
 
 def _try_os_lock(handle):
@@ -61,6 +62,34 @@ def _release_os_lock(handle):
         handle.close()
 
 
+def _same_file(handle, name):
+    """Whether the lock file still at `name` is the one `handle` holds: it could have been deleted (a temporary-directory cleaner) or replaced while this process waited for the lock."""
+    try:
+        now, held = os.stat(name), os.fstat(handle.fileno())
+    except OSError:
+        return False
+    return (now.st_ino, now.st_dev) == (held.st_ino, held.st_dev) or os.name == "nt"
+
+
+def _acquire(name, path, timeout, deadline):
+    """The open lock file with its operating-system lock held. A lock taken on a file that was deleted or replaced meanwhile excludes nobody, so it is dropped and the lock is taken again on the file now there."""
+    while True:
+        handle = os.fdopen(open_private(name), "r+b")
+        try:
+            while not _try_os_lock(handle):
+                if time.monotonic() >= deadline:
+                    raise LockTimeout(f"could not lock {path} within {timeout:g} seconds (another process holds it)")
+                time.sleep(_POLL)
+            if _same_file(handle, name):
+                return handle
+            _release_os_lock(handle)
+        except BaseException:
+            handle.close()
+            raise
+        if time.monotonic() >= deadline:
+            raise LockTimeout(f"could not lock {path} within {timeout:g} seconds (its lock file keeps being replaced)")
+
+
 @contextlib.contextmanager
 def locked(path, timeout=DEFAULT_TIMEOUT):
     """Exclusive access to the file at `path` for this block, across threads and processes; nesting in one thread is fine."""
@@ -72,17 +101,7 @@ def locked(path, timeout=DEFAULT_TIMEOUT):
         raise LockTimeout(f"could not lock {path} within {timeout:g} seconds (another thread holds it)")
     try:
         if entry[1] == 0:  # the outermost entry of this thread takes the operating-system lock
-            Path(name).parent.mkdir(parents=True, exist_ok=True)
-            handle = open(name, "a+b")
-            try:
-                while not _try_os_lock(handle):
-                    if time.monotonic() >= deadline:
-                        raise LockTimeout(f"could not lock {path} within {timeout:g} seconds (another process holds it)")
-                    time.sleep(_POLL)
-            except BaseException:
-                handle.close()
-                raise
-            entry[2] = handle
+            entry[2] = _acquire(name, path, timeout, deadline)
         entry[1] += 1
         try:
             yield

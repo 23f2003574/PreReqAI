@@ -12,6 +12,8 @@ import tempfile
 import threading
 from pathlib import Path
 
+from backend.private_dir import open_private, private_dir
+
 try:
     import fcntl
 except ImportError:  # no POSIX file locks: count within this process only
@@ -44,14 +46,12 @@ def misconfiguration():
 def _directory():
     configured = (os.environ.get(DIR_ENV) or "").strip()
     owner = os.getuid() if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
-    folder = Path(configured) if configured else Path(tempfile.gettempdir()) / f"prereqai-slots-{owner}"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return folder
+    return private_dir(Path(configured) if configured else Path(tempfile.gettempdir()) / f"prereqai-slots-{owner}")  # UnsafeDirectory (an OSError) when another user could control it
 
 
 def _take(number):
     """The open slot file `number` with its exclusive lock held and the holder's process id written in it, or None when another analysis (in any process) holds it."""
-    handle = os.fdopen(os.open(_directory() / f"slot-{number}.lock", os.O_RDWR | os.O_CREAT, 0o600), "r+b")
+    handle = os.fdopen(open_private(_directory() / f"slot-{number}.lock"), "r+b")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
