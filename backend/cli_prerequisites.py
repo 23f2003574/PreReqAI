@@ -779,7 +779,7 @@ def run_prerequisites_ask(args, platform=None) -> int:
         result = platform.learning.answer(session=session, paper=session.paper, question=args.question,
                                           mode=TutorMode.INTUITION, topic=topic)
     except Exception as exc:  # same envelope idea as the API: one readable line, never a traceback
-        return _ask_failed(args, EXIT_FAILURE, lambda failure_body: failure_body("question", f"Failed to answer the question: {exc}", error=exc),
+        return _ask_failed(args, EXIT_FAILURE, lambda failure_body, exc=exc: failure_body("question", f"Failed to answer the question: {exc}", error=exc),
                            f"error: failed to answer the question: {exc}")
     responses = [dataclasses.asdict(r) for r in result.get("responses") or []]
     if not responses:  # exit 0 with nothing printed would look like an answer that was simply empty

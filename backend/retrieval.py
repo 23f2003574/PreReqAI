@@ -108,7 +108,6 @@ def _synonym_terms(query):
 def _alias_terms(question, query):
     """The stemmed terms of the other names of every concept the question names ("DPO" brings "direct preference optimization", and the reverse) that the question does not already use: {term: ALIAS_WEIGHT}."""
     from backend.concepts.concept_registry import ConceptRegistry
-    from backend.session.context_retriever import _stem
     from backend.tutor.grounding import _pattern
 
     found = {}

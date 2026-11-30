@@ -88,7 +88,6 @@ class EquationExtractor:
 
         equation_counter = 1
 
-        titles = {section.title for section in paper.sections}
         skipped = {section.title for section in paper.sections if REFERENCES_TITLE.match(section.title.strip())}
         pieces = {" ".join(text.split()) for page in getattr(paper, "pages", []) for group in (getattr(page, "equation_groups", None) or []) for text in group["fragments"]}
 

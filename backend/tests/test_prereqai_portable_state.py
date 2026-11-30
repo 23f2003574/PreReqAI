@@ -14,7 +14,7 @@ pytestmark = pytest.mark.prereqai
 
 
 def env_for(tmp_path, **extra):
-    return {**os.environ, filelock.PORTABLE_ENV: "1", "TMPDIR": str(tmp_path), analysis_slots.DIR_ENV: str(tmp_path / "slots"), api_auth.DIR_ENV: str(tmp_path / "auth"),
+    return {**os.environ, filelock.PORTABLE_ENV: "1", "TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path), analysis_slots.DIR_ENV: str(tmp_path / "slots"), api_auth.DIR_ENV: str(tmp_path / "auth"),
             analysis_slots.SLOTS_ENV: "2", api_auth.MAX_FAILURES_ENV: "3", **extra}
 
 
@@ -55,7 +55,7 @@ def test_a_slot_whose_holder_was_killed_is_recovered(tmp_path):
     holder = start(HOLD, env, "60")
     assert holder.stdout.readline().strip() == "got"
     assert start(HOLD, env, "0").communicate(timeout=20)[0].strip() == "full"
-    os.kill(holder.pid, signal.SIGKILL)
+    os.kill(holder.pid, getattr(signal, "SIGKILL", signal.SIGTERM))  # Windows has no SIGKILL: terminating is as abrupt there
     holder.wait()
     assert start(HOLD, env, "0").communicate(timeout=20)[0].strip() == "got"  # the dead owner's lock file was removed
 

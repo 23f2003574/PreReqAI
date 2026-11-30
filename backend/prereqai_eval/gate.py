@@ -9,7 +9,6 @@ Five groups, reported apart (the fifth, heldout_invariants, is in heldout.py):
 * real_papers_provisional: the three CC BY papers of the real-paper benchmark. Their annotations were approved by an AI, not a human, so these floors are PROVISIONAL: they guard against
   regressions on real text but are not validated ground truth, and nothing here counts an annotation that is pending or approved only by an AI as human-reviewed."""
 import json
-import re
 import tempfile
 from pathlib import Path
 

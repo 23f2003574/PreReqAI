@@ -7,7 +7,6 @@ from backend.session import (
 
 from backend.tutor import (
     ConfiguredTutor,
-    RuleBasedTutor,
     TutorResponse,
     LearningGapAnalyzer,
     AdaptiveRecommendationEngine,

@@ -2,7 +2,6 @@
 FastAPI project) and `check` (health of a generated project). The recovery-decision
 commands live in backend/cli.py, which registers and dispatches these."""
 
-import argparse
 import json
 import sys
 

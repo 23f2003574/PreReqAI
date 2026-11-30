@@ -86,7 +86,6 @@ def evaluate_real(papers, path=REAL_FIXTURE, subtopics_of=None):
     items = [i for i in data["items"] if i["paper"] in papers]
     seen, unannotated, false_extractions, true_extracted = set(), [], [], 0
     extracted = {paper_id: [_skeleton(e.expression) for e in getattr(paper, "equations", []) or []] for paper_id, paper in papers.items()}
-    covered = {paper_id: Counter() for paper_id in papers}
     for item in items:  # an annotated item counts as extracted when some extracted equation holds all its letters, digits and symbols (the same characters, whatever order a fraction or a merged "where" clause puts them in)
         need = _skeleton(item["expression"])
         if any(_held(need, have) for have in extracted[item["paper"]]):

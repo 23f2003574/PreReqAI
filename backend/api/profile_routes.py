@@ -1,6 +1,5 @@
 """Learner profile management: list, show, change, export, import and delete profiles (see backend/learner_profile.py and docs/learner-profile-format.md).
 Everything needs PREREQAI_PROFILE_DIR; each name is its own file, so profiles never mix. A profile that cannot be read is reported (409) and never changed."""
-import json
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse

@@ -1,7 +1,6 @@
 from dataclasses import dataclass, field
 
 from backend.ingestion import (
-    RawDocument,
     DocumentMetadata,
     RawPage,
 )

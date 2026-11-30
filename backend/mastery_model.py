@@ -206,7 +206,7 @@ def sequence_from_counters(entry, question_id=""):
         return _canonical(attempts, correct, entry.get("graded_streak", 0), entry.get("high_confidence_right", 0), entry.get("high_confidence_wrong", 0), question_id)
     history = history[-attempts:] if attempts else []
     older = max(0, attempts - len(history))
-    kept_right, kept_wrong = sum(1 for ok, _ in history if ok), sum(1 for ok, _ in history if not ok)
+    kept_right = sum(1 for ok, _ in history if ok)
     sure_right_kept, sure_wrong_kept = sum(1 for ok, c in history if ok and c == "high"), sum(1 for ok, c in history if not ok and c == "high")
     rebuilt = _canonical(older, min(older, max(0, correct - kept_right)), 0, max(0, entry.get("high_confidence_right", 0) - sure_right_kept),
                          max(0, entry.get("high_confidence_wrong", 0) - sure_wrong_kept), question_id) if older else []

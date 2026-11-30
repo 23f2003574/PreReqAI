@@ -12,13 +12,13 @@ permissions:
 
 jobs:
   prereqai:
-    # The README declares Python 3.10 or newer: run the product tests on the oldest and newest supported versions.
+    # The README declares Python 3.10 or newer: run the product tests on every supported minor version (3.11 is the one the generated projects' Dockerfile uses).
     runs-on: ubuntu-latest
     timeout-minutes: 30  # the PreReqAI suite takes about 4 minutes; a hung job should not hold a runner for 6 hours
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -209,3 +209,62 @@ jobs:
       - name: Show the log when a step failed
         if: failure()
         run: docker logs prereqai
+
+  lint:
+    # pyflakes' F rules (ruff.toml) on the product code: unused imports and variables, undefined names, redefinitions. The experimental agent_* and session packages are not part of the product and are not linted.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
+      - run: ruff check backend/*.py backend/api backend/ingestion backend/parsing backend/prerequisites backend/tutor backend/pipeline backend/prereqai_eval backend/resources backend/reporting backend/models backend/concepts backend/engine backend/workflows backend/platform frontend
+
+  frontend:
+    # frontend/tests (the workspace view-models) were never run by CI: they are a separate directory from backend/tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
+      - name: Frontend tests (none may be skipped)
+        run: python -m pytest frontend/tests -q -rs --junitxml=frontend-results.xml
+      - run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("frontend-results.xml").getroot()
+          suite = suite if suite.tag == "testsuite" else suite[0]
+          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
+          print(f"{tests} frontend tests, {skipped} skipped")
+          assert tests >= 100 and skipped == 0, "the frontend tests did not all run"
+          PY
+
+  platforms:
+    # The README documents Windows and macOS. macOS has flock like Linux; Windows has msvcrt and the portable lock-file backend (backend/filelock.py). Each runs the command-line quickstart and the cross-process
+    # state tests (slots, wrong-token counters, locks). The Windows job reports but does not yet block: these tests have never run there, and the first runs may show what to fix (continue-on-error is removed once it is green).
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --require-hashes -r requirements-dev.lock
+      - name: README quickstart
+        run: python -m backend.cli prerequisites analyze examples/prerequisites/sample-paper.pdf
+      - name: Cross-process state (slots, counters, locks)
+        run: python -m pytest backend/tests/test_prereqai_portable_state.py backend/tests/test_prereqai_cross_process_locking.py backend/tests/test_prereqai_rate_limit.py -q -rs

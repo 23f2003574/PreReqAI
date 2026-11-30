@@ -104,7 +104,7 @@ def validate_manifest(data, base=BENCHMARK_DIR):
 
 def validate_annotation(data, where="annotation"):
     """Every problem of an annotation dict, [] when it is valid. Identifiers are checked against PreReqAI's own concepts and subjects."""
-    from backend.learner_profile import key, vocabulary
+    from backend.learner_profile import vocabulary
     from backend.concepts import ConceptRegistry
 
     problems = []

@@ -5,7 +5,6 @@ in the paper, leaving out the words of the concept's own name, as "What does the
 (that is the case the search has to solve) and depend on the paper's text only, so the same paper always gives the same benchmark. `recall_at_k` is the share of questions whose gold passage is
 among the first k passages returned; `quotations_verified` the share of every returned passage that is an exact quotation of the page it cites (it must stay 1.0). Results are measured on whatever
 papers are given: no number is stored here."""
-import re
 
 K = 5
 MAX_PER_PAPER, QUESTION_TERMS, NOISE_TERMS, LOOSE_TERMS = 12, 3, 2, 4

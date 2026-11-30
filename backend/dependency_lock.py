@@ -18,7 +18,7 @@ def normal(name):
 
 def parse_lock(text):
     """{normalised name: [(version, number of hashes)]} for a lockfile (a package may appear once per environment marker); a line that is not pinned with == is returned under the key None."""
-    entries, current = {}, None
+    entries = {}
     for line in text.replace("\\\n", " ").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):

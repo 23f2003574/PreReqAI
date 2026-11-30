@@ -345,7 +345,6 @@ class RuleBasedConceptDetector:
 def section_mentions(paper):
     """{section title: {"concepts": {registry concept: mentions}, "subjects": {prerequisite subject: mentions}}} for the sections that
     mention anything, in the order the sections appear. Bibliography and other back-matter sections are empty, like in detect()."""
-    from backend.models import Paper
 
     fingerprint = hashlib.sha1("\x00".join(f"{p.section_title}\x01{p.content}" for p in getattr(paper, "paragraphs", [])).encode("utf-8", "replace")).hexdigest()
     if fingerprint in _SECTION_CACHE:  # the stages that need it (coverage, report) ask about the same paper: the answer is worked out once

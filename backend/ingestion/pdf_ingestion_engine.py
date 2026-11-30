@@ -402,7 +402,6 @@ class _Span(str):
 
 
 def _glue_spans(run):
-    ordered = sorted(run, key=lambda item: (round((item[0][1] + item[0][3]) / 2 / 6), item[0][0]))
     glued = []
     for box, text in sorted(run, key=lambda item: item[0][0]):
         previous = glued[-1] if glued else None
