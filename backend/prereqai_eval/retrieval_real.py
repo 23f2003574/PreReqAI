@@ -80,20 +80,32 @@ def evaluate(papers, data=None, k=K, searches=None):
             "papers": sorted({q["paper"] for q in questions}), "styles": {s: len(v) for s, v in sorted(styles.items())}, "status": data["status"], "provenance": data["provenance"]}
 
 
-FAILURE_CLASSES = ("evidence_absent", "tokenisation", "vocabulary_mismatch", "below_term_gate", "lexical_crowding", "context_outside", "ranking")
+FAILURE_CLASSES = ("evidence_absent", "fusion_loss", "ranked_below_k", "tokenisation", "vocabulary_mismatch", "below_term_gate", "context_outside", "not_retrieved")
+DEPTH = 20  # how far down each single search a gold sentence is looked for when a miss is classified
+
+
+def _single_ranks(paper, question):
+    """{search name: 1-based rank of the gold phrase within the first DEPTH passages of that search alone} for the lexical and the BM25 search, only for those that find it."""
+    from backend import retrieval
+    from backend.tutor.grounding import search_evidence
+
+    ranks = {"lexical": rank_of(list(search_evidence(paper, question["question"], DEPTH)), question["gold"]), "bm25": rank_of(retrieval.bm25_search(paper, question["question"], DEPTH), question["gold"])}
+    return {name: rank for name, rank in ranks.items() if rank is not None}
 
 
 def classify_failures(papers, data=None, k=K, search=None):
     """[{id, paper, question, gold, class, detail}] for each question the search misses in the first `k` passages, with the first of these reasons that holds (reproducible: no model is involved):
-    evidence_absent (the gold phrase is not in the extracted text), tokenisation (no query term meets the gold sentences under the shared `_terms` tokens, but one does under the retrieval tokens, so the
-    tokens, not the wording, were the obstacle), vocabulary_mismatch (no query term occurs in any sentence with the gold phrase: the question and the paper use different words), below_term_gate (a
-    gold sentence shares terms with the question but fewer than the gate needs), context_outside (a returned passage is next to a gold sentence: the answer sits just outside it), lexical_crowding (the
-    lexical search returned enough passages that BM25 was never consulted), ranking (BM25 sees a gold sentence but ranks it below `k`)."""
+    evidence_absent (the gold phrase is not in the extracted text), fusion_loss (one of the two searches ranks a gold sentence within the first `k` on its own, yet the fused list does not: the fusion lost it), ranked_below_k
+    (a search finds a gold sentence, but below the first `k` and within DEPTH: ranking, not retrieval, is the limit), tokenisation (no query term meets the gold sentences under the shared `_terms` tokens, but one does under the
+    retrieval tokens), vocabulary_mismatch (no query term occurs in any sentence with the gold phrase: the question and the paper use different words), below_term_gate (a gold sentence shares terms with the question but fewer
+    than the gate needs), context_outside (a returned passage is next to a gold sentence: the answer sits just outside it), not_retrieved (a gold sentence shares enough terms but neither search returns it within DEPTH). Both
+    searches always run and are fused (retrieval.hybrid_search), so there is no class for the lexical search crowding out BM25: an earlier version named one, and its rows were really ranked_below_k or not_retrieved. Reproducible: no model is involved."""
     from backend import retrieval
     from backend.evidence import quotable_sentences
     from backend.session.context_retriever import _terms
 
     data = data or load()
+    searches_are_default = search is None
     search = search or (lambda paper, question, limit: retrieval.hybrid_search(paper, question, limit))
     texts = {pid: key(" ".join(page.text for page in paper.pages)) for pid, paper in papers.items()}
     rows = []
@@ -112,8 +124,13 @@ def classify_failures(papers, data=None, k=K, search=None):
         shared_old = max((len(old & set(_terms(sentences[i]))) for i in gold_at), default=0)
         returned = {key(p["sentence"]) for p in found}
         next_to = any(key(sentences[j]) in returned for i in gold_at for j in (i - 1, i + 1) if 0 <= j < len(sentences))
+        alone = _single_ranks(paper, q) if searches_are_default else {}
         if key(q["gold"]) not in texts[q["paper"]] or not gold_at:
             kind, detail = "evidence_absent", "the gold phrase is not among the paper's quotable sentences"
+        elif any(rank <= k for rank in alone.values()):
+            kind, detail = "fusion_loss", f"a search ranks a gold sentence within the first {k} on its own ({alone}), but the fused list does not"
+        elif alone:
+            kind, detail = "ranked_below_k", f"a search finds a gold sentence below the first {k} ({alone}): ranking, not retrieval, is the limit"
         elif shared == 0:
             kind, detail = "vocabulary_mismatch", "no query term occurs in a sentence containing the gold phrase"
         elif shared_old == 0:
@@ -122,10 +139,8 @@ def classify_failures(papers, data=None, k=K, search=None):
             kind, detail = "context_outside", "a returned passage is adjacent to a gold sentence"
         elif shared < retrieval.MIN_TERMS and len(query) >= retrieval.MIN_TERMS:
             kind, detail = "below_term_gate", f"a gold sentence shares {shared} query term(s); the gate needs {retrieval.MIN_TERMS} unless the term is rare"
-        elif len(found) >= retrieval.MIN_LEXICAL:
-            kind, detail = "lexical_crowding", f"the lexical search returned {len(found)} passages, so BM25 was not consulted"
         else:
-            kind, detail = "ranking", "BM25 sees a gold sentence but ranks other sentences first"
+            kind, detail = "not_retrieved", f"a gold sentence shares {shared} query term(s) with the question, but neither search returns it within the first {DEPTH}"
         rows.append({"id": q["id"], "paper": q["paper"], "question": q["question"], "gold": q["gold"], "class": kind, "detail": detail})
     return rows
 

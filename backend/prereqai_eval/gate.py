@@ -176,6 +176,9 @@ def real_retrieval_checks(checks, floors, searches=None):
         a, b = lexical["by_paper"][paper_id]["recall_at_k"], hybrid["by_paper"][paper_id]["recall_at_k"]
         _check(checks, "retrieval_real", f"hybrid_not_below_lexical:{paper_id}", b, a, f"{paper_id}: lexical {a}, hybrid {b}; {detail}")
     _check(checks, "retrieval_real", "quotations_verified", min(lexical["quotations_verified"], hybrid["quotations_verified"]), 1.0, detail)
+    if "no_fusion_loss" in floors and searches is None:  # a gold sentence that one search ranks in the first k must not be lost by the fusion (retrieval_real.classify_failures)
+        lost = [row for row in retrieval_real.classify_failures(papers, data) if row["class"] == "fusion_loss"]
+        _check(checks, "retrieval_real", "no_fusion_loss", 0.0 if lost else 1.0, floors["no_fusion_loss"], "; ".join(f"{row['paper']}: {row['question']}" for row in lost) or "no question is lost by the fusion")
     _check(checks, "retrieval_real", "questions", float(report["questions"]), float(floors.get("questions", 30)), "the real-paper question set must not shrink: " + detail)
     if searches is None and "blinded_hybrid_recall_at_k" in floors:  # the blinded questions (24, written before the query expansion and never tuned against)
         blinded = retrieval_real.evaluate(_real_papers({q["paper"] for q in retrieval_real.load(retrieval_real.BLINDED_QUESTIONS)["questions"]}), retrieval_real.load(retrieval_real.BLINDED_QUESTIONS))["systems"]["hybrid"]
