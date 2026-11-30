@@ -187,3 +187,25 @@ jobs:
         run: |
           pip-audit -r requirements.lock --require-hashes --no-deps --progress-spinner off -f json -o audit.json || true
           python -m backend.dependency_lock audit audit.json
+
+  container:
+    # The product image: it must build from the pinned base and the hashed lock, run as a non-root user with a read-only root filesystem, pass its healthcheck and analyse the sample paper.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t prereqai:ci .
+      - name: Run it read-only as a non-root user
+        run: |
+          docker run -d --name prereqai --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 -e PREREQAI_API_TOKEN=ci-token -v prereqai-data:/data prereqai:ci
+          test "$(docker exec prereqai id -u)" != 0
+          for _ in $(seq 1 40); do curl -sf http://127.0.0.1:8000/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8000/health | grep -q '"auth":"enabled"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/session)" = 401
+          docker cp examples/prerequisites/sample-paper.pdf prereqai:/tmp/sample-paper.pdf
+          curl -sf -H "Authorization: Bearer ci-token" -F "paper=@examples/prerequisites/sample-paper.pdf;type=application/pdf" http://127.0.0.1:8000/api/prerequisites/analyze | grep -q '"status":"success"'
+          for _ in $(seq 1 40); do test "$(docker inspect -f '{{.State.Health.Status}}' prereqai)" = healthy && break; sleep 2; done
+          test "$(docker inspect -f '{{.State.Health.Status}}' prereqai)" = healthy
+      - name: Show the log when a step failed
+        if: failure()
+        run: docker logs prereqai
