@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # The requirements*.txt files hold the ranges the product supports; Dependabot proposes their updates, and the hash-pinned *.lock files are regenerated from them (docs/dependencies.md).
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

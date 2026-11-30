@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 5 * * 1"  # weekly: new advisories appear without a push
 
 permissions:
   contents: read  # the checks only read the repository
@@ -23,8 +25,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
+          cache-dependency-path: requirements-dev.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
       - name: PreReqAI product tests (the release checks)
         # One worker process per CPU (pytest-xdist), and every test file stays whole on one worker (--dist loadfile): the module-scoped fixtures that analyse the six real PDFs are built once per file,
         # not once per worker, and tests of one file that share state never run in two processes. The tests do not share files, ports or environment between files (checked by running the whole
@@ -39,7 +41,7 @@ jobs:
         # the steps above run in an environment that also has pytest/httpx; a user installs just requirements.txt
         run: |
           python -m venv "$RUNNER_TEMP/runtime"
-          "$RUNNER_TEMP/runtime/bin/pip" install -r requirements.txt
+          "$RUNNER_TEMP/runtime/bin/pip" install --require-hashes -r requirements.lock
           "$RUNNER_TEMP/runtime/bin/python" -m backend.cli prerequisites analyze examples/prerequisites/sample-paper.pdf
       - name: CLI question answering with only the runtime requirements
         # `ask` is the other documented CLI path: it must not need the test-only packages either
@@ -86,8 +88,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
+          cache-dependency-path: requirements-dev.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
       - name: Remaining backend tests (no network)
         run: >-
           python -m pytest backend/tests -q -m "not prereqai and not browser and not tesseract"
@@ -107,8 +109,8 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: requirements-browser.txt
-      - run: pip install -r requirements-browser.txt
+          cache-dependency-path: requirements-browser.lock
+      - run: pip install --require-hashes -r requirements-browser.lock
       - run: python -m playwright install --with-deps chromium
       - name: Browser tests of the web page (core workflows, then evidence, quiz explanations, reviews, calendar, reading list, curriculum, profile and cited answers)
         run: python -m pytest -m browser backend/tests/test_browser_web_workflow.py backend/tests/test_browser_new_workflows.py -v -rs --junitxml=browser-results.xml
@@ -137,10 +139,10 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: requirements-dev.lock
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
       - run: tesseract --version && tesseract --list-langs
-      - run: pip install -r requirements-dev.txt
+      - run: pip install --require-hashes -r requirements-dev.lock
       - name: Real-Tesseract OCR tests
         run: python -m pytest -m tesseract backend/tests/test_tesseract_integration.py -v -rs --junitxml=ocr-results.xml
       - name: Fail if any OCR test was skipped
@@ -165,7 +167,23 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
+          cache-dependency-path: requirements-dev.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
       - name: Regression gate
         run: python -m backend.prereqai_eval --gate
+
+  dependencies:
+    # The lockfiles must be pinned, hashed and complete, and the runtime lock must have no known vulnerability (docs/dependencies.md). The weekly schedule runs this job too.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m backend.dependency_lock check
+      - run: pip install pip-audit==2.9.0
+      - name: Audit the runtime lock
+        run: |
+          pip-audit -r requirements.lock --require-hashes --no-deps --progress-spinner off -f json -o audit.json || true
+          python -m backend.dependency_lock audit audit.json
