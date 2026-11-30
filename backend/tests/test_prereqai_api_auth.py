@@ -32,7 +32,7 @@ def bearer(value):
 def test_without_a_configured_token_nothing_changes(monkeypatch):
     monkeypatch.delenv(api_auth.TOKEN_ENV, raising=False)
     assert client.get("/api/session").status_code == 200
-    monkeypatch.setenv(api_auth.TOKEN_ENV, "   ")  # blank is the same as unset
+    monkeypatch.setenv(api_auth.TOKEN_ENV, "")  # an empty variable is the same as unset (a whitespace-only one is a configuration error: see test_prereqai_auth_fail_closed.py)
     assert client.get("/api/session").status_code == 200
 
 

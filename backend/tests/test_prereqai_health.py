@@ -12,6 +12,7 @@ def test_health_reports_ok_and_the_release_version():
     assert response.status_code == 200
     body = response.json()
     analysis = body.pop("analysis")  # the analysis slots in use: tested in test_prereqai_health_slots.py
+    assert body.pop("auth") in ("enabled", "disabled", "misconfigured")  # tested in test_prereqai_auth_fail_closed.py
     assert body == {"status": "ok", "service": "PreReqAI", "version": __version__} and set(analysis) == {"limit", "active"}
 
 

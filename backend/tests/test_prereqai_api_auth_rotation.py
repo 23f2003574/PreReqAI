@@ -37,8 +37,10 @@ def test_the_next_token_alone_turns_authentication_on_and_blank_values_are_ignor
     monkeypatch.delenv(api_auth.TOKEN_ENV, raising=False)
     monkeypatch.setenv(api_auth.NEXT_TOKEN_ENV, NEW)
     assert client.get("/api/session").status_code == 401 and status(NEW) == 200
-    monkeypatch.setenv(api_auth.NEXT_TOKEN_ENV, "   ")
+    monkeypatch.setenv(api_auth.NEXT_TOKEN_ENV, "")
     assert client.get("/api/session").status_code == 200  # nothing configured: off, as before
+    monkeypatch.setenv(api_auth.NEXT_TOKEN_ENV, "   ")
+    assert client.get("/api/session").status_code == 503  # a whitespace-only token is a configuration error, not "no token"
     assert api_auth.configured_tokens() == []
 
 

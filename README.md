@@ -1716,3 +1716,10 @@ draft into a runnable FastAPI project. It has two commands: `generate`
 
 See the walkthrough in `docs/api-generation-walkthrough.md` and the complete
 example in `examples/api-generation/`.
+
+## Deployment settings
+
+Local use needs none of these. A server that other people can reach should set them (the full list is in `backend/api_auth.py`, `backend/security.py` and `backend/analysis_slots.py`):
+
+- `PREREQAI_API_TOKEN` — every path under `/api/` then needs `Authorization: Bearer <token>`. A token that is only whitespace is a configuration error, not "no token".
+- `PREREQAI_REQUIRE_AUTH=1` — authentication is mandatory: with no usable token every `/api/` request answers 503 instead of being served openly. `/health` reports `auth` as `enabled`, `disabled` or `misconfigured`.

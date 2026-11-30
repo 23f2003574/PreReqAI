@@ -162,6 +162,23 @@ def configured_token():
     return (os.environ.get(TOKEN_ENV) or "").strip() or None
 
 
+REQUIRE_ENV = "PREREQAI_REQUIRE_AUTH"
+
+
+def auth_required():
+    """Whether PREREQAI_REQUIRE_AUTH asks for a token to be mandatory (1, true, yes or on)."""
+    return (os.environ.get(REQUIRE_ENV) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def auth_state():
+    """'enabled' (a token is configured), 'misconfigured' (a token is required or was set, but none usable: PREREQAI_REQUIRE_AUTH without a token, or a token that is only whitespace) or 'disabled' (the local default:
+    nothing set, nothing required)."""
+    if configured_tokens():
+        return "enabled"
+    blank = any((os.environ.get(name) or "") and not (os.environ.get(name) or "").strip() for name in (TOKEN_ENV, NEXT_TOKEN_ENV))
+    return "misconfigured" if auth_required() or blank else "disabled"
+
+
 def configured_tokens():
     """Every token the server accepts: PREREQAI_API_TOKEN and, while a token is being rotated, PREREQAI_API_TOKEN_NEXT (blank ones are ignored). Rotation without downtime: set the new token as _NEXT and restart, move clients to it,
     then make it PREREQAI_API_TOKEN and drop _NEXT. An empty list means authentication is off."""
@@ -196,7 +213,15 @@ class ApiTokenMiddleware:
 
     async def __call__(self, scope, receive, send):
         token = configured_tokens() or None
-        if scope["type"] != "http" or token is None or not scope["path"].startswith(PROTECTED_PREFIX) or scope["method"] == "OPTIONS":
+        if scope["type"] != "http" or not scope["path"].startswith(PROTECTED_PREFIX) or scope["method"] == "OPTIONS":
+            return await self.app(scope, receive, send)
+        if token is None:
+            if auth_state() == "misconfigured":  # authentication was asked for (or a token was set) but there is none to check: nothing is served, rather than everything
+                _event("auth_misconfigured", level=logging.ERROR)
+                body = json.dumps({"status": "failure", "stage": "authentication", "detail": "This server requires authentication but no usable access token is configured.",
+                                   "hint": f"Set {TOKEN_ENV} to a non-blank token, or unset {REQUIRE_ENV} (and a blank {TOKEN_ENV}) to run without one."}).encode()
+                return await self._send(send, 503, body)
+            _warn_exposed_socket(scope)
             return await self.app(scope, receive, send)
         client = client_address(scope)
         wait = retry_after(client)
@@ -214,11 +239,28 @@ class ApiTokenMiddleware:
         if authorization:  # a request that sent no credential at all is not a guess at the token
             record_failure(client)
         body = json.dumps({"status": "failure", "stage": "authentication", "detail": message, "hint": f"Set the {TOKEN_ENV} value of the server as a bearer token."}).encode()
-        headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
-        if status == 401:
-            headers.append((b"www-authenticate", b"Bearer"))
-        await send({"type": "http.response.start", "status": status, "headers": headers})
+        await self._send(send, status, body, [(b"www-authenticate", b"Bearer")] if status == 401 else [])
+
+    @staticmethod
+    async def _send(send, status, body, extra=()):
+        await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()), *extra]})
         await send({"type": "http.response.body", "body": body})
+
+
+_warned_sockets = set()
+
+
+def _warn_exposed_socket(scope):
+    """The socket a request really arrived on (the ASGI server's address), once per address: a server started any other way than `--host`/UVICORN_HOST (gunicorn, a config file, a container entry point)
+    that listens beyond loopback with no token is still reported."""
+    server = scope.get("server")
+    host = server[0] if server else None
+    if host and host not in _warned_sockets:
+        _warned_sockets.add(host)
+        message = exposure_warning(host, False)
+        if message:
+            _log.warning(message)
+            _event("auth_exposed_socket", level=logging.WARNING)
 
 
 def bind_host(argv=None, environ=None):

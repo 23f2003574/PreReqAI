@@ -136,7 +136,7 @@ def health():
     from backend import api_auth
 
     warnings = [message for message in (analysis_slots.misconfiguration(), *api_auth.misconfiguration()) if message]
-    return {"status": "ok", "service": "PreReqAI", "version": __version__, "analysis": analysis, **({"warnings": warnings} if warnings else {})}
+    return {"status": "ok", "service": "PreReqAI", "version": __version__, "auth": api_auth.auth_state(), "analysis": analysis, **({"warnings": warnings} if warnings else {})}
 
 
 def _field(location) -> str:
