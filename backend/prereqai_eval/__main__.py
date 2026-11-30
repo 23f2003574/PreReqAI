@@ -28,8 +28,18 @@ def main(argv=None):
     for flag in ("title", "source-url", "venue", "year"):
         parser.add_argument(f"--{flag}", default=None, help=f"the paper's {flag.replace('-', ' ')}, for an id the manifest does not list yet (with --register)")
     parser.add_argument("--author", action="append", default=[], help="an author, repeatable (with --register, for a new id)")
+    parser.add_argument("--calibration", action="store_true", help="how well the mastery estimate predicts answers: replays the exported profiles named with --profile (default: simulated learners, which checks the harness only)")
+    parser.add_argument("--profile", action="append", default=[], help="an exported learner profile (JSON) for --calibration, repeatable")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     args = parser.parse_args(argv)
+    if args.calibration:
+        from . import calibration
+
+        real = calibration.load_profiles(args.profile) if args.profile else []
+        report = calibration.evaluate(real or calibration.simulate(), "real" if real else "simulated",
+                                      {"guess x2": calibration.Params(guess_scale=2.0), "slip x3": calibration.Params(slip_scale=3.0), "no learning": calibration.Params(learn=0.0)})
+        print(json.dumps(report, indent=2) if args.json else calibration.render(report))
+        return 0
     if args.gate:
         from . import gate
 
