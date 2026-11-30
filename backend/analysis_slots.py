@@ -6,23 +6,18 @@ number is ignored). A request that finds every slot taken is not queued: it is r
 
 Each slot is a small lock file (in PREREQAI_SLOTS_DIR, default a per-user `prereqai-slots-*` folder of the temporary directory) held with an exclusive non-blocking operating-system lock for as long as the analysis runs, so
 the limit is shared by every worker (`--workers N` no longer allows N times the limit), taking the last slot is atomic (two processes cannot both get it) and the system frees a slot when its process dies, so a crashed
-worker never keeps capacity. Where file locks are unavailable (Windows) the limit falls back to counting within this process."""
+worker never keeps capacity. Where the system has no flock (Windows, or PREREQAI_PORTABLE_LOCKS=1) each slot is a lock file created exclusively and holding its owner's process id, which another process removes once the owner has died (backend/filelock.py), so the limit stays shared by every worker everywhere."""
 import os
 import tempfile
 import threading
 from pathlib import Path
 
-from backend.private_dir import open_private, private_dir
-
-try:
-    import fcntl
-except ImportError:  # no POSIX file locks: count within this process only
-    fcntl = None
+from backend import filelock
+from backend.private_dir import private_dir
 
 SLOTS_ENV, DIR_ENV = "PREREQAI_MAX_CONCURRENT_ANALYSES", "PREREQAI_SLOTS_DIR"
 RETRY_AFTER_SECONDS = 5
 _lock = threading.Lock()
-_active = 0  # the in-process count, used only without file locks
 _held = []  # open slot files this process holds, one per running analysis
 
 
@@ -50,17 +45,11 @@ def _directory():
 
 
 def _take(number):
-    """The open slot file `number` with its exclusive lock held and the holder's process id written in it, or None when another analysis (in any process) holds it."""
-    handle = os.fdopen(open_private(_directory() / f"slot-{number}.lock"), "r+b")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        handle.close()
-        return None
-    handle.truncate(0)
-    handle.write(str(os.getpid()).encode())
-    handle.flush()
-    return handle
+    """The slot `number` as a held lock with the holder's process id recorded in it, or None when another analysis (in any process) holds it."""
+    held = filelock.try_lock(str(_directory() / f"slot-{number}.lock"))
+    if held is not None:
+        held.write_pid()
+    return held
 
 
 def _alive(pid):
@@ -75,43 +64,29 @@ def _alive(pid):
 
 def try_acquire():
     """True when a slot was free and is now held (the caller must `release` it); False when every slot is taken."""
-    global _active
     with _lock:
-        if fcntl is None:
-            if _active >= limit():
-                return False
-            _active += 1
-            return True
         for number in range(limit()):
-            handle = _take(number)
-            if handle is not None:
-                _held.append(handle)
+            held = _take(number)
+            if held is not None:
+                _held.append(held)
                 return True
         return False
 
 
 def release():
-    global _active
     with _lock:
-        if fcntl is None:
-            _active = max(0, _active - 1)
-        elif _held:
-            handle = _held.pop()
-            handle.truncate(0)  # no holder named any more
-            handle.close()  # closing the file releases its lock
+        if _held:
+            held = _held.pop()
+            held.clear_pid()  # no holder named any more
+            held.release()  # the system (or the removed lock file) frees the slot
 
 
 def active():
     """How many slots are in use right now, by any process. It only reads the process id each holder writes in its slot file (and checks that process is alive, so a crashed holder's leftover id counts for nothing); it
     never takes a lock, so asking can never make another process's `try_acquire` fail."""
     with _lock:
-        if fcntl is None:
-            return _active
         busy, folder = 0, _directory()  # an unusable folder raises OSError here, so the caller can tell "unknown" from "none"
         for number in range(max(limit(), len(_held))):
-            try:
-                pid = int((folder / f"slot-{number}.lock").read_text().strip() or 0)
-            except (OSError, ValueError):
-                continue
-            busy += pid > 0 and _alive(pid)
+            pid = filelock.holder_pid(str(folder / f"slot-{number}.lock"))
+            busy += bool(pid) and _alive(pid)
         return busy

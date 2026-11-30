@@ -82,7 +82,7 @@ def test_wrong_tokens_are_still_counted_in_this_process_when_the_shared_director
     with caplog.at_level("ERROR", logger="prereqai.security"):
         api_auth.record_failure("1.2.3.4")
         api_auth.record_failure("1.2.3.4")
-    assert api_auth.retry_after("1.2.3.4") > 0 and "not private" in caplog.text
+    assert api_auth.retry_after("1.2.3.4") > 0 and "writable by other users" in caplog.text
     api_auth._failures.clear()
 
 

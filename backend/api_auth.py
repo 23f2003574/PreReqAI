@@ -17,12 +17,8 @@ import threading
 import time
 from pathlib import Path
 
-from backend.private_dir import UnsafeDirectory, open_private, private_dir
-
-try:
-    import fcntl
-except ImportError:  # no POSIX file locks: count within this process only
-    fcntl = None
+from backend.filelock import locked
+from backend.private_dir import private_dir
 
 TOKEN_ENV = "PREREQAI_API_TOKEN"
 PROTECTED_PREFIX = "/api/"
@@ -90,43 +86,42 @@ def _store_file():
 
 @contextlib.contextmanager
 def _state(window):
-    """The failure counters {key: [failures in the window, when it started]} for one read-modify-write, shared by every server worker process on this computer through a small file held under an exclusive
-    operating-system lock (so concurrent failures are counted exactly once each, whichever worker sees them). Records whose window has ended are dropped on every use and at most MAX_CLIENTS are kept (the oldest go
-    first), so the file stays small. Without file locks (Windows) or when the folder cannot be used the counters of this process are used instead (`_failures`). The file holds hashed addresses, never a token."""
-    with _failures_lock:
-        handle = None
-        if fcntl is not None:
-            try:
-                handle = os.fdopen(open_private(_store_file()), "r+b")
-                fcntl.flock(handle, fcntl.LOCK_EX)
-            except UnsafeDirectory as error:
-                _log.error("the shared authentication-counter directory is not private (%s): counting wrong tokens in this process only", error)
-                handle = None
-            except OSError:
-                handle = None
+    """The failure counters {key: [failures in the window, when it started]} for one read-modify-write, shared by every server worker process on this computer through a small file held under the portable cross-process lock
+    of backend/filelock.py (the operating system's where there is one, a lock file naming its owner elsewhere), so concurrent failures are counted exactly once each, whichever worker sees them, on every platform. Records whose
+    window has ended are dropped on every use and at most MAX_CLIENTS are kept (the oldest go first). When the shared file cannot be used (an unsafe folder, a lock that cannot be taken) that is logged as an error and the counters of
+    this process are used instead (`_failures`). The file holds hashed addresses, never a token."""
+    with _failures_lock, contextlib.ExitStack() as stack:
+        path = None
         try:
-            if handle is None:
-                data = _failures
-            else:
-                try:
-                    loaded = json.loads(handle.read() or b"{}")
-                except ValueError:
-                    loaded = {}
-                data = {k: (v[0], v[1]) for k, v in loaded.items() if isinstance(k, str) and isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v)} if isinstance(loaded, dict) else {}
-            now = _clock()
-            for stale in [k for k, (_, started) in data.items() if now - started >= window]:
-                del data[stale]
-            yield data
-            while len(data) > MAX_CLIENTS:
-                del data[min(data, key=lambda k: data[k][1])]
-            if handle is not None:
-                handle.seek(0)
-                handle.truncate(0)
-                handle.write(json.dumps({k: list(v) for k, v in data.items()}).encode())
-                handle.flush()
-        finally:
-            if handle is not None:
-                handle.close()  # closing releases the lock
+            path = _store_file()
+            stack.enter_context(locked(path, timeout=5))
+        except OSError as error:
+            path = None
+            _log.error("the shared authentication-counter file cannot be used (%s): counting wrong tokens in this process only", error)
+        if path is None:
+            data = _failures
+        else:
+            try:
+                loaded = json.loads(path.read_bytes() or b"{}")
+            except (OSError, ValueError):
+                loaded = {}
+            data = {k: (v[0], v[1]) for k, v in loaded.items() if isinstance(k, str) and isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v)} if isinstance(loaded, dict) else {}
+        now = _clock()
+        for stale in [k for k, (_, started) in data.items() if now - started >= window]:
+            del data[stale]
+        yield data
+        while len(data) > MAX_CLIENTS:
+            del data[min(data, key=lambda k: data[k][1])]
+        if path is not None:
+            temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            temp.write_bytes(json.dumps({k: list(v) for k, v in data.items()}).encode())
+            os.replace(temp, path)
+
+
+def _state_snapshot():
+    """A copy of the counters (for tests and diagnostics): {key: (failures, window start)}."""
+    with _state(_number(WINDOW_ENV, DEFAULT_WINDOW)) as data:
+        return dict(data)
 
 
 def retry_after(client):
