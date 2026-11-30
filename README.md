@@ -1723,3 +1723,4 @@ Local use needs none of these. A server that other people can reach should set t
 
 - `PREREQAI_API_TOKEN` — every path under `/api/` then needs `Authorization: Bearer <token>`. A token that is only whitespace is a configuration error, not "no token".
 - `PREREQAI_REQUIRE_AUTH=1` — authentication is mandatory: with no usable token every `/api/` request answers 503 instead of being served openly. `/health` reports `auth` as `enabled`, `disabled` or `misconfigured`.
+- `PREREQAI_RATE_ANALYZE`, `PREREQAI_RATE_QUESTION`, `PREREQAI_RATE_IMPORT` — requests per `PREREQAI_RATE_WINDOW_SECONDS` (default 60) one client may start for analyses, tutor questions and profile imports; the next one answers 429 with `Retry-After`. Unset means unlimited. The count is shared by all worker processes, `/health` is never limited, and the client address is the connection's peer unless `PREREQAI_TRUSTED_PROXY=1` (then the last `X-Forwarded-For` entry).

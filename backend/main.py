@@ -86,6 +86,9 @@ if not any(isinstance(h, logging.StreamHandler) for h in _events_log.handlers):
     _events_log.addHandler(logging.StreamHandler())  # one JSON line per event on stderr; PREREQAI_LOG_LEVEL-style control is the logging configuration's job
     _events_log.setLevel(logging.INFO)
 
+from backend.rate_limit import RateLimitMiddleware  # noqa: E402
+
+app.add_middleware(RateLimitMiddleware)  # behind the token check: a request with a wrong token is refused before it is counted (see backend/rate_limit.py)
 app.add_middleware(ApiTokenMiddleware)  # PREREQAI_API_TOKEN: bearer token for /api/ (off when unset; see backend/api_auth.py)
 app.add_middleware(RequestIdMiddleware)  # outermost but one: every refusal, including a security or token refusal, carries a request id and is logged
 app.add_middleware(LocalSecurityMiddleware)  # added last, so it runs first: Host, Origin and content-type checks and the security headers (see backend/security.py)
@@ -135,7 +138,9 @@ def health():
         analysis = {"limit": analysis_slots.limit(), "active": None}
     from backend import api_auth
 
-    warnings = [message for message in (analysis_slots.misconfiguration(), *api_auth.misconfiguration()) if message]
+    from backend import rate_limit
+
+    warnings = [message for message in (analysis_slots.misconfiguration(), *api_auth.misconfiguration(), *rate_limit.misconfiguration()) if message]
     return {"status": "ok", "service": "PreReqAI", "version": __version__, "auth": api_auth.auth_state(), "analysis": analysis, **({"warnings": warnings} if warnings else {})}
 
 
