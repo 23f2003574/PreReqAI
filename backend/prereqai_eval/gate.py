@@ -15,6 +15,9 @@ from pathlib import Path
 THRESHOLDS = Path(__file__).with_name("thresholds.json")
 
 
+from . import uncertainty  # noqa: E402
+
+
 def load_thresholds(path=THRESHOLDS):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("format") != "prereqai-gate-thresholds":
@@ -280,6 +283,39 @@ def mastery_sim_checks(checks, floors):
     return report
 
 
+def uncertainty_annotation(checks, retrieval, prerequisites, floors):
+    """Adds sample sizes and intervals to the checks (backend/prereqai_eval/uncertainty.py) from the counts the reports carry; a metric whose count is not carried says so and is flagged low-power."""
+    from collections import Counter
+
+    sizes, notes = {}, {}
+    if retrieval:
+        per_paper = Counter(q["paper"] for q in retrieval_real_questions())
+        for metric in ("hybrid_recall_at_k", "hybrid_mrr"):
+            sizes[("retrieval_real", metric)] = retrieval["questions"]
+        notes[("retrieval_real", "hybrid_mrr")] = notes[("retrieval_real", "blinded_hybrid_mrr")] = "a mean of per-question reciprocal ranks, which the report does not keep"
+        for paper_id, count in per_paper.items():
+            sizes[("retrieval_real", f"hybrid_recall:{paper_id}")] = sizes[("retrieval_real", f"hybrid_not_below_lexical:{paper_id}")] = count
+        sizes[("retrieval_real", "blinded_hybrid_recall_at_k")] = 24
+    if prerequisites:
+        sizes[("prerequisites_real", "precision")] = prerequisites["tp"] + prerequisites["fp"]
+        sizes[("prerequisites_real", "recall")] = prerequisites["tp"] + prerequisites["fn"]
+    for check in checks:
+        if check["group"] == "mastery_simulation":
+            sizes[("mastery_simulation", check["metric"])] = 400
+        if check["group"] == "math_real" and check["metric"] == "annotated_equations":
+            for metric in ("precision", "recall", "extraction_precision", "extraction_recall"):
+                sizes[("math_real", metric)] = int(check["value"])
+        if check["group"] == "math_subtopics" and check["metric"] == "equations":
+            sizes[("math_subtopics", "precision")] = sizes[("math_subtopics", "recall")] = int(check["value"])
+    return uncertainty.annotate(checks, sizes, notes)
+
+
+def retrieval_real_questions():
+    from . import retrieval_real
+
+    return retrieval_real.load()["questions"]
+
+
 def run_gate(thresholds=None, benchmark_manifest=None):
     """{"passed", "checks": [...], "real_papers": {...}} for the thresholds (default: thresholds.json). Never raises for a failed score: a failure is a failed check."""
     from . import benchmark
@@ -328,7 +364,8 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     answers = answer_grounding_checks(checks, floors.get("answer_grounding", {}))
     real_math_checks(checks, floors.get("math_real", {}))
     prerequisites = real_prerequisite_checks(checks, floors.get("prerequisites_real", {}))
-    return {"passed": all(c["passed"] for c in checks), "checks": checks, "retrieval_real": measured, "answer_grounding": answers, "prerequisites_real": prerequisites, "heldout": held and {"papers": [{k: row[k] for k in ("id", "arxiv_id", "licence", "licence_checked_by", "sha256", "ok")} for row in held["papers"]]},
+    uncertain = uncertainty_annotation(checks, measured, prerequisites, floors)
+    return {"passed": all(c["passed"] for c in checks), "checks": checks, "uncertainty": {"low_power": [list(item) for item in uncertain], "validity": uncertainty.VALIDITY}, "retrieval_real": measured, "answer_grounding": answers, "prerequisites_real": prerequisites, "heldout": held and {"papers": [{k: row[k] for k in ("id", "arxiv_id", "licence", "licence_checked_by", "sha256", "ok")} for row in held["papers"]]},
             "real_papers": {"status": real["status"], "per_paper": [{"id": r["id"], "review_kind": r.get("review_kind"), "headings_f1": r["headings"]["f1"], "concepts_f1": r["concepts"]["f1"]}
                                                                   for r in real["papers"] if r["ok"]],
                             "aggregate": {key: real.get(key) for key in ("headings", "concepts", "coverage", "roles")},
@@ -341,6 +378,7 @@ def render_gate(report):
         lines.append(f"  [{'ok' if check['passed'] else 'FAIL'}] {check['group']:<24}{check['metric']:<24}{check['value']:.3f} (floor {check['threshold']})")
         if not check["passed"] and check["detail"]:
             lines.append(f"        what to look at: {check['detail']}")
+    lines.extend(uncertainty.render(report["checks"]))
     for paper in (report.get("heldout") or {}).get("papers", []):
         lines.append(f"held-out {paper['id']:<18} arXiv {paper['arxiv_id']} {paper['licence']} sha256 {paper['sha256'][:12]}: licence read by {paper['licence_checked_by'].split(',')[0]} (not a human reviewer)")
     measured = report.get("retrieval_real")
