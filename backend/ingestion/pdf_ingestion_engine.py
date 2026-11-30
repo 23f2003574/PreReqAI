@@ -719,6 +719,9 @@ class PDFIngestionEngine:
             started, recognised = self.clock(), [0]
 
             def stop():
+                from backend import analysis_jobs
+
+                analysis_jobs.check_cancelled()  # a cancelled job leaves the OCR here, between two recognitions
                 if self.max_ocr_pages is not None and recognised[0] >= self.max_ocr_pages:
                     return f"the OCR limit of {self.max_ocr_pages} pages was reached"
                 if self.max_ocr_seconds is not None and self.clock() - started >= self.max_ocr_seconds:

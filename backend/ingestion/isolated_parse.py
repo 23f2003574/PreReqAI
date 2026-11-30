@@ -11,6 +11,7 @@ Failures raise PdfGuardError (kinds too_many_pages, page_too_large, timeout, res
 import json
 import os
 import subprocess
+import time
 import sys
 from contextvars import ContextVar
 from types import SimpleNamespace
@@ -79,11 +80,23 @@ def _run_worker(path, ocr_seconds=None, command=None, seconds=None):
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=str(ROOT), text=True, start_new_session=(os.name == "posix"))
     except OSError as error:
         raise PdfGuardError("worker_failed", f"the PDF worker could not be started ({error})") from None
+    from backend import analysis_jobs
+
+    deadline = time.monotonic() + seconds
     try:
-        out, _ = process.communicate(timeout=seconds)
-    except subprocess.TimeoutExpired:
-        _kill(process)
-        raise PdfGuardError("timeout", f"reading this PDF took longer than {seconds:g} seconds and was stopped") from None
+        while True:  # wait in short turns, so a cancelled job ends the worker and its children at once instead of when the time limit does
+            try:
+                out, _ = process.communicate(timeout=min(CANCEL_POLL_SECONDS, max(0.01, deadline - time.monotonic())))
+                break
+            except subprocess.TimeoutExpired:
+                analysis_jobs.check_cancelled()
+                if time.monotonic() >= deadline:
+                    _kill(process)
+                    raise PdfGuardError("timeout", f"reading this PDF took longer than {seconds:g} seconds and was stopped") from None
+    except BaseException:
+        if process.poll() is None:  # a cancellation (or any interruption) must not leave the worker running
+            _kill(process)
+        raise
     try:
         result = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
     except ValueError:
@@ -104,6 +117,9 @@ def _run_worker(path, ocr_seconds=None, command=None, seconds=None):
         raise PdfGuardError("worker_failed", f"this file could not be read as a PDF ({result.get('detail', 'unreadable')})", category="invalid_input")
     detail = f"exit status {process.returncode}" if process.returncode >= 0 else f"killed by signal {-process.returncode}"
     raise PdfGuardError("worker_failed", f"the PDF worker stopped unexpectedly ({detail}); the file may be damaged or hostile")
+
+
+CANCEL_POLL_SECONDS = 0.1  # how often a waiting analysis looks at its job's cancel flag
 
 
 class IsolatedStages:

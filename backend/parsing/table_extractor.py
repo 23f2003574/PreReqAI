@@ -55,10 +55,16 @@ class TableExtractor:
                 import multiprocessing
 
                 chunks = [pages[index::workers] for index in range(workers)]
+                from backend import analysis_jobs
+
                 with multiprocessing.get_context("fork").Pool(workers) as pool:
-                    results = pool.starmap(_tables_in, [(pdf_path, chunk) for chunk in chunks])
+                    pending = pool.starmap_async(_tables_in, [(pdf_path, chunk) for chunk in chunks])
+                    while not pending.ready():
+                        pending.wait(0.1)
+                        analysis_jobs.check_cancelled()  # leaving the block terminates the pool and its processes
+                    results = pending.get()
                 return sorted((item for result in results for item in result), key=lambda item: item[0])  # a stable sort: the tables of one page keep their order
-            except Exception:
+            except Exception:  # a cancelled job raises JobCancelled (a BaseException) and is not caught here
                 pass
         return _tables_in(pdf_path, pages)
 
@@ -139,7 +145,10 @@ def _tables_in(pdf_path, pages):
     """[(page number, rows)] for the tables pdfplumber's ruled-line detection finds on `pages` (None: every page) of a file, in page order."""
     found = []
     with pdfplumber.open(pdf_path, pages=pages) as pdf:
+        from backend import analysis_jobs
+
         for page in pdf.pages:
+            analysis_jobs.check_cancelled()
             for table in page.extract_tables():
                 if table:
                     found.append((page.page_number, table))

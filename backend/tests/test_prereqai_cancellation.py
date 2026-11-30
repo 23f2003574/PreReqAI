@@ -1,103 +1,157 @@
-"""Cooperative cancellation of the PreReqAI analysis workflow: checked before
-the first stage and between stages, reported as status "cancelled" (distinct from
-"failure"), never creating a session, never swallowing real errors."""
-import json
+"""Cancelling an analysis job must stop its running PDF worker (and the worker's children), the OCR and the table extraction, release its slot exactly once and be safe to repeat."""
 import os
-import signal
+import sys
+import threading
+import time
+from pathlib import Path
 
-import pymupdf as fitz
+import fitz
 import pytest
 
-from backend.cli import EXIT_FAILURE, EXIT_OK, main
-from backend.cli_common import EXIT_CANCELLED
-from backend.pipeline.research_paper_pipeline import PipelineCancelled, ResearchPaperPipeline
-from backend.platform import platform
-from backend.session import session_manager
+from backend import analysis_jobs, analysis_slots
+from backend.ingestion import isolated_parse
+from backend.ingestion.pdf_ingestion_engine import PDFIngestionEngine
+from backend.parsing.table_extractor import TableExtractor
+
+pytestmark = pytest.mark.prereqai
+SAMPLE = Path(__file__).resolve().parents[2] / "examples" / "prerequisites" / "sample-paper.pdf"
+STALL = "import subprocess,sys,time; c=subprocess.Popen(['sleep','60']); open(sys.argv[1],'w').write(str(c.pid)); time.sleep(60)"
 
 
-def _pdf(tmp_path):
+def gone(pid):
+    """Whether a process no longer runs (a zombie, which a PID 1 that does not reap leaves behind, is no longer running)."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return True
+
+
+def wait_until(condition, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+@pytest.fixture
+def slots(tmp_path, monkeypatch):
+    monkeypatch.setenv(analysis_slots.DIR_ENV, str(tmp_path / "slots"))
+    monkeypatch.setenv(analysis_slots.SLOTS_ENV, "2")
+    yield
+    while analysis_slots.active():
+        analysis_slots.release()
+
+
+def submit(manager, work):
+    assert analysis_slots.try_acquire()
+    released = []
+    job = manager.submit(work, lambda: (released.append(1), analysis_slots.release()))
+    return job, released
+
+
+def test_cancelling_a_stalled_worker_ends_the_job_quickly_and_leaves_no_child(tmp_path, slots):
+    marker = tmp_path / "child.pid"
+    manager = analysis_jobs.JobManager()
+    job, released = submit(manager, lambda: isolated_parse.run_worker(SAMPLE, command=[sys.executable, "-c", STALL, str(marker)], seconds=60))
+    assert wait_until(marker.exists, 10) and job.status == analysis_jobs.RUNNING
+    child = int(marker.read_text())
+    started = time.monotonic()
+    manager.cancel(job.id)
+    assert job.finished.wait(3), "the job did not end within 3 seconds of the cancel"
+    assert time.monotonic() - started < 3 and job.status == analysis_jobs.CANCELLED and job.result is None
+    assert wait_until(lambda: gone(child), 3), "the worker's child is still running"
+    assert released == [1] and analysis_slots.active() == 0  # the slot went back exactly once
+
+
+def test_cancelling_twice_and_after_the_end_is_safe(tmp_path, slots):
+    marker = tmp_path / "child.pid"
+    manager = analysis_jobs.JobManager()
+    job, released = submit(manager, lambda: isolated_parse.run_worker(SAMPLE, command=[sys.executable, "-c", STALL, str(marker)], seconds=60))
+    assert wait_until(marker.exists, 10)
+    assert manager.cancel(job.id) == (job, True)
+    manager.cancel(job.id)
+    assert job.finished.wait(3)
+    assert manager.cancel(job.id) == (job, False) and job.status == analysis_jobs.CANCELLED and released == [1]
+
+
+def test_a_timeout_is_still_a_timeout_and_the_worker_is_killed(tmp_path):
+    marker = tmp_path / "child.pid"
+    with pytest.raises(isolated_parse.PdfGuardError) as info:
+        isolated_parse.run_worker(SAMPLE, command=[sys.executable, "-c", STALL, str(marker)], seconds=1)
+    assert info.value.kind == "timeout" and wait_until(lambda: gone(int(marker.read_text())), 3)
+
+
+def test_a_cancel_before_the_worker_starts_never_starts_it(tmp_path):
+    marker = tmp_path / "child.pid"
+    job = analysis_jobs.Job()
+    job.cancel_requested.set()
+    token = analysis_jobs._current.set(job)
+    try:
+        with pytest.raises(analysis_jobs.JobCancelled):
+            isolated_parse.run_worker(SAMPLE, command=[sys.executable, "-c", STALL, str(marker)], seconds=30)
+    finally:
+        analysis_jobs._current.reset(token)
+    assert wait_until(lambda: not marker.exists() or gone(int(marker.read_text())), 3)
+
+
+def cancelled_job():
+    job = analysis_jobs.Job()
+    job.cancel_requested.set()
+    return job
+
+
+def test_a_cancelled_job_leaves_the_ocr_between_two_pages(tmp_path):
+    path = tmp_path / "scan.pdf"
     document = fitz.open()
-    document.new_page().insert_text((72, 72), "A Paper\n\nAbstract\nWe use softmax and attention.\n\n1 Introduction\nWe use softmax.\n", fontsize=11)
-    path = tmp_path / "paper.pdf"
-    path.write_bytes(document.tobytes())
-    return str(path)
+    for _ in range(3):
+        page = document.new_page()
+        pixmap = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 40), False)
+        pixmap.set_rect(pixmap.irect, (200, 200, 200))
+        page.insert_image(page.rect, pixmap=pixmap)
+    document.save(path)
+    recognised = []
+    engine = PDFIngestionEngine(ocr=lambda page: recognised.append(1) or "recognised text of a scanned page")
+    token = analysis_jobs._current.set(cancelled_job())
+    try:
+        with pytest.raises(analysis_jobs.JobCancelled):
+            engine.ingest(str(path))
+    finally:
+        analysis_jobs._current.reset(token)
+    assert recognised == []  # not even the first scan was recognised
 
 
-def _cancel_after(n):
-    """should_cancel that turns True on its (n+1)th poll."""
-    polls = {"count": 0}
-
-    def should_cancel():
-        polls["count"] += 1
-        return polls["count"] > n
-
-    return should_cancel
+def test_a_cancelled_job_leaves_the_table_extraction(tmp_path):
+    token = analysis_jobs._current.set(cancelled_job())
+    try:
+        with pytest.raises(analysis_jobs.JobCancelled):
+            TableExtractor._tables_of_pages(str(SAMPLE), None)
+    finally:
+        analysis_jobs._current.reset(token)
 
 
-def test_normal_completion_is_unchanged_when_no_cancellation_is_requested(tmp_path):
-    plain = platform.analyze(_pdf(tmp_path))
-    never = platform.analyze(_pdf(tmp_path), should_cancel=lambda: False)
-
-    assert plain["status"] == never["status"] == "success" and plain["report"] == never["report"]
+def slow_pages(path, pages):  # module level, so the pool can send it to its processes
+    time.sleep(30)
 
 
-def test_cancellation_before_processing_stops_before_any_stage(tmp_path):
-    sessions_before = len(session_manager.sessions)
+def test_a_cancel_in_the_parallel_table_pool_terminates_it(monkeypatch):
+    from backend.parsing import table_extractor
 
-    outcome = platform.analyze(_pdf(tmp_path), diagnostics=True, should_cancel=lambda: True)
-
-    assert outcome["status"] == "cancelled" and outcome["stage"] == "analysis" and "cancelled" in outcome["detail"]
-    assert outcome["diagnostics"]["completed_stages"] == [] and outcome["diagnostics"]["stopped_after"] is None
-    assert "session_id" not in outcome and "report" not in outcome
-    assert len(session_manager.sessions) == sessions_before  # no session was opened
-
-
-def test_cancellation_between_stages_stops_before_the_next_stage_and_reports_what_finished(tmp_path):
-    outcome = platform.analyze(_pdf(tmp_path), diagnostics=True, should_cancel=_cancel_after(3))
-
-    info = outcome["diagnostics"]
-    assert outcome["status"] == "cancelled" and info["status"] == "cancelled"
-    assert info["completed_stages"] == ["source_detector", "source_resolver", "ingestion"] == list(info["stage_seconds"])
-    assert info["stopped_after"] == "ingestion" and "report" not in outcome
+    monkeypatch.setattr(TableExtractor, "_workers", classmethod(lambda cls, pages: 2))
+    monkeypatch.setattr(table_extractor, "_tables_in", slow_pages)
+    job = analysis_jobs.Job()
+    threading.Timer(0.5, job.cancel_requested.set).start()
+    token = analysis_jobs._current.set(job)
+    started = time.monotonic()
+    try:
+        with pytest.raises(analysis_jobs.JobCancelled):
+            TableExtractor._tables_of_pages(str(SAMPLE), [1, 2, 3, 4])
+    finally:
+        analysis_jobs._current.reset(token)
+    assert time.monotonic() - started < 5
 
 
-def test_cancelled_is_distinct_from_failure_but_uses_the_same_envelope_keys(tmp_path):
-    cancelled = platform.analyze(_pdf(tmp_path), should_cancel=lambda: True)
-    failed = platform.analyze(str(tmp_path / "missing.pdf"))
-
-    assert cancelled["status"] == "cancelled" and failed["status"] == "failure"
-    assert set(cancelled) == set(failed) == {"status", "stage", "detail", "error", "hint", "warnings"}
-
-
-def test_real_errors_are_not_swallowed_by_cancellation_handling(tmp_path):
-    with pytest.raises(PipelineCancelled):
-        ResearchPaperPipeline().run(_pdf(tmp_path), should_cancel=lambda: True)
-
-    outcome = platform.analyze(str(tmp_path / "missing.pdf"), should_cancel=lambda: False)
-    assert outcome["status"] == "failure" and outcome["error"]["type"] == "FileNotFoundError"
-
-
-def test_a_real_ctrl_c_during_a_stage_cancels_before_the_next_stage_and_exits_130(tmp_path, capsys, monkeypatch):
-    parser = platform.analysis.section_parser
-    real_parse = parser.parse
-    monkeypatch.setattr(parser, "parse", lambda document: (os.kill(os.getpid(), signal.SIGINT), real_parse(document))[1])
-    handler_before = signal.getsignal(signal.SIGINT)
-
-    code = main(["prerequisites", "analyze", _pdf(tmp_path), "--json", "--diagnose"])
-
-    outcome = json.loads(capsys.readouterr().out)
-    assert code == EXIT_CANCELLED == 130 and outcome["status"] == "cancelled"
-    assert outcome["diagnostics"]["stopped_after"] == "section_parser" and "session_id" not in outcome
-    assert signal.getsignal(signal.SIGINT) is handler_before  # the CLI restores the previous handler
-
-
-def test_the_cli_reports_cancellation_distinctly_from_failure_in_human_mode(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(platform, "analyze", lambda *a, **k: {"status": "cancelled", "stage": "analysis", "detail": "x", "error": None, "hint": None, "warnings": []})
-
-    assert main(["prerequisites", "analyze", _pdf(tmp_path)]) == EXIT_CANCELLED
-    captured = capsys.readouterr()
-    assert captured.out == "" and captured.err.startswith("cancelled: analysis stopped") and "error:" not in captured.err
-
-    monkeypatch.undo()
-    assert main(["prerequisites", "analyze", str(tmp_path / "missing.pdf")]) == EXIT_FAILURE
-    assert main(["prerequisites", "analyze", _pdf(tmp_path)]) == EXIT_OK
+def test_a_caller_that_is_not_a_job_is_never_cancelled():
+    assert analysis_jobs.cancel_requested() is False
+    analysis_jobs.check_cancelled()

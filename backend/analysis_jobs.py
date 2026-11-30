@@ -32,6 +32,18 @@ def report_stage(name):
             raise JobCancelled()
 
 
+def cancel_requested():
+    """Whether the job this thread is running was asked to cancel (False for every other caller)."""
+    job = _current.get()
+    return job is not None and job.cancel_requested.is_set()
+
+
+def check_cancelled():
+    """Raises JobCancelled when the job this thread is running was cancelled: called inside long loops (OCR pages, table pages) and while waiting for a worker, so a cancel does not wait for a stage to end."""
+    if cancel_requested():
+        raise JobCancelled()
+
+
 class Job:
     def __init__(self):
         self.id = secrets.token_urlsafe(12)

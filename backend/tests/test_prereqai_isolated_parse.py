@@ -1,5 +1,6 @@
 """The whole PDF reading (layout, figures, tables, OCR) happens in a worker process under limits; the server decodes its result and never opens the upload."""
 import os
+from pathlib import Path
 import subprocess
 import sys
 import time
@@ -66,8 +67,11 @@ def test_a_stalled_worker_is_killed_with_its_children(tmp_path):
     assert info.value.kind == "timeout" and time.time() - started < 15
     pid = int(marker.read_text())
     time.sleep(0.5)
-    with pytest.raises(OSError):
-        os.kill(pid, 0)  # no child survived
+    try:  # no child survived: it is gone, or it is a zombie (killed, but not reaped by a PID 1 that does not wait for orphans, as in some containers), which no longer runs
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        state = "gone"
+    assert state in ("gone", "Z"), f"the worker's child is still running (state {state})"
 
 
 def test_a_worker_that_dies_or_is_not_a_pdf_is_a_structured_failure(tmp_path):
