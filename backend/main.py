@@ -55,6 +55,9 @@ if not any(isinstance(h, logging.StreamHandler) for h in _analysis_log.handlers)
 async def _lifespan(_app):
     from backend.api_auth import warn_if_exposed
 
+    from backend import settings
+
+    settings.log_startup()  # a mistyped or unusable PREREQAI_* variable is named in the log
     warn_if_exposed()  # a warning when the server listens beyond this computer with no PREREQAI_API_TOKEN
     yield
 
@@ -161,7 +164,9 @@ def health(request: Request):
 
     if not _is_operator(request):  # an anonymous probe learns only that the server is up and which release it is: not its authentication setting, its load or the names of its settings
         return {"status": "ok", "service": "PreReqAI", "version": __version__}
-    warnings = [message for message in (analysis_slots.misconfiguration(), *api_auth.misconfiguration(), *rate_limit.misconfiguration()) if message]
+    from backend import settings
+
+    warnings = [message for message in (analysis_slots.misconfiguration(), *api_auth.misconfiguration(), *rate_limit.misconfiguration(), *settings.problems()) if message]
     return {"status": "ok", "service": "PreReqAI", "version": __version__, "auth": api_auth.auth_state(), "analysis": analysis, **({"warnings": warnings} if warnings else {})}
 
 
