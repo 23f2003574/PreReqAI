@@ -11,6 +11,14 @@ NOW = datetime(2026, 12, 20, 9, tzinfo=timezone.utc)
 CONCEPTS = ["Calculus", "Probability", "Softmax", "Backpropagation", "Gradient Descent", "Embedding", "Dropout", "Overfitting", "Regularization", "Beam Search"]
 
 
+@pytest.fixture(autouse=True)
+def default_forgetting_rate(monkeypatch):
+    """These tests are about the ORDER of reviews against forecast lapse dates, on fixtures whose answers are all right (which a per-learner estimate would read as a very high retention): they fix the default rate so the ordering policy is what is measured."""
+    from backend import mastery_model
+
+    monkeypatch.setattr(mastery_model, "MIN_RETENTION_EVENTS", 10 ** 9)
+
+
 def _profile(count, days_ago=2):
     quiz = {}
     for concept in CONCEPTS[:count]:

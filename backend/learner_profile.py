@@ -403,6 +403,9 @@ def mastery(quiz, now=None):
     by_concept = {}
     for entry in quiz.values():
         by_concept.setdefault(entry["concept"], []).append(entry)
+    from backend import mastery_model as _mm
+
+    rate = _mm.learner_retention(quiz.values())  # this learner's own forgetting rate (the default until enough of their reviews exist)
     result = []
     for concept in sorted(by_concept):
         entries, refresh_reason = by_concept[concept], None
@@ -414,7 +417,7 @@ def mastery(quiz, now=None):
         evidence_at = mastery_model.last_evidence_time(entries)
         if estimate is not None and evidence_at is not None:
             newest = max((e for e in entries if e.get("graded_attempts")), key=lambda e: (mastery_model.last_evidence_time([e]) or datetime.min.replace(tzinfo=timezone.utc), e.get("last_seen", "")))  # the entry of the newest ASSESSED answer
-            estimate = mastery_model.apply_decay(estimate, (moment - evidence_at).total_seconds() / 86400, float(newest.get("graded_interval_hours", newest.get("interval_hours", 72.0))) / 24)
+            estimate = mastery_model.apply_decay(estimate, (moment - evidence_at).total_seconds() / 86400, float(newest.get("graded_interval_hours", newest.get("interval_hours", 72.0))) / 24, rate["retention"])
         if any(e["last_outcome"] == "missed" for e in entries):
             status = "needs_practice"
         elif estimate is not None and estimate["mastered"]:
@@ -432,8 +435,9 @@ def mastery(quiz, now=None):
                        **({"spaced_blocks": estimate["spaced_blocks"]} if estimate and "spaced_blocks" in estimate else {}),
                        **({"spacing_ready_at": estimate["spacing_ready_at"]} if estimate and "spacing_ready_at" in estimate else {}),
                        **({"p_at_last_answer": estimate["p_at_last_answer"], "retention": estimate["retention"], "days_since_evidence": estimate["days_since_evidence"]} if estimate and "p_at_last_answer" in estimate else {}),
+                       **({"retention_rate": rate["retention"], "retention_status": rate["status"]} if estimate and "p_at_last_answer" in estimate else {}),
                        **({"refresh_reason": refresh_reason} if refresh_reason else {}),
-                       **({"refresh_due_at": spaced_review.stamp(evidence_at + timedelta(days=mastery_model.days_until_lapse(estimate["p_at_last_answer"], estimate["interval_days"])))}
+                       **({"refresh_due_at": spaced_review.stamp(evidence_at + timedelta(days=mastery_model.days_until_lapse(estimate["p_at_last_answer"], estimate["interval_days"], rate["retention"])))}
                           if estimate and estimate.get("p_at_last_answer") is not None and (estimate["mastered"] or estimate.get("lapsed")) and evidence_at is not None else {})})
     return result
 

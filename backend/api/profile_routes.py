@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from backend import learner_profile, spaced_review
+from backend import learner_profile, mastery_model, spaced_review
 from backend.filelock import locked
 from backend.api.workflow_result import failure_response, success_body
 
@@ -47,7 +47,7 @@ def _detail(path):
     queue = spaced_review.queue(profile["quiz"], spaced_review.now())
     mastery_rows = learner_profile.mastery(profile["quiz"])
     return {"name": path.stem, "format": learner_profile.FORMAT, "schema_version": learner_profile.SCHEMA_VERSION, "known": profile["known"], "studied": profile["studied"],
-            "mastery": mastery_rows, "mastery_graph": learner_profile.mastery_graph_view(mastery_rows), "confusions": learner_profile.confusion_pairs(profile["quiz"]), "reviews": {"due": queue["due"], "upcoming": queue["upcoming"]}}, None
+            "mastery": mastery_rows, "mastery_graph": learner_profile.mastery_graph_view(mastery_rows), "retention": mastery_model.learner_retention(profile["quiz"].values()), "confusions": learner_profile.confusion_pairs(profile["quiz"]), "reviews": {"due": queue["due"], "upcoming": queue["upcoming"]}}, None
 
 
 @router.get("")

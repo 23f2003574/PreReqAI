@@ -255,15 +255,55 @@ def calibration(attempts):
     return {"answers": len(graded), "brier": round(score, 3), "by_confidence": {k: {"answers": v["answers"], "accuracy": round(v["correct"] / v["answers"], 2)} for k, v in sorted(levels.items())}}
 
 
-def retention(days, interval_days):
+RETENTION_MIN, RETENTION_MAX, RETENTION_PRIOR_SD = 0.70, 0.98, 0.05  # a learner's estimated retention stays in this range and is pulled toward RETENTION_AT_INTERVAL (a normal prior with this spread)
+MIN_RETENTION_EVENTS, MIN_RETENTION_QUESTIONS, MIN_GAP_DAYS, RETENTION_GUESS = 8, 3, 1.0, 0.25  # evidence needed before the default is adjusted; a gap shorter than a day is not forgetting; the chance of a right answer without remembering
+
+
+def retention_events(entries):
+    """[(gap_days, interval_days, recalled, question_index)] from profile question entries: each time a question answered correctly was answered again at least MIN_GAP_DAYS later (both answers timed), whether the learner got it right again.
+    Only a question the learner had right counts (a wrong first answer says nothing about forgetting), and only graded answers."""
+    events = []
+    for index, entry in enumerate(entries):
+        history = [item for item in decode_timed_history(entry.get("graded_history")) if item[2] is not None]
+        interval = max(MIN_INTERVAL_DAYS, float(entry.get("graded_interval_hours", entry.get("interval_hours", 72.0))) / 24)
+        for (was_right, _c, before), (now_right, _d, after) in zip(history, history[1:]):
+            gap = (after - before).total_seconds() / 86400
+            if was_right and gap >= MIN_GAP_DAYS:
+                events.append((gap, interval, now_right, index))
+    return events
+
+
+def learner_retention(entries):
+    """{"retention", "status", "events", "questions", "default", "bounds"}: the share still known after one review interval, from this learner's own re-answered questions. "default" (RETENTION_AT_INTERVAL, exactly the earlier
+    behaviour) below MIN_RETENTION_EVENTS events from at least MIN_RETENTION_QUESTIONS different questions; otherwise "estimated": the most probable value in [RETENTION_MIN, RETENTION_MAX] given those events (a right answer has
+    probability guess + (1 - guess) * r ** (gap / interval)) and a normal prior around the default, so one odd review moves it little. Estimated from the learner's data; NOT validated against real learners."""
+    events = retention_events(list(entries))
+    questions = len({e[3] for e in events})
+    base = {"default": RETENTION_AT_INTERVAL, "bounds": [RETENTION_MIN, RETENTION_MAX], "events": len(events), "questions": questions}
+    if len(events) < MIN_RETENTION_EVENTS or questions < MIN_RETENTION_QUESTIONS:
+        return {**base, "retention": RETENTION_AT_INTERVAL, "status": "default"}
+    best, best_score = RETENTION_AT_INTERVAL, None
+    steps = int(round((RETENTION_MAX - RETENTION_MIN) / 0.005))
+    for step in range(steps + 1):
+        r = RETENTION_MIN + step * 0.005
+        score = -((r - RETENTION_AT_INTERVAL) ** 2) / (2 * RETENTION_PRIOR_SD ** 2)
+        for gap, interval, recalled, _q in events:
+            p = RETENTION_GUESS + (1 - RETENTION_GUESS) * r ** (gap / interval)
+            score += log(p if recalled else 1 - p)
+        if best_score is None or score > best_score:
+            best, best_score = r, score
+    return {**base, "retention": round(min(RETENTION_MAX, max(RETENTION_MIN, best)), 3), "status": "estimated"}
+
+
+def retention(days, interval_days, rate=RETENTION_AT_INTERVAL):
     """The share of what was known that is assumed still known `days` after the last evidence: RETENTION_AT_INTERVAL (0.90) when `days` equals the review interval, falling by that factor for each further interval
     (RETENTION_AT_INTERVAL ** (days / interval)); 1.0 at once and never rising with time. The interval is the question's own review interval, never shorter than MIN_INTERVAL_DAYS."""
-    return RETENTION_AT_INTERVAL ** (max(0.0, days) / max(MIN_INTERVAL_DAYS, interval_days))
+    return rate ** (max(0.0, days) / max(MIN_INTERVAL_DAYS, interval_days))
 
 
-def decay(p, days, interval_days):
+def decay(p, days, interval_days, rate=RETENTION_AT_INTERVAL):
     """`p` after `days` without new evidence: it falls toward the prior PRIOR (what a learner with no evidence is assumed to know) by the retention factor, so it never rises, never drops below PRIOR and equals `p` at day 0."""
-    return PRIOR + (p - PRIOR) * retention(days, interval_days) if p > PRIOR else p
+    return PRIOR + (p - PRIOR) * retention(days, interval_days, rate) if p > PRIOR else p
 
 
 def last_evidence_time(entries):
@@ -280,24 +320,24 @@ def last_evidence_time(entries):
     return max((t for t in times if t is not None), default=None)
 
 
-def days_until_lapse(p, interval_days):
+def days_until_lapse(p, interval_days, rate=RETENTION_AT_INTERVAL):
     """Days after the last graded answer at which a concept whose estimate was `p` then falls below REFRESH_P under `decay` (the exact solution of PRIOR + (p - PRIOR) * retention(days) = REFRESH_P); 0.0
     when `p` is already at or below it. The same model apply_decay uses, so a forecast date and a lapse agree by construction."""
     if p <= REFRESH_P:
         return 0.0
     interval = max(MIN_INTERVAL_DAYS, interval_days)
-    return interval * log((REFRESH_P - PRIOR) / (p - PRIOR)) / log(RETENTION_AT_INTERVAL)
+    return interval * log((REFRESH_P - PRIOR) / (p - PRIOR)) / log(rate)
 
 
-def apply_decay(result, days, interval_days):
+def apply_decay(result, days, interval_days, rate=RETENTION_AT_INTERVAL):
     """The estimate `result` (from estimate / estimate_entries) after `days` without new graded evidence, with `interval_days` as the review interval. p, low and high decay toward PRIOR (see decay); the
     estimate at the last answer is kept as `p_at_last_answer`. A concept that was mastered at its last answer stays mastered while its decayed probability is at least REFRESH_P (0.80); below that `lapsed` is True,
-    `mastered` is False and `reason` says how far it fell: it needs a refresh, which new graded answers give (they restart the clock and re-enter the estimate). A reasoned heuristic, NOT a forgetting curve fitted to learners."""
+    `mastered` is False and `reason` says how far it fell: it needs a refresh, which new graded answers give (they restart the clock and re-enter the estimate). A reasoned heuristic, NOT a forgetting curve validated on learners: `rate` is the default 0.90 unless `learner_retention` has estimated the learner's own from their re-answered questions (bounded, shrunk toward 0.90, only with enough evidence)."""
     if result is None:
         return None
-    p, low, high = (round(decay(result[name], days, interval_days), 3) for name in ("p", "low", "high"))
+    p, low, high = (round(decay(result[name], days, interval_days, rate), 3) for name in ("p", "low", "high"))
     lapsed = bool(result["mastered"]) and p < REFRESH_P
-    out = {**result, "p": p, "low": min(low, p), "high": max(high, p), "p_at_last_answer": result["p"], "retention": round(retention(days, interval_days), 3), "days_since_evidence": round(max(0.0, days), 1),
+    out = {**result, "p": p, "low": min(low, p), "high": max(high, p), "p_at_last_answer": result["p"], "retention": round(retention(days, interval_days, rate), 3), "retention_rate": round(rate, 3), "days_since_evidence": round(max(0.0, days), 1),
            "interval_days": round(max(MIN_INTERVAL_DAYS, interval_days), 1), "lapsed": lapsed, "mastered": bool(result["mastered"]) and not lapsed}
     if lapsed:
         out["reason"] = (f"it was {result['p']:.2f} at the last graded answer {days:.0f} days ago and the model puts it at {p:.2f} now (assumed {int(RETENTION_AT_INTERVAL * 100)}% retained after each {out['interval_days']:.0f}-day "
