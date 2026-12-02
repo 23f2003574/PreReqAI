@@ -298,7 +298,7 @@ jobs:
     # The README documents Windows and macOS. macOS has flock like Linux; Windows has msvcrt and the portable lock-file backend (backend/filelock.py). Each runs the command-line quickstart and the cross-process
     # state tests (slots, wrong-token counters, locks). The Windows job blocks: its process-liveness probe asks the Windows API (os.kill(pid, 0) sends CTRL_C_EVENT there, which aborted the earlier runs), and a test that hangs dumps its stacks (hang_guard).
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -313,3 +313,11 @@ jobs:
         run: python -m backend.cli prerequisites analyze examples/prerequisites/sample-paper.pdf
       - name: Cross-process state (slots, counters, locks)
         run: python -m pytest backend/tests/test_prereqai_portable_state.py backend/tests/test_prereqai_cross_process_locking.py backend/tests/test_prereqai_rate_limit.py -q -rs
+      - name: Persistence, isolation, jobs, metrics and private-directory tests
+        # the code that touches the file system and other processes (atomic replace, locks, permissions, process ids, path spelling): the part where Windows and macOS differ from Linux. Every test file runs whole; none is skipped or excluded.
+        run: >-
+          python -m pytest -q -rs -p no:cacheprovider
+          backend/tests/test_prereqai_private_directories.py backend/tests/test_prereqai_session_json.py backend/tests/test_prereqai_session_persistence.py
+          backend/tests/test_prereqai_learner_profile.py backend/tests/test_prereqai_profile_management.py backend/tests/test_prereqai_profile_schema_v3.py backend/tests/test_prereqai_profile_cache.py
+          backend/tests/test_prereqai_principals.py backend/tests/test_prereqai_account_data.py backend/tests/test_prereqai_storage_bounds.py
+          backend/tests/test_prereqai_shared_jobs.py backend/tests/test_prereqai_shared_metrics.py backend/tests/test_prereqai_metrics_readiness.py
