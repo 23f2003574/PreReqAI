@@ -46,15 +46,18 @@ def _knowledge(rng):
     return known
 
 
-def _latch(session, latched):
+def _latch(session, latched, propagate=False):
     """Records each concept the first time it is decided (its verdict: mastered or not) and returns whether every concept has been decided at some point: a decision, once reached, is not taken back by a later slip."""
     needs = quiz_session._needs_first(CONCEPTS)
     estimates = {name: quiz_session._estimate(session, name) for name in CONCEPTS}
     failed = {n for n in CONCEPTS if estimates[n] is not None and not estimates[n]["mastered"] and quiz_session._settled(estimates[n])}
+    implied = quiz_session._implied(estimates, CONCEPTS, needs) if propagate else {}
     for name in CONCEPTS:
         if name in latched:
             continue
-        if quiz_session._settled(estimates[name]):
+        if name in implied:
+            latched[name] = True  # likely known, from a mastered dependent (labelled inferred, never "mastered"): not probed
+        elif quiz_session._settled(estimates[name]):
             latched[name] = bool(estimates[name]["mastered"])
         elif any(m in failed for m in needs[name]):
             latched[name] = False
@@ -65,8 +68,16 @@ def run_learner(policy, seed):
     """(answers taken until every concept was decided, [concepts decided wrongly], repeats while an unasked question of an undecided concept existed)."""
     rng = random.Random(seed)
     known, session, repeats, latched = _knowledge(rng), _session(seed), 0, {}
+    previous, quiz_session.PROPAGATE = quiz_session.PROPAGATE, policy == "graph"
+    try:
+        return _run(policy, rng, known, session, repeats, latched)
+    finally:
+        quiz_session.PROPAGATE = previous
+
+
+def _run(policy, rng, known, session, repeats, latched):
     for number in range(CAP):
-        done, estimates = _latch(session, latched)
+        done, estimates = _latch(session, latched, propagate=policy == "graph")
         if done:
             break
         if policy == "legacy":
@@ -91,3 +102,14 @@ def evaluate(learners=100, seed=2026):
     old_median, new_median = median(r[0] for r in legacy), median(r[0] for r in new)
     return {"learners": learners, "legacy_median_answers": old_median, "median_answers": new_median, "reduction": round(1 - new_median / old_median, 3) if old_median else 0.0,
             "wrong_decisions_legacy": sum(len(r[1]) for r in legacy), "wrong_decisions": sum(len(r[1]) for r in new), "repeats": sum(r[2] for r in new)}
+
+
+def evaluate_graph(learners=100, seed=2026):
+    """The diagnostic without and with evidence along the prerequisite graph (backend/mastery_graph.py), on the same simulated learners: the median answers to decide every concept, the concepts decided wrongly and the false 'known'
+    verdicts. SYNTHETIC AND CIRCULAR: the simulated learners know a concept only if they know what it builds on, which is the very assumption the propagation uses, so the reduction shows what the rule can save when its assumption
+    holds and says nothing about real learners. The six concepts hold one chain of two prerequisites (Chain-of-Thought needs Large Language Model and Transformer): little structure for the rule to use. Measured: no saving (1% at best)."""
+    flat = [run_learner("new", seed + i) for i in range(learners)]
+    graph = [run_learner("graph", seed + i) for i in range(learners)]
+    flat_median, graph_median = median(r[0] for r in flat), median(r[0] for r in graph)
+    return {"learners": learners, "median_answers_without": flat_median, "median_answers_with": graph_median, "reduction": round(1 - graph_median / flat_median, 3) if flat_median else 0.0,
+            "wrong_decisions_without": sum(len(r[1]) for r in flat), "wrong_decisions_with": sum(len(r[1]) for r in graph), "synthetic": True, "circular": True}

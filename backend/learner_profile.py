@@ -620,3 +620,19 @@ def confusion_pairs(quiz, minimum=RECURRING_CONFUSION):
             row["count"] += count
             row["questions"].append(identifier)
     return sorted((row for row in pairs.values() if row["count"] >= minimum), key=lambda row: (-row["count"], row["concept"], row["confused_with"]))
+
+
+def mastery_graph_view(rows):
+    """{concept: {p, p_direct, mastered, source, evidence, ...}} for the concepts of a profile's `mastery(...)` rows and the prerequisites they build on, with evidence along the prerequisite graph (backend/mastery_graph.py): a prerequisite
+    of a mastered concept is shown as INFERRED (likely known, never mastered); a concept that needs a prerequisite the learner clearly lacks is shown CAPPED. A concept's own graded answers always win: `p_direct` is never changed. Only
+    rows that the graph changes or adds are returned (a direct estimate the graph leaves alone is already in `mastery`)."""
+    from backend import mastery_graph
+    from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner as Planner
+
+    estimates = {row["concept"]: {"p": row["p_mastery"], "mastered": row["status"] == "mastered", "answers": row.get("graded_attempts", 0)} for row in rows if row.get("p_mastery") is not None}
+    needs_all = Planner._needs()
+    needs = {name: sorted(Planner._closure(name, needs_all)) for name in estimates}
+    for name in {need for found in needs.values() for need in found}:
+        estimates.setdefault(name, None)
+    view = mastery_graph.infer(estimates, needs)
+    return {name: row for name, row in view.items() if row["source"] in ("inferred", "capped") or "inferred_support" in row or any(e["kind"] == "prerequisite_lacking" for e in row["evidence"])}

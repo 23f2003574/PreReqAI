@@ -89,14 +89,27 @@ def _needs_first(topics):
     return {name: sorted(Planner._closure(name, needs) & set(topics)) for name in topics}
 
 
+PROPAGATE = False  # evidence along the prerequisite graph in the choice of the next question (backend/mastery_graph.py): a concept a mastered dependent builds on is likely known and is not probed. OFF: on the simulated learners it saved no questions and decided some concepts wrongly (prereqai_eval/selection_sim.evaluate_graph)
+
+
+def _implied(estimates, topics, needs):
+    """The concepts that need no question because a concept that builds on them is mastered (labelled inferred, never mastered itself); empty when PROPAGATE is off."""
+    if not PROPAGATE:
+        return {}
+    from backend import mastery_graph
+
+    return mastery_graph.implied_known({name: estimates[name] for name in topics}, {dependent: needs[dependent] for dependent in topics})
+
+
 def _most_informative(session, topics, taken):
     """`topics` ordered best first: settled concepts (mastered, or clearly not known) last, concepts whose prerequisites among the candidates are still unsettled behind those whose are settled, then by the expected information of one more
     answer (the entropy of the predicted result), then least practised, then by name; `session.selection_seed` (when set) breaks exact ties reproducibly instead of by name. A concept with no unasked question left is tried after those that have one, so no question repeats while an unasked one of an unsettled concept remains."""
     import random
 
     estimates = {name: _estimate(session, name) for name in topics}
-    unsettled = {name for name in topics if not _settled(estimates[name])}
     needs = _needs_first(topics)
+    implied = _implied(estimates, topics, needs)
+    unsettled = {name for name in topics if not _settled(estimates[name]) and name not in implied}
     seed = getattr(session, "selection_seed", None)
     noise = random.Random(seed) if seed is not None else None
     tie = {name: (noise.random() if noise else 0.0) for name in sorted(topics)}
@@ -105,7 +118,7 @@ def _most_informative(session, topics, taken):
     failed = {name for name in topics if estimates[name] is not None and not estimates[name]["mastered"] and _settled(estimates[name])}  # clearly not known yet
 
     def key(name):
-        waiting = any(need in unsettled for need in needs[name])  # a prerequisite still to be probed comes first
+        waiting = any(name in needs[other] for other in unsettled if other != name) if PROPAGATE else any(need in unsettled for need in needs[name])  # a prerequisite still to be probed comes first; with PROPAGATE the concepts that build on others come first, since a mastered one implies what it builds on
         deferred = any(need in failed for need in needs[name])  # a prerequisite the learner clearly lacks: its dependents cannot be mastered yet, so they are not probed until it is
         attempts = sum(1 for a in _attempts(session) if a.get("concept") == name)
         return (name not in unsettled or deferred, not fresh[name], waiting, -round(_information(estimates[name]), 6), attempts, tie[name], name)
