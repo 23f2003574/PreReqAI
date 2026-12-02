@@ -1331,6 +1331,23 @@ async function profileCall(method, payload) {
     renderProfile(body);
   } catch (e) { showStatus("error", "Could not reach the PreReqAI server.", "Check that it is running and your connection, then try again.", "profileMsg"); }
 }
+function pct(value) { return typeof value === "number" ? Math.round(value * 100) + "%" : null; }
+function graphWhy(row) {
+  var parts = (row.evidence || []).map(function (e) {
+    if (e.kind === "inferred_from_dependent") return "Inferred: you have mastered " + e.dependent + " (graded estimate " + pct(e.dependent_p) + "), which builds on this concept. You have not answered questions on it yourself.";
+    if (e.kind === "capped_by_prerequisite") return "Shown no higher than " + pct(row.p) + " because its prerequisite " + e.prerequisite + " looks weak in your graded answers.";
+    if (e.kind === "prerequisite_lacking") return "Its prerequisite " + e.prerequisite + " looks weak in your graded answers.";
+    return null;
+  }).filter(Boolean);
+  if (row.inferred_support) parts.push("Inferred support: " + row.inferred_support.from + ", which builds on this concept, is mastered (support level " + pct(row.inferred_support.p) + "). Your own graded estimate is unchanged.");
+  return parts.join(" ");
+}
+function graphCells(name, row) {
+  var what = row.source === "inferred" ? "Likely known (inferred, not assessed)" : row.source === "capped" ? "Held back by a weak prerequisite" : row.inferred_support ? "Your graded estimate, with inferred support" : "A prerequisite looks weak";
+  var shown = row.p === null || row.p === undefined ? "-" : pct(row.p) + (row.source === "inferred" ? " (inferred)" : "");
+  var direct = row.p_direct === null || row.p_direct === undefined ? "no graded answers" : pct(row.p_direct);
+  return [name, what, shown, direct, graphWhy(row)];
+}
 function renderProfile(profile) {
   var box = el("div", "");
   [["known", "Known"], ["studied", "Studied"]].forEach(function (kind) {
@@ -1344,6 +1361,12 @@ function renderProfile(profile) {
   box.appendChild(el("h3", "Quiz mastery"));
   box.appendChild(profile.mastery.length ? table(["Concept", "Status", "Estimated mastery", "Why", "Last graded evidence", "Knew", "Missed", "Questions"], profile.mastery.map(masteryCells)) : el("p", "No quiz answers are saved yet.", "meta"));
   if (profile.mastery.some(function (m) { return typeof m.p_mastery === "number"; })) box.appendChild(el("p", "Estimated mastery is a model's guess from your graded answers (the range is its uncertainty, and it fades with time since your last answer). It is a heuristic, not a calibrated probability.", "meta"));
+  var graph = profile.mastery_graph || {}, graphNames = Object.keys(graph).sort();
+  if (graphNames.length) {
+    box.appendChild(el("h3", "Evidence from the prerequisite graph"));
+    box.appendChild(el("p", "These rows are inferred from how concepts build on each other, not from questions you answered on them. An inferred concept is never shown as mastered, and your own graded estimate is never overwritten.", "meta"));
+    box.appendChild(table(["Concept", "What the graph says", "Shown estimate", "Your graded estimate", "Why"], graphNames.map(function (name) { return graphCells(name, graph[name]); })));
+  }
   box.appendChild(el("p", profile.reviews.due.length + " review(s) due now" + (profile.reviews.upcoming.length ? ", next: " + profile.reviews.upcoming[0].concept + " at " + profile.reviews.upcoming[0].due : "") + ".", "meta"));
   fill("profileBody", box);
   $("profileExport").href = profileUrl() + "/export"; authLink($("profileExport"), "profile.prereqai-profile.json"); $("profileExport").hidden = false;

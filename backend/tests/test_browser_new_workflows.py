@@ -353,3 +353,53 @@ def test_a_paper_with_nothing_to_analyse_shows_readiness_as_not_assessed_not_rea
     text = page.locator("#results").inner_text()
     assert "Not assessed" in text and "Ready to Read" not in text and "100%" not in text and "null" not in text
     context.close()
+
+
+def seed_graph_profile(path):
+    """A learner who mastered Chain-of-Thought over six spaced graded answers and answered Attention wrongly, so the graph infers its prerequisites and caps it."""
+    from backend import learner_profile, spaced_review
+
+    now = spaced_review.now()
+    for n in range(6):
+        learner_profile.record_quiz(path, f"Chain-of-Thought:{n % 3 + 1}", "Chain-of-Thought", "knew", now - timedelta(days=7 - n), graded={"correct": True, "confidence": "high"})
+    for n in range(4):
+        learner_profile.record_quiz(path, f"Attention:{n % 3 + 1}", "Attention", "missed", now - timedelta(days=3, hours=-n * 13), graded={"correct": False, "confidence": "medium"})
+
+
+def test_the_profile_shows_inferred_and_capped_mastery_with_its_provenance_and_never_as_mastered(browser, rich):
+    url, tmp = rich
+    (tmp / "profiles").mkdir(exist_ok=True)
+    seed_graph_profile(tmp / "profiles" / "me.json")
+    context, page = open_page(browser, url)
+    analyse(page)
+    page.fill("#profile", "me")
+    page.click("#profileBtn")
+    page.wait_for_selector("#profileBody h3:has-text('Evidence from the prerequisite graph')")
+    rows = {}
+    for r in page.locator("#profileBody table").nth(1).locator("tr").all():
+        cells = [c.inner_text().strip() for c in r.locator("td").all()]
+        if cells:
+            rows[cells[0]] = cells
+    llm = rows["Large Language Model"]
+    assert "inferred" in llm[1].lower() and "(inferred)" in llm[2] and llm[3] == "no graded answers" and "mastered Chain-of-Thought" in llm[4]
+    capped = rows["Chain-of-Thought"]
+    assert "weak prerequisite" in capped[1] and capped[2] == "70%" and capped[3] == "95%" and "Attention" in capped[4]  # shown capped; the direct 95% is kept beside it
+    assert all("mastered" not in row[1].lower() or "inferred" in row[1].lower() for row in rows.values())
+    graph_text = page.locator("#profileBody table").nth(1).inner_text()
+    assert "Mastered" not in graph_text and "inferred, not assessed" in page.locator("#profileBody").inner_text().replace("Inferred, not", "inferred, not")
+    context.close()
+
+
+def test_the_graph_evidence_section_is_absent_when_the_graph_changes_nothing(browser, rich):
+    from backend import learner_profile
+
+    url, tmp = rich
+    (tmp / "profiles").mkdir(exist_ok=True)
+    (tmp / "profiles" / "plain.json").write_text(json.dumps({"format": "prereqai-learner-profile", "schema_version": 3, "known": ["Calculus"], "studied": [], "quiz": {}}))
+    context, page = open_page(browser, url)
+    analyse(page)
+    page.fill("#profile", "plain")
+    page.click("#profileBtn")
+    page.wait_for_selector("#profileBody h3")
+    assert "Evidence from the prerequisite graph" not in page.locator("#profileBody").inner_text()
+    context.close()
