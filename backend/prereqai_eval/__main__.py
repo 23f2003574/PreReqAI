@@ -1,6 +1,7 @@
 """python -m backend.prereqai_eval [--pdf | --benchmark [--manifest FILE] | --approve FILE --reviewer NAME | --fixtures FILE] [--json]"""
 import argparse
 import json
+from pathlib import Path
 import sys
 
 from .harness import DEFAULT_FIXTURES, AnnotationError, evaluate, render
@@ -17,6 +18,11 @@ def main(argv=None):
     parser.add_argument("--approve", metavar="ANNOTATION", default=None, help="record a person's approval of a benchmark annotation (needs --reviewer)")
     parser.add_argument("--reviewer", default=None, help="the name of the person approving the annotation")
     parser.add_argument("--reviewer-kind", choices=("human", "ai"), default="human", help="who is approving (default human): an AI's approval is recorded as such and keeps the scores provisional")
+    parser.add_argument("--review-export", metavar="LABEL_SET", default=None, help="write a blind review sheet of a label set (prerequisites, retrieval, claims, candidates, equations) to --review-out")
+    parser.add_argument("--review-out", default=None, help="the file --review-export writes (default: stdout)")
+    parser.add_argument("--reveal-ai", action="store_true", help="with --review-export: include the AI's label (the sheet is then not blind)")
+    parser.add_argument("--review-import", metavar="SHEET", default=None, help="record the decisions of a filled-in review sheet (its reviewer block names who and what kind)")
+    parser.add_argument("--review-status", nargs="?", const="all", default=None, metavar="LABEL_SET", help="human-reviewed, disputed and provisional counts, kappa and disagreements (default: every label set)")
     parser.add_argument("--gate", action="store_true", help="the regression gate: synthetic gold fixtures and the provisional real-paper floors against thresholds.json; exit code 1 on a regression")
     parser.add_argument("--heldout", action="store_true", help="the held-out PDF invariants (GQA, Mistral 7B, Constitutional AI): references, headings, concepts and evidence quotations; part of --gate")
     parser.add_argument("--status", action="store_true", help="list, for every benchmark paper, everything still missing before it can be scored")
@@ -40,6 +46,27 @@ def main(argv=None):
                                       {"guess x2": calibration.Params(guess_scale=2.0), "slip x3": calibration.Params(slip_scale=3.0), "no learning": calibration.Params(learn=0.0)})
         print(json.dumps(report, indent=2) if args.json else calibration.render(report))
         return 0
+    if args.review_export or args.review_import or args.review_status:
+        from . import review
+
+        try:
+            if args.review_export:
+                text = json.dumps(review.export_sheet(args.review_export, reveal_ai=args.reveal_ai), indent=1)
+                if args.review_out:
+                    Path(args.review_out).write_text(text + "\n", encoding="utf-8")
+                else:
+                    print(text)
+                return 0
+            if args.review_import:
+                raw = Path(args.review_import).read_bytes()
+                print(f"recorded {review.import_sheet(json.loads(raw), raw=raw)} decisions")
+                return 0
+            reports = review.summary_all() if args.review_status == "all" else {args.review_status: review.summarize(args.review_status)}
+            print(json.dumps(reports, indent=2) if args.json else "\n".join(review.render(reports)))
+            return 0
+        except (review.ReviewError, ValueError, OSError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     if args.gate:
         from . import gate
 

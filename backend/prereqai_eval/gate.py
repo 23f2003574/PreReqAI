@@ -368,7 +368,9 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     real_math_checks(checks, floors.get("math_real", {}))
     prerequisites = real_prerequisite_checks(checks, floors.get("prerequisites_real", {}))
     uncertain = uncertainty_annotation(checks, measured, prerequisites, floors)
-    return {"passed": all(c["passed"] for c in checks), "checks": checks, "uncertainty": {"low_power": [list(item) for item in uncertain], "validity": uncertainty.VALIDITY}, "retrieval_real": measured, "answer_grounding": answers, "prerequisites_real": prerequisites, "heldout": held and {"papers": [{k: row[k] for k in ("id", "arxiv_id", "licence", "licence_checked_by", "sha256", "ok")} for row in held["papers"]]},
+    from . import review
+
+    return {"passed": all(c["passed"] for c in checks), "label_review": review.summary_all(), "checks": checks, "uncertainty": {"low_power": [list(item) for item in uncertain], "validity": uncertainty.VALIDITY}, "retrieval_real": measured, "answer_grounding": answers, "prerequisites_real": prerequisites, "heldout": held and {"papers": [{k: row[k] for k in ("id", "arxiv_id", "licence", "licence_checked_by", "sha256", "ok")} for row in held["papers"]]},
             "real_papers": {"status": real["status"], "per_paper": [{"id": r["id"], "review_kind": r.get("review_kind"), "headings_f1": r["headings"]["f1"], "concepts_f1": r["concepts"]["f1"]}
                                                                   for r in real["papers"] if r["ok"]],
                             "aggregate": {key: real.get(key) for key in ("headings", "concepts", "coverage", "roles")},
@@ -382,6 +384,10 @@ def render_gate(report):
         if not check["passed"] and check["detail"]:
             lines.append(f"        what to look at: {check['detail']}")
     lines.extend(uncertainty.render(report["checks"]))
+    if report.get("label_review"):
+        from . import review
+
+        lines.extend(review.render(report["label_review"]))
     for paper in (report.get("heldout") or {}).get("papers", []):
         lines.append(f"held-out {paper['id']:<18} arXiv {paper['arxiv_id']} {paper['licence']} sha256 {paper['sha256'][:12]}: licence read by {paper['licence_checked_by'].split(',')[0]} (not a human reviewer)")
     measured = report.get("retrieval_real")
