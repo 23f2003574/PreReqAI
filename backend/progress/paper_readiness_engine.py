@@ -27,6 +27,25 @@ class PaperReadinessEngine:
             in paper.study_progress
         )
 
+        if not total and not getattr(paper, "concepts", None):  # no concept detected: there is no plan to have completed, so readiness is not assessed (a paper whose prerequisites are all known IS ready)
+
+            paper.readiness = PaperReadiness(
+
+                progress_percent=None,
+
+                ready_to_read=None,
+
+                completed_concepts=0,
+
+                total_concepts=0,
+
+                status="Not assessed",
+
+                reason="no_concepts_detected",
+            )
+
+            return paper
+
         percent = 100
 
         if total:

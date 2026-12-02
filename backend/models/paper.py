@@ -202,11 +202,12 @@ class StudyProgress:
 
 @dataclass
 class PaperReadiness:
-    progress_percent: int
-    ready_to_read: bool
+    progress_percent: int | None  # None: not assessed (the paper has no concept to study)
+    ready_to_read: bool | None
     completed_concepts: int
     total_concepts: int
     status: str
+    reason: str = ""  # why it was not assessed ("no_concepts_detected"), else empty
 
 
 @dataclass

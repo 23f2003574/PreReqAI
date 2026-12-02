@@ -29,9 +29,9 @@ def signals(result):
     return {s["name"]: s["status"] for s in result["signals"]}
 
 
-def test_a_well_extracted_paper_is_high_with_no_warnings_and_seven_measured_signals():
+def test_a_well_extracted_paper_is_high_with_no_warnings_and_eight_measured_signals():
     result = confidence.assess(good())
-    assert result["level"] == "high" and result["warnings"] == [] and len(result["signals"]) == 7 and set(signals(result).values()) == {"ok"}
+    assert result["level"] == "high" and result["warnings"] == [] and len(result["signals"]) == 8 and set(signals(result).values()) == {"ok"}
     assert confidence.warning_lines(result) == [] and result["note"] == "No extraction problem was found."
 
 

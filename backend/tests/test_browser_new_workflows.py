@@ -339,3 +339,17 @@ def test_the_page_analyses_through_an_asynchronous_job_and_shows_the_result(brow
     assert any(method == "GET" and "/api/prerequisites/jobs/" in url for method, url, prefer in seen)  # it polled the job
     assert page.locator("#results").is_visible() and page.locator("#cancelJob").count() == 0  # the cancel button is gone once the job ended
     context.close()
+
+
+def test_a_paper_with_nothing_to_analyse_shows_readiness_as_not_assessed_not_ready(browser, plain, tmp_path):
+    import pymupdf
+
+    blank = tmp_path / "blank.pdf"
+    document = pymupdf.open()
+    document.new_page()
+    blank.write_bytes(document.tobytes())
+    context, page = open_page(browser, plain)
+    analyse(page, blank)
+    text = page.locator("#results").inner_text()
+    assert "Not assessed" in text and "Ready to Read" not in text and "100%" not in text and "null" not in text
+    context.close()

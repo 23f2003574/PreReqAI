@@ -244,7 +244,7 @@ function renderMeta() {
   var st = state.studyTime;
   if (st) facts.push(["Preparation", st.remaining_hours === undefined ? st.total_hours + " h over about " + st.recommended_days + " days"
     : st.total_hours + " h in total, " + st.remaining_hours + " h left (about " + st.recommended_days + " days to go)"]);
-  if (state.readiness) facts.push(["Readiness", state.readiness.status + " (" + state.readiness.progress_percent + "%)"]);
+  if (state.readiness) facts.push(["Readiness", state.readiness.progress_percent === null || state.readiness.progress_percent === undefined ? "Not assessed (no concept of this paper was detected, so there is nothing to prepare)" : state.readiness.status + " (" + state.readiness.progress_percent + "%)"]);
   facts.forEach(function (f) { meta.appendChild(el("dt", f[0])); meta.appendChild(el("dd", f[1])); });
   renderSchedule();
 }

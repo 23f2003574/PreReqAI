@@ -497,6 +497,9 @@ class LearningReportGenerator:
 
                     "status":
                         paper.readiness.status,
+
+                    "reason":
+                        getattr(paper.readiness, "reason", ""),
                 }
 
                 if paper.readiness is not None

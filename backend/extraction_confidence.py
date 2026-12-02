@@ -91,9 +91,20 @@ def _concepts(paper):
     return _signal("concepts", "ok", count, f"{count} known concepts were detected.")
 
 
+def _language(paper):
+    from backend import language
+
+    text = " ".join((p.text or "") for p in getattr(paper, "pages", []) or [])
+    verdict = language.detect(text)
+    if verdict["language"] == "not_english":
+        return _signal("language", "poor", verdict["english_word_share"], f"The text does not look like English ({verdict['reason']}); PreReqAI's concepts, sections and prerequisite rules are English, so little or nothing will be found.",
+                       "Use an English version of the paper.")
+    return _signal("language", "ok", verdict["english_word_share"], "The text looks like English." if verdict["language"] == "english" else "Too little text to tell the language.")
+
+
 def assess(paper):
     """{"level": "high"|"medium"|"low", "signals": [...], "warnings": [{signal, severity, message, action}], "note": str}."""
-    signals = [_text_layer(paper), _ocr(paper), _headings(paper), _references(paper), _citations(paper), _layout(paper), _concepts(paper)]
+    signals = [_text_layer(paper), _ocr(paper), _headings(paper), _references(paper), _citations(paper), _layout(paper), _concepts(paper), _language(paper)]
     bad = [s for s in signals if s["status"] != "ok"]
     level = "low" if any(s["status"] == "poor" for s in signals) else "medium" if bad else "high"
     warnings = [{"signal": s["name"], "severity": s["status"], "message": s["detail"], "action": s["action"]} for s in bad]

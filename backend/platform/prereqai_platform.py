@@ -501,8 +501,12 @@ class PreReqAIPlatform:
             has_text = any(text.strip() for text in page_texts)
             # Font-encoding failures extract as "(cid:12)" placeholders or U+FFFD: that is text, but not readable text.
             readable = any(_UNREADABLE.sub("", text).strip() and any(c.isalpha() for c in _UNREADABLE.sub("", text)) for text in page_texts)
+            from backend import language
+
+            foreign = language.detect(" ".join(page_texts))["language"] == "not_english"
             no_concepts = [
-                "No concepts were detected in this paper, so the study plan is empty and 'Ready to Read' means nothing."
+                "No concepts were detected in this paper, so the study plan is empty and its readiness is not assessed."
+                + (" The text does not look like English, and PreReqAI analyses English papers." if foreign else "")
                 + ("" if has_text and readable else
                    " The PDF text is unreadable (font-encoding placeholders such as (cid:12)); run OCR on it first." if has_text else
                    " The PDF has no extractable text (a scanned or image-only paper?); run OCR on it first.")
