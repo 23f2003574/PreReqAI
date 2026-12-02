@@ -220,3 +220,38 @@ def test_replace_file_gives_up_after_its_attempts_and_never_retries_on_posix(tmp
     with pytest.raises(PermissionError):
         filelock.replace_file(source, target, attempts=5)
     assert len(calls) == 5
+
+
+def test_the_windows_byte_lock_is_taken_far_past_the_owner_id_so_the_id_stays_readable(monkeypatch):
+    """msvcrt locks are mandatory: a lock on byte 0 would make the owner's process id unreadable to every other process (slot counts then read 0 on Windows). The lock position is checked here with a recording stand-in."""
+    import io
+
+    calls = []
+
+    class FakeMsvcrt:
+        LK_NBLCK, LK_UNLCK = 2, 0
+
+        @staticmethod
+        def locking(fileno, mode, size):
+            calls.append((handle.tell(), mode, size))
+
+    handle = io.BytesIO()
+    handle.fileno = lambda: 0
+    monkeypatch.setattr(filelock, "fcntl", None)
+    monkeypatch.setattr(filelock, "msvcrt", FakeMsvcrt)
+    assert filelock._try_os_lock(handle) is True and calls[-1][0] == filelock.MSVCRT_LOCK_OFFSET > 4096
+    handle.close = lambda: None
+    filelock._release_os_lock(handle)
+    assert calls[-1][0] == filelock.MSVCRT_LOCK_OFFSET
+
+
+def test_the_owner_id_is_written_at_the_start_whatever_the_lock_position(tmp_path):
+    held = filelock.try_lock(str(tmp_path / "x.lock"))
+    assert held is not None
+    held.write_pid()
+    held.handle.seek(filelock.MSVCRT_LOCK_OFFSET) if held.handle else None  # the pointer may be left anywhere by the lock call
+    held.write_pid()
+    assert filelock.holder_pid(str(tmp_path / "x.lock")) == os.getpid()
+    held.clear_pid()
+    assert filelock.holder_pid(str(tmp_path / "x.lock")) is None
+    held.release()

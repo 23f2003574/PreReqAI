@@ -24,6 +24,7 @@ try:
 except ImportError:  # POSIX
     msvcrt = None
 
+MSVCRT_LOCK_OFFSET = 1 << 20  # where the Windows byte-range lock is taken (see _try_os_lock)
 PORTABLE_ENV = "PREREQAI_PORTABLE_LOCKS"  # 1 forces the lock-file backend below (a system without flock or msvcrt uses it by itself)
 
 DEFAULT_TIMEOUT = 30.0
@@ -49,7 +50,7 @@ def _try_os_lock(handle):
         if fcntl is not None:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         else:
-            handle.seek(0)
+            handle.seek(MSVCRT_LOCK_OFFSET)  # Windows byte-range locks are mandatory: the owner's process id lives at offset 0, so the locked byte is far past it and other processes can still read the id
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         return True
     except OSError:
@@ -61,7 +62,7 @@ def _release_os_lock(handle):
         if fcntl is not None:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         else:
-            handle.seek(0)
+            handle.seek(MSVCRT_LOCK_OFFSET)
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
     finally:
         handle.close()
@@ -147,12 +148,14 @@ class Held:
 
     def write_pid(self):
         if self.handle is not None:  # an operating-system lock leaves the file in place: the owner is written into it
+            self.handle.seek(0)
             self.handle.truncate(0)
             self.handle.write(str(os.getpid()).encode())
             self.handle.flush()
 
     def clear_pid(self):
         if self.handle is not None:
+            self.handle.seek(0)
             self.handle.truncate(0)
 
     def release(self):
