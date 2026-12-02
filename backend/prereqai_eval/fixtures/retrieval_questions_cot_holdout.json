@@ -1,0 +1,91 @@
+{
+ "format": "prereqai-retrieval-questions",
+ "status": "ai_written_unreviewed",
+ "provenance": "12 questions on the Chain-of-Thought paper, whose six earlier questions are the only ones the retrieval changes were tuned on. Written by the AI assistant BEFORE the co-occurrence expansion of backend/retrieval.py was designed, their retrieval results not looked at until the change was final, and never adjusted afterwards: they check that a gain on Chain-of-Thought holds on questions nobody tuned against. Each gold phrase was checked to occur in the paper's quotable sentences. Not reviewed by a human; some gold phrases are short, so a hit shows the right region was found, not that the question was answered.",
+ "questions": [
+  {
+   "id": "cot-h1",
+   "paper": "chain-of-thought",
+   "question": "Which datasets are used to study everyday-knowledge reasoning?",
+   "gold": "diverse range of commonsense reasoning types",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h2",
+   "paper": "chain-of-thought",
+   "question": "For what model sizes does the technique start to pay off?",
+   "gold": "only yields performance gains",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h3",
+   "paper": "chain-of-thought",
+   "question": "What parameter counts does the third model family come in?",
+   "gold": "8B, 62B, and 540B parameters",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h4",
+   "paper": "chain-of-thought",
+   "question": "Why could writing out steps help on harder problems?",
+   "gold": "spend more computation",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h5",
+   "paper": "chain-of-thought",
+   "question": "How many wrongly answered cases were inspected by hand?",
+   "gold": "examined 50 random",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h6",
+   "paper": "chain-of-thought",
+   "question": "How did the authors keep compute costs down when seeds barely mattered?",
+   "gold": "single exemplar order",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h7",
+   "paper": "chain-of-thought",
+   "question": "What does the robot-instruction dataset ask a model to produce?",
+   "gold": "sequence of robot actions",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h8",
+   "paper": "chain-of-thought",
+   "question": "How do the authors position their approach relative to the two earlier ideas?",
+   "gold": "avoids their limitations",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h9",
+   "paper": "chain-of-thought",
+   "question": "What everyday scenario illustrates the idea behind the method?",
+   "gold": "multi-step math word problem",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h10",
+   "paper": "chain-of-thought",
+   "question": "Which kinds of easy tasks had already succeeded with large models?",
+   "gold": "range of simple question-answering tasks",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h11",
+   "paper": "chain-of-thought",
+   "question": "Whose solution style did one annotator imitate for a shorter version?",
+   "gold": "style of solutions given in Cobbe",
+   "style": "blinded"
+  },
+  {
+   "id": "cot-h12",
+   "paper": "chain-of-thought",
+   "question": "Does the method help on tasks about everyday plausibility?",
+   "gold": "improves the commonsense reasoning abilities",
+   "style": "blinded"
+  }
+ ]
+}

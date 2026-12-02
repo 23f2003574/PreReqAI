@@ -30,7 +30,7 @@ def _prerequisites():
 
 
 def _retrieval():
-    for file in ("fixtures/retrieval_questions.json", "fixtures/retrieval_questions_blinded.json"):
+    for file in ("fixtures/retrieval_questions.json", "fixtures/retrieval_questions_blinded.json", "fixtures/retrieval_questions_cot_holdout.json"):
         for q in _load(file)["questions"]:
             yield {"id": q["id"], "context": {"paper": q["paper"], "question": q["question"], "gold_phrase": q["gold"], "ask": "Does a passage containing the gold phrase answer the question?"}, "choices": ["valid", "invalid"], "ai_label": "valid"}
 

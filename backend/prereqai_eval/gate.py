@@ -180,6 +180,10 @@ def real_retrieval_checks(checks, floors, searches=None):
         lost = [row for row in retrieval_real.classify_failures(papers, data) if row["class"] == "fusion_loss"]
         _check(checks, "retrieval_real", "no_fusion_loss", 0.0 if lost else 1.0, floors["no_fusion_loss"], "; ".join(f"{row['paper']}: {row['question']}" for row in lost) or "no question is lost by the fusion")
     _check(checks, "retrieval_real", "questions", float(report["questions"]), float(floors.get("questions", 30)), "the real-paper question set must not shrink: " + detail)
+    if searches is None and "cot_holdout_hybrid_recall_at_k" in floors:  # 12 Chain-of-Thought questions nobody tuned against (the 6 tune-set ones are that paper's worst)
+        held = retrieval_real.evaluate_holdout()
+        _check(checks, "retrieval_real", "cot_holdout_hybrid_recall_at_k", held["systems"]["hybrid"]["recall_at_k"], floors["cot_holdout_hybrid_recall_at_k"], "12 untuned Chain-of-Thought questions: " + "; ".join(m["question"] for m in held["misses"]))
+        _check(checks, "retrieval_real", "cot_holdout_quotations_verified", held["systems"]["hybrid"]["quotations_verified"], 1.0, "every returned passage is an exact quotation")
     if searches is None and "blinded_hybrid_recall_at_k" in floors:  # the blinded questions (24, written before the query expansion and never tuned against)
         blinded = retrieval_real.evaluate(_real_papers({q["paper"] for q in retrieval_real.load(retrieval_real.BLINDED_QUESTIONS)["questions"]}), retrieval_real.load(retrieval_real.BLINDED_QUESTIONS))["systems"]["hybrid"]
         _check(checks, "retrieval_real", "blinded_hybrid_recall_at_k", blinded["recall_at_k"], floors["blinded_hybrid_recall_at_k"], "24 blinded questions on the three held-out papers")
@@ -299,6 +303,7 @@ def uncertainty_annotation(checks, retrieval, prerequisites, floors):
         for paper_id, count in per_paper.items():
             sizes[("retrieval_real", f"hybrid_recall:{paper_id}")] = sizes[("retrieval_real", f"hybrid_not_below_lexical:{paper_id}")] = count
         sizes[("retrieval_real", "blinded_hybrid_recall_at_k")] = 24
+        sizes[("retrieval_real", "cot_holdout_hybrid_recall_at_k")] = 12
     if prerequisites:
         sizes[("prerequisites_real", "precision")] = prerequisites["tp"] + prerequisites["fp"]
         sizes[("prerequisites_real", "recall")] = prerequisites["tp"] + prerequisites["fn"]

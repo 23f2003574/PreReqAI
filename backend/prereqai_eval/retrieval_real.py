@@ -5,7 +5,13 @@ A returned passage is a HIT when its quotation contains the gold phrase (compari
 hybrid one (backend/retrieval.hybrid_search) the evaluation reports, per paper and overall, recall@K (a hit among the first K passages) and MRR (1 / rank of the first hit, 0 without one), the share of
 questions whose gold phrase occurs in the extracted page text at all (`gold_in_text`: a question whose answer the extraction lost cannot be retrieved), and whether every returned passage is an exact
 quotation of its page. The gate compares the two searches (hybrid must not do worse, every quotation exact, the question set must not shrink) and holds absolute floors for the hybrid search (overall recall@K
-and MRR and recall@K per paper, thresholds.json), set from the measured numbers `--gate` prints. Offline and deterministic."""
+and MRR and recall@K per paper, thresholds.json), set from the measured numbers `--gate` prints. Offline and deterministic.
+
+Chain-of-Thought is the paper the 36 tune-set questions serve worst (6 questions, hybrid recall@5 0.333), and 6 questions cannot tell a weak method from an unlucky draw. `fixtures/retrieval_questions_cot_holdout.json` holds 12 more, written
+before the experiments below and never tuned against (`evaluate_holdout`: recall with a 95% Wilson interval and every miss classified). Measured on 2026-12-02 with the shipped retrieval: hybrid recall@5 0.583 (7 of 12; interval about 0.32 to 0.81),
+lexical 0.083. Two changes were tried against the 36 tune-set questions and NOT kept, because neither helped the hold-out questions and both lowered MRR: a co-occurrence expansion (query terms extended with the terms the paper itself puts in
+the same sentences, at weight 0.1 to 0.25; recall@5 0.806 to at most 0.833, one question, MRR 0.640 to 0.60-0.62, Chain-of-Thought hold-out recall unchanged) and counting a topic word (one in over 8% of the sentences) once however often
+a sentence repeats it (MRR down to 0.631). The misses that remain are `below_term_gate` and `vocabulary_mismatch`: the question and the paper do not share two words."""
 import json
 import re
 from pathlib import Path
@@ -13,6 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 BLINDED_QUESTIONS = Path(__file__).resolve().parent / "fixtures" / "retrieval_questions_blinded.json"  # written before the query-expansion change and never tuned against: a guard that the gains on QUESTIONS are not tuning
 QUESTIONS = HERE / "fixtures" / "retrieval_questions.json"
+COT_HOLDOUT = HERE / "fixtures" / "retrieval_questions_cot_holdout.json"  # 12 more Chain-of-Thought questions (the paper the 36 tune-set questions serve worst): written before the co-occurrence experiments, never tuned against
 K = 5
 PDF_DIRS = (HERE / "benchmark" / "pdfs", HERE / "heldout" / "pdfs")
 
@@ -78,6 +85,20 @@ def evaluate(papers, data=None, k=K, searches=None):
         styles.setdefault(q["style"], []).append(q)
     return {"questions": len(questions), "k": k, "systems": systems, "gold_in_text": sum(key(q["gold"]) in text[q["paper"]] for q in questions) / len(questions) if questions else 1.0,
             "papers": sorted({q["paper"] for q in questions}), "styles": {s: len(v) for s, v in sorted(styles.items())}, "status": data["status"], "provenance": data["provenance"]}
+
+
+def evaluate_holdout(papers=None, k=K):
+    """The hybrid and lexical scores on the Chain-of-Thought hold-out questions, with each score's sample size and a 95% Wilson interval for recall (12 questions: a wide interval is the honest report), and the failure class of every miss."""
+    from . import gate
+    from .uncertainty import wilson_interval as wilson
+
+    data = load(COT_HOLDOUT)
+    papers = papers or gate._real_papers({q["paper"] for q in data["questions"]})
+    report = evaluate(papers, data, k=k)
+    for name, system in report["systems"].items():
+        system["recall_interval"] = [round(x, 3) for x in wilson(round(system["recall_at_k"] * report["questions"]), report["questions"])]
+    report["misses"] = classify_failures(papers, data, k=k)
+    return report
 
 
 FAILURE_CLASSES = ("evidence_absent", "fusion_loss", "ranked_below_k", "tokenisation", "vocabulary_mismatch", "below_term_gate", "context_outside", "not_retrieved")
