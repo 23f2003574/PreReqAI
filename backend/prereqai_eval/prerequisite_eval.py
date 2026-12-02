@@ -30,3 +30,17 @@ def evaluate(papers, data=None):
         rows[paper_id] = row
         tp, fp, fn = tp + row["tp"], fp + row["fp"], fn + row["fn"]
     return {"papers": rows, "tp": tp, "fp": fp, "fn": fn, "precision": round(tp / (tp + fp), 3) if tp + fp else 1.0, "recall": round(tp / (tp + fn), 3) if tp + fn else 1.0, "status": data["status"]}
+
+
+DEVELOPMENT = ("dpo", "mixtral", "chain-of-thought")  # the papers the presupposed-prerequisite rules were developed on
+HELD_OUT = ("gqa", "mistral-7b", "constitutional-ai")  # scored apart and never used to choose a rule or a threshold (the labels are AI-written and PROVISIONAL either way)
+
+
+def by_split(result):
+    """{"development": {precision, recall, tp, fp, fn, papers}, "held_out": {...}} from an `evaluate` result: the micro scores of the two groups of papers, so a gain on the papers a rule was built on is never reported as a gain."""
+    out = {}
+    for name, ids in (("development", DEVELOPMENT), ("held_out", HELD_OUT)):
+        rows = [row for paper_id, row in result["papers"].items() if paper_id in ids]
+        tp, fp, fn = (sum(row[key] for row in rows) for key in ("tp", "fp", "fn"))
+        out[name] = {"papers": len(rows), "tp": tp, "fp": fp, "fn": fn, "precision": round(tp / (tp + fp), 3) if tp + fp else 1.0, "recall": round(tp / (tp + fn), 3) if tp + fn else 1.0}
+    return out

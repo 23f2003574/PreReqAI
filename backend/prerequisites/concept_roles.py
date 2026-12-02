@@ -90,3 +90,51 @@ def background_prerequisites(paper, roles=None):
         if not defined:
             found.append(name)
     return found
+
+
+PRESUPPOSE_CUE = re.compile(r"\b(?:(?:is|are|was|were)\s+based\s+on|builds?\s+(?:up)?on|built\s+(?:up)?on|follows?\s+(?:the|an?)|we\s+(?:adopt|employ|follow|start\s+from)|as\s+in\s+(?:a|an|the)|same\s+(?:architecture|model|backbone|setup)\s+as|vanilla)\b", re.IGNORECASE)
+MAX_CUE_GAP = 6  # words between the cue and the concept it presupposes
+GRAPH_MIN_MENTIONS, GRAPH_MIN_SECTIONS = 3, 2  # a graph path recommends a concept only if the paper itself uses it this much (one passing mention of the Transformer in DPO is not a presupposition)
+
+
+def presupposed_edges():
+    """[{concept, presupposes: [..], rationale}] of prerequisite_graph.json: the weak, paper-gated edges (see its presupposed_note)."""
+    import json
+    from pathlib import Path
+
+    data = json.loads((Path(__file__).resolve().parent / "prerequisite_graph.json").read_text(encoding="utf-8"))
+    return data.get("presupposed_edges", [])
+
+
+def presupposed(paper, roles=None, listed=()):
+    """[{name, via, evidence}] of concepts the paper presupposes without the table or the repeated-use rule having found them, each with its proof:
+    * via "cue": a sentence outside related work says the paper is based on, builds on, follows or adopts the concept (the cue, then at most MAX_CUE_GAP words, then the concept). `evidence` is that exact sentence with its page and section;
+    * via "graph": a concept the paper uses (not incidental) presupposes it by a presupposed edge, and the paper uses it itself (at least GRAPH_MIN_MENTIONS mentions in GRAPH_MIN_SECTIONS sections). `evidence` is the path [using, presupposed] and the edge's rationale.
+    A concept that is the paper's own contribution is never presupposed (a paper does not require its reader to know what it proposes), and neither is one already listed. One hop only: a graph path never chains."""
+    from backend.concepts.concept_registry import ConceptRegistry
+    from backend.prerequisites.missing_prerequisite_analyzer import section_role
+
+    roles = roles if roles is not None else classify(paper)
+    registry = {c.name: c for c in ConceptRegistry(custom=True).all()}
+    skip = set(listed) | {name for name, info in roles.items() if info["role"] == "contribution"}
+    found = {}
+    sentences = [(section, sentence, page) for _, _, _, section, sentence, page in quotable_sentences(paper)] if getattr(paper, "paragraphs", None) else []
+    for section, sentence, page in sentences:
+        if section_role(section) == "related":
+            continue
+        for cue in PRESUPPOSE_CUE.finditer(sentence):
+            for name in roles:
+                if name in skip or name in found or name not in registry:
+                    continue
+                match = _pattern(registry[name]).search(sentence, cue.end())
+                if match and len(sentence[cue.end():match.start()].split()) <= MAX_CUE_GAP and not re.search(r"[.;]", sentence[cue.end():match.start()]):
+                    found[name] = {"name": name, "via": "cue", "evidence": {"sentence": sentence, "page_number": page, "section": section, "why": "the paper says it is based on, builds on or follows it"}}
+    for edge in presupposed_edges():
+        user = roles.get(edge["concept"])
+        if user is None or user["role"] == "incidental":
+            continue
+        for name in edge["presupposes"]:
+            if name in skip or name in found or name not in roles or name not in registry or roles[name]["mentions"] < GRAPH_MIN_MENTIONS or roles[name].get("sections", GRAPH_MIN_SECTIONS) < GRAPH_MIN_SECTIONS:
+                continue
+            found[name] = {"name": name, "via": "graph", "evidence": {"path": [edge["concept"], name], "rationale": edge["rationale"], "mentions": roles[name]["mentions"]}}
+    return list(found.values())

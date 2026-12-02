@@ -214,6 +214,17 @@ class PrerequisiteDetector:
                     dependent_mentions=info["mentions"], evidence=[{"concept": name, "relation": "direct", "occurrences": info["mentions"]}], evidence_strength="moderate",
                     strength_reasons=[f"{name}: {info['mentions']} mentions across {info['sections']} sections, not defined by the paper"],
                     evidence_note="Inferred from how the paper uses the concept (repeated, spread over sections, never defined), not from PreReqAI's prerequisite table.", provenance="background"))
+        listed = {p.concept for p in paper.prerequisites}
+        for found in concept_roles.presupposed(paper, role_map, listed):  # what the paper builds on without saying the reader must know it: a cue sentence of the paper, or a graph path from a concept it uses
+            info, proof = role_map[found["name"]], found["evidence"]
+            if found["via"] == "cue":
+                reason, note = f"The paper says it is based on or follows it (page {proof['page_number']}, {proof['section']})", "Inferred from a sentence of the paper that says it builds on this concept; the quotation is in `evidence`."
+            else:
+                reason, note = f"The paper uses {proof['path'][0]}, which presupposes it, and mentions it itself ({proof['mentions']} mentions)", "Inferred from a graph edge, not from a sentence of the paper: " + proof["rationale"]
+            paper.prerequisites.append(Prerequisite(
+                concept=found["name"], reason=reason, confidence=0.0, importance="supporting", importance_reason="Presupposed by the paper's approach, not part of its own contribution.",
+                dependent_mentions=info["mentions"], evidence=[{"concept": found["name"], "relation": found["via"], "occurrences": info["mentions"], **proof}], evidence_strength="moderate",
+                strength_reasons=[reason], evidence_note=note, provenance="presupposed_" + found["via"]))
         from backend.parsing.stated_prerequisites import apply as apply_stated
 
         return apply_stated(paper)  # what the paper itself says it needs: provenance, one grade up for explicit cues
