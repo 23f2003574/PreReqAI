@@ -53,13 +53,9 @@ def _take(number):
 
 
 def _alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:  # no permission to signal it: it exists
-        return True
-    return True
+    from backend.filelock import alive
+
+    return alive(pid)
 
 
 def try_acquire():

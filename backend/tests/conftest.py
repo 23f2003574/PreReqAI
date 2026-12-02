@@ -59,3 +59,16 @@ def pytest_collection_modifyitems(items):
         name = item.path.name
         if name.startswith("test_prereqai_") or name in PREREQAI_TEST_FILES:
             item.add_marker(pytest.mark.prereqai)
+
+
+@pytest.fixture
+def hang_guard():
+    """A test that waits for ever (a lock that is never released, a process that never answers) dumps every thread's stack and ends the run after HANG_SECONDS, so a hang in CI names its cause instead of stalling until the job timeout."""
+    import faulthandler
+
+    faulthandler.dump_traceback_later(HANG_SECONDS, exit=True)
+    yield
+    faulthandler.cancel_dump_traceback_later()
+
+
+HANG_SECONDS = 240

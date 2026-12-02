@@ -10,7 +10,7 @@ import pytest
 
 from backend import analysis_slots, api_auth, filelock
 
-pytestmark = pytest.mark.prereqai
+pytestmark = [pytest.mark.prereqai, pytest.mark.usefixtures("hang_guard")]
 
 
 def env_for(tmp_path, **extra):
@@ -109,3 +109,81 @@ def test_the_exclusive_backend_still_serialises_locked_blocks(tmp_path, monkeypa
     procs = [start(code, env, str(tmp_path / "d.json")) for _ in range(2)]
     [p.communicate(timeout=30) for p in procs]
     assert time.time() - started >= 0.95
+
+
+# -- process liveness on Windows (the Windows API is replaced; the real one runs in the CI `platforms` job) ---------------------------------------------------------------------------------------
+
+class FakeKernel:
+    """OpenProcess / GetExitCodeProcess / CloseHandle / GetLastError of a pretend system: {pid: exit code (259 = running) or 'denied'}."""
+
+    def __init__(self, processes):
+        self.processes, self.error, self.closed = processes, 0, []
+
+    def api(self):
+        def open_process(_access, _inherit, pid):
+            state = self.processes.get(pid)
+            if state is None:
+                self.error = filelock.ERROR_INVALID_PARAMETER
+                return 0
+            if state == "denied":
+                self.error = filelock.ERROR_ACCESS_DENIED
+                return 0
+            return 1000 + pid
+
+        def exit_code(handle, out):
+            out._obj.value = self.processes[handle - 1000]
+            return True
+
+        return open_process, exit_code, self.closed.append, lambda: self.error
+
+
+def test_windows_liveness_running_terminated_unknown_and_inaccessible_processes():
+    kernel = FakeKernel({10: filelock.STILL_ACTIVE, 11: 0, 12: "denied"})
+    assert filelock._alive_windows(10, kernel.api()) is True
+    assert filelock._alive_windows(11, kernel.api()) is False  # terminated: its exit code is not STILL_ACTIVE
+    assert filelock._alive_windows(99, kernel.api()) is False  # no such process id
+    assert filelock._alive_windows(12, kernel.api()) is True  # exists, cannot be opened: never taken from a possibly live owner
+    assert filelock._alive_windows(0, kernel.api()) is False and filelock._alive_windows("x", kernel.api()) is False
+    assert kernel.closed == [1010, 1011]  # every handle that was opened was closed
+
+
+def test_windows_liveness_never_signals_the_process(monkeypatch):
+    # os.kill(pid, 0) sends CTRL_C_EVENT on Windows: it interrupted the CI run. The Windows path must not call it at all.
+    monkeypatch.setattr(filelock.os, "name", "nt")
+    monkeypatch.setattr(filelock.os, "kill", lambda *a: pytest.fail("os.kill was called on the Windows path"))
+    monkeypatch.setattr(filelock, "_windows_api", FakeKernel({os.getpid(): filelock.STILL_ACTIVE}).api)
+    assert filelock.alive(os.getpid()) is True
+
+
+def test_an_api_failure_on_windows_counts_as_alive(monkeypatch):
+    monkeypatch.setattr(filelock.os, "name", "nt")
+    monkeypatch.setattr(filelock, "_windows_api", lambda: (_ for _ in ()).throw(OSError("no kernel32")))
+    assert filelock.alive(4242) is True  # unknown is alive: a lock is not stolen on a guess
+
+
+def test_posix_liveness_is_unchanged():
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    assert filelock.alive(os.getpid()) is True and filelock.alive(dead.pid) is False
+    assert analysis_slots._alive(os.getpid()) is True and analysis_slots._alive(dead.pid) is False
+
+
+def test_a_dead_owner_slot_is_reclaimed_through_the_windows_probe(tmp_path, monkeypatch):
+    monkeypatch.setenv(filelock.PORTABLE_ENV, "1")
+    name = str(tmp_path / "w.lock")
+    (tmp_path / "w.lock.excl").write_text("31337")
+    kernel = FakeKernel({31337: 1})
+    monkeypatch.setattr(filelock, "alive", lambda pid: filelock._alive_windows(pid, kernel.api()))  # the Windows probe, on this system's file handling
+    held = filelock.try_lock(name)
+    assert held is not None and filelock.holder_pid(name) == os.getpid()  # the terminated owner's file was replaced
+    held.release()
+
+
+def test_a_live_owner_lock_is_not_reclaimed_through_the_windows_probe(tmp_path, monkeypatch):
+    monkeypatch.setenv(filelock.PORTABLE_ENV, "1")
+    name = str(tmp_path / "w.lock")
+    (tmp_path / "w.lock.excl").write_text("31337")
+    kernel = FakeKernel({31337: "denied"})
+    monkeypatch.setattr(filelock, "alive", lambda pid: filelock._alive_windows(pid, kernel.api()))
+    assert filelock.try_lock(name) is None
+    assert (tmp_path / "w.lock.excl").read_text() == "31337"

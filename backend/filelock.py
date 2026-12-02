@@ -74,7 +74,49 @@ def backend():
     return "flock" if fcntl is not None else "msvcrt" if msvcrt is not None else "excl"
 
 
+try:  # imported here, not inside the probe: the tests replace os.name, and ctypes decides what to load by it
+    import ctypes
+    from ctypes import wintypes
+except ImportError:  # a Python built without ctypes: the Windows probe is then unavailable and every process counts as alive
+    ctypes = wintypes = None
+
+PROCESS_QUERY_LIMITED_INFORMATION, STILL_ACTIVE, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER = 0x1000, 259, 5, 87
+
+
+def _windows_api():
+    """(OpenProcess, GetExitCodeProcess, CloseHandle, get_last_error) of kernel32; replaced in tests (it exists only on Windows)."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    return kernel.OpenProcess, kernel.GetExitCodeProcess, kernel.CloseHandle, ctypes.get_last_error
+
+
+def _alive_windows(pid, api=None):
+    """Whether process `pid` runs, asked of the Windows API. NEVER os.kill(pid, 0) here: Windows has no signal 0, it sends CTRL_C_EVENT, which interrupted the test run and the server. A running process (exit code STILL_ACTIVE) is
+    alive; a terminated one, or a process id no process has (ERROR_INVALID_PARAMETER), is not; a process that exists but cannot be opened (access denied) is assumed alive, the safe reading for a lock; any other failure is too."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    open_process, exit_code, close, last_error = api or _windows_api()
+    handle = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return last_error() != ERROR_INVALID_PARAMETER
+    try:
+        code = wintypes.DWORD()
+        if not exit_code(handle, ctypes.byref(code)):
+            return True
+        return code.value == STILL_ACTIVE
+    finally:
+        close(handle)
+
+
 def alive(pid):
+    """Whether process `pid` is running: a signal-0 probe on POSIX, the process API on Windows (see `_alive_windows`). An unknown state counts as alive, so a lock is never taken from a live owner."""
+    if os.name == "nt":
+        try:
+            return _alive_windows(pid)
+        except (OSError, AttributeError, ValueError):
+            return True
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -82,7 +124,7 @@ def alive(pid):
     except PermissionError:
         return True
     except OSError:
-        return os.name == "nt"  # Windows cannot probe a process this way: assume it runs, the conservative reading for a lock
+        return True
     return True
 
 

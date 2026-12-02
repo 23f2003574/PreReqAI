@@ -269,10 +269,9 @@ jobs:
 
   platforms:
     # The README documents Windows and macOS. macOS has flock like Linux; Windows has msvcrt and the portable lock-file backend (backend/filelock.py). Each runs the command-line quickstart and the cross-process
-    # state tests (slots, wrong-token counters, locks). The Windows job reports but does not yet block: these tests have never run there, and the first runs may show what to fix (continue-on-error is removed once it is green).
+    # state tests (slots, wrong-token counters, locks). The Windows job blocks: its process-liveness probe asks the Windows API (os.kill(pid, 0) sends CTRL_C_EVENT there, which aborted the earlier runs), and a test that hangs dumps its stacks (hang_guard).
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:

@@ -33,7 +33,8 @@ def test_the_lint_job_runs_ruff_on_the_directories_the_gate_below_checks():
 def test_macos_and_windows_run_the_quickstart_and_the_cross_process_tests():
     text = job("platforms")
     assert "macos-latest" in text and "windows-latest" in text and "prerequisites analyze" in text and "test_prereqai_portable_state.py" in text
-    assert "continue-on-error: ${{ matrix.os == 'windows-latest' }}" in text  # only Windows is non-blocking, and the file says why
+    assert "continue-on-error" not in text  # Windows blocks like the other platforms: its process probe no longer sends CTRL_C_EVENT
+    assert "timeout-minutes: 10" in text  # a hang is stopped long before the job limit
 
 
 def test_the_product_code_passes_the_f_rule_lint_gate():

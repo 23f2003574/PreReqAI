@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 from backend import api_auth, rate_limit
 from backend.main import app
 
-pytestmark = pytest.mark.prereqai
+pytestmark = [pytest.mark.prereqai, pytest.mark.usefixtures("hang_guard")]
 
 
 @pytest.fixture

@@ -12,7 +12,7 @@ from backend import learner_profile
 from backend.filelock import LockTimeout, lock_path, locked
 from backend.tests import lock_support as support
 
-pytestmark = pytest.mark.prereqai
+pytestmark = [pytest.mark.prereqai, pytest.mark.usefixtures("hang_guard")]
 CONTEXT = mp.get_context("spawn")  # a clean interpreter per worker, as separate server workers are
 
 
