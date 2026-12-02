@@ -37,7 +37,7 @@ def test_a_softmax_equation_gives_an_actionable_math_step_with_resource_hours_an
 def test_every_math_subtopic_rule_has_questions_with_explanations():
     assert {"Math: " + topic for topic, _, _, _ in math_subtopics.RULES} == set(MATH_QUIZ) == set(MATH_SUBJECT)
     for name, items in MATH_QUIZ.items():
-        assert len(items) == 2 and name in ASKABLE
+        assert len(items) == 4 and name in ASKABLE  # two written with the subtopic, two added later (math_quiz_depth.py)
         for item in items:
             assert item["question"].endswith("?") and len(item["answer"]) > 30 and QUIZ_EXPLANATIONS[(name, item["question"])]
 

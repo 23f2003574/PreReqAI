@@ -1,6 +1,6 @@
 """Diagnostic questions for the mathematical subtopics a paper's equations need (backend/parsing/math_subtopics.py), served like any other question under the name "Math: <subtopic>".
 
-Two questions per subtopic, each with an explanation. They are written by the maintainers (an AI assistant wrote this first set; no human has reviewed the wording), kept apart from QUIZ_BANK and
+Four questions per subtopic (two here, two more in math_quiz_depth.py), each with an explanation. They are written by the maintainers (an AI assistant wrote this first set; no human has reviewed the wording), kept apart from QUIZ_BANK and
 SUBJECT_QUIZ_BANK so those banks and their counts are unchanged. `distractors` for these come from the other subtopics of the same subject and the subject's own questions (diagnostic._siblings)."""
 from .quiz_bank import QUIZ_EXPLANATIONS
 
@@ -60,7 +60,7 @@ _ROWS = [
     ("Gradients and partial derivatives", "Calculus", [
         ("What does the gradient of a loss with respect to the parameters point towards?", "The direction in which the loss increases fastest, so training steps go the opposite way.", "Easy",
          "Gradient descent subtracts a multiple of the gradient, moving the parameters towards lower loss."),
-        ("What is a partial derivative?", "The rate of change of a function with respect to one variable while all the other variables are held fixed.", "Easy",
+        ("In the gradient of a loss, what is each partial derivative?", "The rate of change of a function with respect to one variable while all the other variables are held fixed.", "Easy",
          "The gradient is the vector of partial derivatives, one per parameter, each measuring that parameter's own effect on the loss.")]),
     ("Integration", "Calculus", [
         ("What does an integral of a function over a range compute?", "The accumulated total of the function over that range, such as the area under its curve.", "Easy",
@@ -88,6 +88,9 @@ _ROWS = [
         ("How are minimising L and maximising minus L related?", "They have the same solution, because the point that makes L smallest makes minus L largest.", "Easy",
          "Papers switch between loss minimisation and objective maximisation freely because of this sign flip.")]),
 ]
+from .math_quiz_depth import DEPTH_ROWS
+
+_ROWS = [(name, subject, [*rows, *DEPTH_ROWS.get(name, [])]) for name, subject, rows in _ROWS]  # two more questions for each subtopic: four in all
 MATH_QUIZ = {PREFIX + name: [{"question": q, "answer": a, "difficulty": d} for q, a, d, _ in rows] for name, _, rows in _ROWS}
 MATH_SUBJECT = {PREFIX + name: subject for name, subject, _ in _ROWS}
 for _name, _, _rows in _ROWS:

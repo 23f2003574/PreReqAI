@@ -644,6 +644,7 @@
 "backend/tutor/grounding.py",
 "backend/tutor/learning_gap_analyzer.py",
 "backend/tutor/math_quiz.py",
+"backend/tutor/math_quiz_depth.py",
 "backend/tutor/misconception_registry.py",
 "backend/tutor/paper_quiz.py",
 "backend/tutor/provider_tutor.py",
