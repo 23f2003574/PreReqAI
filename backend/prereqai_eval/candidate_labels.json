@@ -91,7 +91,6 @@
    "large language models": "known"
   },
   "mixtral": {
-   "strategy called Expert Parallelism": "term",
    "active parameters": "term",
    "outperforms llama": "noise",
    "mixtral outperforms": "noise",
@@ -110,7 +109,8 @@
    "multilingual benchmarks": "noise",
    "parameters per token": "noise",
    "last layers": "noise",
-   "less bias": "noise"
+   "less bias": "noise",
+   "Expert Parallelism": "term"
   },
   "gqa": {
    "value heads": "term",
@@ -133,6 +133,84 @@
    "higher quality": "noise",
    "input length": "noise",
    "language models": "known"
+  }
+ },
+ "returned_status": "provisional: AI-written labels (2026-12-02) of candidates that find() returned and the baseline labels above did not cover, plus the candidates the termhood filters of 2026-12-02 return; not reviewed by a person. Kept apart so the baseline precision of the first filter stays comparable.",
+ "papers_returned": {
+  "dpo": {
+   "training language models": "noise",
+   "civil rights movement": "noise",
+   "corresponding optimal policy": "noise",
+   "forum post": "noise",
+   "model generations": "noise",
+   "optimal policy": "term",
+   "preference learning": "term",
+   "single-turn dialogue": "noise",
+   "dialogue win rate": "term",
+   "preference data": "term",
+   "training language": "noise",
+   "dpo sample": "noise"
+  },
+  "mixtral": {
+   "pubmed abstracts": "noise",
+   "reading comprehension": "term"
+  },
+  "chain-of-thought": {
+   "letter concatenation": "term",
+   "model answer": "noise",
+   "model output": "noise",
+   "odd number": "noise",
+   "reasoning abilities": "noise",
+   "tennis balls": "noise",
+   "above choices": "noise",
+   "energy bar": "noise",
+   "exemplars for full": "noise",
+   "natural language explanations": "term",
+   "sentence plausible": "noise",
+   "golf balls": "noise",
+   "large margin": "noise",
+   "chain-of-thought reasoning": "known",
+   "symbolic reasoning": "term"
+  },
+  "gqa": {
+   "larger models": "noise",
+   "output length": "noise",
+   "overhead from loading": "noise",
+   "quality close": "noise",
+   "attention models": "noise",
+   "gqa groups": "term",
+   "uptraining proportion": "term",
+   "summarization datasets": "noise"
+  },
+  "constitutional-ai": {
+   "decision making": "noise",
+   "experimented with using Chain-of-Thought": "noise",
+   "following conversation": "noise",
+   "helpfulness human feedback": "noise",
+   "human supervision": "term",
+   "preference model scores": "noise",
+   "single preference model": "noise",
+   "trained via supervised learning": "noise",
+   "chain-of-thought reasoning": "known",
+   "identify specific ways": "noise",
+   "human feedback": "known",
+   "supervised learning": "known",
+   "models trained": "noise",
+   "palms prompt": "noise",
+   "sl-cai models": "noise",
+   "support you": "noise",
+   "assistant response": "noise",
+   "pre-trained model": "noise",
+   "harmlessness elo": "noise",
+   "constitutional principles": "term",
+   "getting caught": "noise",
+   "harmful assumptions": "noise",
+   "human preference": "term",
+   "initial snapshot": "noise",
+   "rl-cai cot": "noise",
+   "lamda prompt": "noise",
+   "point out potential": "noise",
+   "assistance programs": "noise"
   }
  }
 }

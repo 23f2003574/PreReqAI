@@ -20,6 +20,10 @@ _FILLER = frozenset({"prior work", "related work", "future work", "previous work
                      "ground truth", "natural language", "existing methods", "superior performance", "higher quality", "faster inference", "less bias", "last layers", "every token", "same expert", "google research", "human study",
                      "multiple choice", "intermediate steps", "final answer", "appendix table", "answer choices"})
 _FILLER_WORDS = frozenset("our their this these those such same other previous prior recent superior better worse higher lower best last every less faster slower".split())
+# Words no technical term of two or three words contains: a participle or adverb of running prose ("selected experts", "coin still heads", "following sentence plausible"), a deictic or quantity word ("above choices", "full").
+_GENERIC_WORDS = frozenset("""following using called given based selected preferred corresponding above below various several different full whole entire still just only also even already often usually mostly mainly
+simply typically roughly nearly almost hence thus respectively larger smaller bigger greater lesser close specific original you your yours them""".split())
+_GENERIC_HEADS = frozenset("models response responses datasets labels scores outputs examples tasks results methods".split())  # "xxl models", "rlhf response", "summarization datasets": a plural generic head with a modifier is a description of things, not a term (a singular "reward model" is)
 _WORD = r"[A-Za-z][A-Za-z\-]{2,}"
 from backend.sentences import split_sentences
 _ABBREVIATED = re.compile(rf"\b((?:{_WORD})(?: {_WORD}){{1,3}}) \(([A-Z][A-Za-z]{{1,7}}s?)\)")
@@ -39,7 +43,13 @@ def _norm(term):
 
 
 def _is_fragment(words, term):
-    """Whether a phrase is a clause fragment, a conjunction of two things or academic filler rather than one term."""
+    """Whether a phrase is a clause fragment, a conjunction of two things or academic filler rather than one term: a finite verb, a conjunction, filler, a generic word (_GENERIC_WORDS) or a function word inside it other than "of"
+    ("mixtral with llama", "parameters per token", "exemplars for full": two things joined by a preposition; "mixture of experts" is one)."""
+    if any(w in _GENERIC_WORDS for w in words) or any(w in _STOP and w != "of" for w in words[1:-1]):
+        return True
+    last, first = words[-1], words[0]
+    if last in _GENERIC_HEADS or (last.endswith("ed") and len(last) > 4 and "-" not in last) or (first.endswith("ing") and "-" not in first and last.endswith("s") and not last.endswith("ss")):
+        return True  # "models trained" ends in a participle; "loading keys" is a gerund and a plural noun, "sampling temperature" and "rolling buffer cache" are not
     if any(w in _VERBS for w in words) or any(w in _CONJUNCTIONS for w in words) or " ".join(words) in _FILLER:
         return True
     return words[0] in _FILLER_WORDS or any(w.endswith("-") for w in words)  # a word cut at a line end ("atten- tion")
@@ -62,6 +72,17 @@ def _known_terms():
 def _initials_match(phrase, acronym):
     initials = "".join(word[0] for word in re.split(r"[ -]", phrase.lower()) if word).upper()
     return acronym.rstrip("s").upper() in initials or initials.endswith(acronym.rstrip("s").upper()[-2:])
+
+
+def _aligned(words, acronym):
+    """The words an abbreviation really stands for: the shortest ending of `words` (at least two words) whose initials spell the abbreviation, else `words` as they are. "preferences using reinforcement learning (RL)" is
+    "reinforcement learning (RL)"; the words before it were the sentence's, not the term's."""
+    letters = acronym.rstrip("s").upper()
+    for size in range(2, len(words) + 1):
+        tail = words[-size:]
+        if "".join(word[0] for part in tail for word in part.split("-") if word).upper() == letters:
+            return tail
+    return words
 
 
 def _part_of_known(phrase, known):
@@ -102,6 +123,7 @@ def find(paper, known=None, limit=MAX_CANDIDATES):
                 while words and words[0].lower() in _STOP:  # "the natural selection" -> "natural selection"
                     words.pop(0)
                 if len(words) >= 2 and _initials_match(" ".join(words), match.group(2)):
+                    words = _aligned(words, match.group(2))
                     add(" ".join(words), f"defined with its abbreviation ({match.group(2)})", 3, sentence, paragraph, match.group(2))
             for match in _NAMED.finditer(sentence):
                 add(match.group(1), "named by the paper as a term", 2, sentence, paragraph)

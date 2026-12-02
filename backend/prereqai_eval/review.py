@@ -42,8 +42,11 @@ def _claims():
 
 def _candidates():
     data = _load("candidate_labels.json")
-    for paper, terms in data["papers"].items():
+    for section in ("papers", "papers_returned"):
+      for paper, terms in data.get(section, {}).items():
         for term, label in terms.items():
+            if section == "papers_returned" and term in data["papers"].get(paper, {}):
+                continue
             yield {"id": f"{paper}|{term}", "context": {"paper": paper, "term": term, "labels": data["labels"]}, "choices": ["term", "known", "noise"], "ai_label": label}
 
 

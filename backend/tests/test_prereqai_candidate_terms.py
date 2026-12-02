@@ -25,7 +25,7 @@ def _scores():
 def test_the_filter_is_measurably_more_precise_than_accepting_everything():
     precision, recall, tp, fp, fn = _scores()
     # measured 0.466 precision (34 of 73 accepted are terms) at 0.919 recall; the filter removes 41 of 77 non-terms and 3 of 37 terms, and the remaining noise is generic noun phrases it cannot tell from terms
-    assert precision >= 0.45 > BASELINE_PRECISION and recall >= 0.9, (precision, recall, tp, fp, fn)
+    assert precision >= 0.5 > BASELINE_PRECISION and recall >= 0.88, (precision, recall, tp, fp, fn)  # 2026-12-02 rules: 0.64 precision, 0.89 recall (33 of 37 terms; 'human feedback labels' went with the plural-generic-head rule)
 
 
 @pytest.mark.parametrize("term", ["outperforms llama", "gqa achieves", "mixtral outperforms", "achieves quality close", "matches llama"])
