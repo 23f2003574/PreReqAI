@@ -39,7 +39,7 @@ def test_a_fork_pull_request_does_not_reach_the_job_that_needs_a_write_token():
 
 def test_every_action_is_pinned_to_a_version():
     uses = re.findall(r"uses:\s*(\S+)", TEXT)
-    assert uses and all(re.fullmatch(r"[\w.\-/]+@(v\d+|\d+\.\d+\.\d+|[0-9a-f]{40})", u) for u in uses), uses
+    assert uses and all(re.fullmatch(r"[\w.\-/]+@(v\d+(\.\d+\.\d+)?|\d+\.\d+\.\d+|[0-9a-f]{40})", u) for u in uses), uses
 
 
 def test_codeql_scans_python_with_the_extended_security_queries_and_uploads_under_a_category():
