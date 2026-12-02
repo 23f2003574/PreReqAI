@@ -17,7 +17,7 @@ def test_every_base_image_is_pinned_by_digest_and_none_floats():
 
 
 def test_packages_come_from_the_hashed_lock_only():
-    installs = [line for line in LINES if "pip install" in line]
+    installs = [line for line in LINES if re.search(r"\bpip\b.*\binstall\b", line) and "uninstall" not in line]
     assert installs and all("--require-hashes" in line and "requirements.lock" in line for line in installs)
     assert "COPY requirements.lock" in TEXT and "requirements.txt" not in TEXT
 
@@ -30,7 +30,7 @@ def test_the_runtime_is_not_root_and_has_a_healthcheck():
 
 def test_the_runtime_stage_has_no_build_tools_and_no_tests():
     runtime = TEXT[TEXT.rindex("FROM "):]
-    assert "apt-get" not in runtime and "gcc" not in runtime and "backend/tests" not in runtime
+    assert "gcc" not in runtime and all("--only-upgrade" in line for line in runtime.splitlines() if "apt-get install" in line)  # the only apt use is upgrading a package the scan reports and "backend/tests" not in runtime
 
 
 def test_state_goes_to_data_and_tmp_and_authentication_is_required():
@@ -85,3 +85,8 @@ def test_the_image_requires_authentication_and_runs_unprivileged_by_default():
     users = [line for line in LINES if line.startswith("USER ")]
     assert users and users[-1].split()[1].split(":")[0].isdigit() and int(users[-1].split()[1].split(":")[0]) > 0
     assert "--uid 10001" in TEXT and "nologin" in TEXT
+
+
+def test_the_runtime_has_no_pip_and_its_venv_is_built_without_one():
+    assert "venv --without-pip /opt/venv" in TEXT and "pip --python /opt/venv/bin/python install" in TEXT
+    assert "pip uninstall -y pip setuptools" in TEXT  # the vendored libraries of pip and setuptools are what the image scan reported

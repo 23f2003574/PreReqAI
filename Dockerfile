@@ -2,9 +2,9 @@
 # with a read-only root filesystem: only /data (sessions, profiles, caches) and /tmp (lock and slot files) are written. See docs/deployment.md.
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
-RUN python -m venv /opt/venv
+RUN python -m venv --without-pip /opt/venv  # no pip in the runtime venv: pip vendors urllib3 and msgpack, which the image scan reports
 COPY requirements.lock /tmp/requirements.lock
-RUN /opt/venv/bin/pip install --require-hashes --only-binary=:all: -r /tmp/requirements.lock
+RUN pip --python /opt/venv/bin/python install --require-hashes --only-binary=:all: -r /tmp/requirements.lock
 
 # The code the product really loads, staged from backend/runtime_modules.json (python -m backend.runtime_image): not the tests, the evaluation harness or the packages no workflow imports.
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS stage
@@ -17,6 +17,10 @@ ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PREREQAI_REQUIRE_AUTH=1 \
     PREREQAI_SESSION_DIR=/data/sessions PREREQAI_PROFILE_DIR=/data/profiles PREREQAI_ANALYSIS_CACHE_DIR=/data/cache/analysis PREREQAI_CACHE_DIR=/data/cache/downloads \
     PREREQAI_JOBS_DIR=/tmp/prereqai-jobs PREREQAI_SLOTS_DIR=/tmp/prereqai-slots PREREQAI_AUTH_DIR=/tmp/prereqai-auth PREREQAI_RATE_DIR=/tmp/prereqai-rate
+# The image scan (.github/workflows/security.yml) reports libzstd1 in the pinned base (fixed in Debian 13 as 1.5.7+dfsg-1+deb13u1): upgrade just that package, and drop pip and setuptools, whose vendored libraries it also reports and which a read-only
+# runtime never uses. Remove the apt line when the pinned digest is updated to one that carries the fix.
+RUN apt-get update && apt-get install -y --only-upgrade libzstd1 && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip setuptools wheel
 RUN useradd --system --uid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin prereqai \
     && mkdir -p /data && chown prereqai:prereqai /data && chmod 0700 /data
 COPY --from=build /opt/venv /opt/venv
