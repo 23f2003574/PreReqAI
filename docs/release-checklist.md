@@ -38,11 +38,11 @@ Each line says what exists and what backs it. "Unverified" means no test or run 
 | Tutor | Built-in rule-based answers by default; optional Gemini tutor (`PREREQAI_TUTOR_PROVIDER=gemini`) | The Gemini path (`provider_tutor.py`, `gemini_tutor_provider.py`) is tested with a fake client only (`test_prereqai_gemini_tutor.py`); **no live Gemini request has been made**, the default model name `gemini-2.5-flash` is unverified against Google's current list, and `google-genai` is not in `requirements.txt`. Failures fall back to the built-in tutor with a visible note. |
 | Detection evaluation | Synthetic only | `backend/prereqai_eval/README.md`: six short written texts, text mode only; it bypasses PDF reading, header removal, the section parser and section-aware coverage. Not evidence about real papers. |
 | Real published papers, offline | CI job `real-papers` | The six licensed PDFs of the repository (benchmark and held-out, licences and sha256 in their manifests) are uploaded over HTTP to a real uvicorn process with token authentication: success envelope, every quoted passage an exact quotation of its page, at most 120 s per paper, the server alive and healthy afterwards (`test_prereqai_real_papers_server.py`). The first run of this job found a real defect, now fixed: Constitutional AI failed with "the PDF worker stopped unexpectedly (exit status 0)" because the worker's one-line JSON was cut at a Unicode line separator. It checks that analysis RUNS and quotes exactly; it does not show that the prerequisites are right (that needs human-reviewed labels, `--review-status`). CI run IDs: see the section below. |
-| Real published paper, live | **Not done: release blocker** | `real-paper-live.yml` (manual, downloads arXiv:1706.03762) has never produced a result. It is separate from the job above and is run by hand: `gh workflow run real-paper-live.yml`. |
+| Real published paper, live | Passed once | `real-paper-live.yml` (manual, downloads arXiv:1706.03762) ran on 2026-12-02 on commit `d151305`: run 46842122449, job `real-paper`, success. One paper and loose assertions (the concepts "Attention" and "Transformer" and a sound report): it shows the analysis runs on a freshly downloaded real paper, not that its prerequisites are right. Re-run it by hand before a release: `gh workflow run real-paper-live.yml`. |
 | Python 3.10 / 3.12 / 3.13 | CI matrix | Local runs on 3.13 only today; CI results for the 2026-11-14 commits had not been checked when this was written. |
 | Known flaky test | `test_prereqai_diagnostic_mode.py::test_diagnostic_mode_adds_a_concise_summary_to_the_human_output` | Failed once on an unchanged tree and passed on re-run (timing-dependent). |
 
-Release readiness is unchanged: **not release-ready** until a real paper has been run end to end.
+Release readiness: a real paper has now been run end to end (live run and the six-paper CI job below), but the prerequisites and retrieval scores rest on AI-written labels no person has reviewed, so the project is **not** declared release-ready.
 
 ## Last verified (release candidate, 2026-10-09)
 
@@ -627,7 +627,9 @@ CI was red on `main` at `18e2522` (run 218: two contradictory tests). The commit
 
 ## CI runs of the real-paper job
 
-Recorded after each release candidate: the run ID of the `real-papers` job and its outcome. None is recorded for a release yet (see the live-paper row above).
+Recorded after each release candidate: the run ID of the `real-papers` job and its outcome. - 2026-12-02, commit `d151305` (push to main): run 46840323017, job `real-papers`: success (six licensed papers over HTTP, none skipped); the same run's `container`, `platforms (windows-latest)` and `platforms (macos-latest)` jobs also succeeded.
+- 2026-12-02, commit `d151305`: release workflow dry run (`workflow_dispatch`, `dry_run` on) run 46842145693: `verify`, `image` and `archive` succeeded; nothing was published and no tag exists.
+- 2026-12-02, commit `d151305`: live arXiv run 46842122449: success.
 
 ## Publishing a release (`.github/workflows/release.yml`)
 
