@@ -1,7 +1,10 @@
 import os
 from pathlib import Path
 
+
 import pytest
+
+os.environ.setdefault("PREREQAI_ENABLE_RECOVERY_API", "1")  # the recovery-decision API is opt-in; its endpoint tests import backend.main with it on (test_prereqai_recovery_api_optin.py checks the default in a fresh process)
 
 from backend.ingestion.arxiv_resolver import ArxivResolver
 

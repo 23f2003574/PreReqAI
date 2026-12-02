@@ -15,3 +15,5 @@ docker run --rm -p 127.0.0.1:8000:8000 -e PREREQAI_API_TOKEN="$(openssl rand -he
   paper-quiz answers 120, review answers and grades 120 and plan starts 30. Change one with `PREREQAI_RATE_ANALYZE`, `_QUESTION`, `_IMPORT`, `_DIAGNOSTIC`, `_QUIZ_ANSWER`, `_REVIEW_GRADE` or `_PLAN_START` (and `PREREQAI_RATE_WINDOW_SECONDS`);
   an explicit `0` turns that class's limit off. `/ready` answers a caller without a valid token with the status only.
 - Other settings (`PREREQAI_RATE_*`, `PREREQAI_MAX_CONCURRENT_ANALYSES`, `PREREQAI_TRUSTED_HOSTS`, `PREREQAI_TRUSTED_PROXY`) are passed with `-e`; see the README's deployment settings.
+
+- The recovery-decision HTTP API (`/api/tasks/.../recovery-decision`) belongs to the agent-task recovery subsystem, not to the learning workflow. It is off unless `PREREQAI_ENABLE_RECOVERY_API=1` is set (importing it loads about 260 more modules); the `recovery-decision` CLI commands do not need the setting.

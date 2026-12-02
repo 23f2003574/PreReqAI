@@ -35,10 +35,6 @@ from backend.api.review_routes import (
     router as review_router,
 )
 
-from backend.api.recovery_decision_routes import (
-    router as recovery_decision_router,
-)
-
 from backend.api.custom_concept_routes import router as custom_concept_router
 from backend.api.web_routes import (
     router as web_router,
@@ -113,9 +109,19 @@ app.include_router(
     curriculum_router,
 )
 
-app.include_router(
-    recovery_decision_router,
-)
+RECOVERY_ENV = "PREREQAI_ENABLE_RECOVERY_API"
+
+
+def recovery_api_enabled() -> bool:
+    """Whether PREREQAI_ENABLE_RECOVERY_API asks for the recovery-decision API (1, true, yes or on). It belongs to the agent-task recovery subsystem, not to the learning workflow, and importing it loads hundreds of modules, so it is
+    off unless asked for; the `recovery-decision` command-line commands do not need it."""
+    return os.environ.get(RECOVERY_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+if recovery_api_enabled():
+    from backend.api.recovery_decision_routes import router as recovery_decision_router  # imported only now: the module's own services load the agent_* packages
+
+    app.include_router(recovery_decision_router)
 
 app.include_router(
     custom_concept_router,
