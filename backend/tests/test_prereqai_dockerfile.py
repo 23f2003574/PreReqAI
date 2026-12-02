@@ -55,7 +55,33 @@ def test_the_settings_the_image_sets_exist_in_the_code():
 
 
 def test_the_ci_job_builds_runs_read_only_and_analyses_the_sample():
-    workflow = (ROOT / ".github" / "workflows" / "prereqai.yml").read_text()
-    job = workflow[workflow.index("  container:"):]
-    for needed in ("docker build", "--read-only", "--tmpfs /tmp", "id -u", "sample-paper.pdf", "Health.Status"):
-        assert needed in job, needed
+    from backend.tests import workflow_model as wf
+
+    job = wf.load()["jobs"]["container"]
+    text = " ".join(wf.step_text(s) for s in wf.steps(job))
+    for needed in ("docker build", "--read-only", "--tmpfs /tmp", "id -u", "sample-paper.pdf", "Health.Status", "docker restart"):
+        assert needed in text, needed
+    assert "docker cp" not in text, "docker cp cannot write into a read-only container (it failed the CI job); upload over HTTP instead"
+
+
+def test_the_ci_job_checks_the_read_only_root_the_writable_paths_auth_metrics_and_persistence():
+    from backend.tests import workflow_model as wf
+
+    job = wf.load()["jobs"]["container"]
+    names = [str(s.get("name", "")) for s in wf.steps(job)]
+    assert any("read-only" in n and "/data" in n for n in names)
+    root = wf.find_step(job, "rootfs-write-test")["run"]
+    assert "exit 1" in root and "touch /data/write-test /tmp/write-test" in root  # a successful root write fails the job
+    auth = wf.find_step(job, "/metrics")["run"]
+    assert "= 401" in auth and "Authorization: Bearer ci-token" in auth
+    persist = wf.find_step(job, "docker restart")["run"]
+    assert persist.index("docker restart") < persist.index("/api/session/$SESSION") and "= 200" in persist  # read back AFTER the restart
+
+
+def test_the_image_requires_authentication_and_runs_unprivileged_by_default():
+    env = " ".join(line for line in LINES if "PREREQAI_REQUIRE_AUTH" in line)
+    assert "PREREQAI_REQUIRE_AUTH=1" in env
+    assert "PREREQAI_API_TOKEN" not in TEXT.replace("# Authentication is required by default: start the container with PREREQAI_API_TOKEN set", "")  # no token is baked into the image
+    users = [line for line in LINES if line.startswith("USER ")]
+    assert users and users[-1].split()[1].split(":")[0].isdigit() and int(users[-1].split()[1].split(":")[0]) > 0
+    assert "--uid 10001" in TEXT and "nologin" in TEXT
