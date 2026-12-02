@@ -17,3 +17,4 @@ docker run --rm -p 127.0.0.1:8000:8000 -e PREREQAI_API_TOKEN="$(openssl rand -he
 - Other settings (`PREREQAI_RATE_*`, `PREREQAI_MAX_CONCURRENT_ANALYSES`, `PREREQAI_TRUSTED_HOSTS`, `PREREQAI_TRUSTED_PROXY`) are passed with `-e`; see the README's deployment settings.
 
 - The recovery-decision HTTP API (`/api/tasks/.../recovery-decision`) belongs to the agent-task recovery subsystem, not to the learning workflow. It is off unless `PREREQAI_ENABLE_RECOVERY_API=1` is set (importing it loads about 260 more modules); the `recovery-decision` CLI commands do not need the setting.
+- Saved sessions are bounded per learner: `PREREQAI_MAX_SAVED_SESSIONS` (default 200; `0` is unlimited) keeps each learner's newest sessions and deletes their oldest, and the expiry sweep (`PREREQAI_SESSION_MAX_AGE_DAYS`) covers every learner's folder, not only that of the learner whose request triggers it. A saved session is about 200 KB.

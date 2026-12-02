@@ -201,30 +201,120 @@ class SessionManager:
 
             return False
 
+    @staticmethod
+    def _base_directory() -> str | None:
+        """PREREQAI_SESSION_DIR itself (the folder of the legacy learner), whoever is asking."""
+
+        value = os.environ.get("PREREQAI_SESSION_DIR", "").strip()
+
+        return os.path.expanduser(value) if value else None
+
+    @classmethod
+    def _learner_directories(cls) -> list[Path]:
+        """Every folder that holds saved sessions: the base folder and each learner's own `p-<hash>` folder."""
+
+        base = cls._base_directory()
+
+        if not base or not Path(base).is_dir():
+
+            return []
+
+        return [Path(base), *sorted(path for path in Path(base).glob("p-*") if path.is_dir())]
+
+    MAX_SAVED_ENV = "PREREQAI_MAX_SAVED_SESSIONS"
+    DEFAULT_MAX_SAVED = 200
+
+    @classmethod
+    def max_saved(cls) -> int:
+        """How many saved sessions one learner keeps (PREREQAI_MAX_SAVED_SESSIONS; 0 is unlimited; blank, malformed or negative is the default)."""
+
+        value = os.environ.get(cls.MAX_SAVED_ENV, "").strip()
+
+        try:
+
+            number = int(value)
+
+        except ValueError:
+
+            return cls.DEFAULT_MAX_SAVED
+
+        return number if number >= 0 else cls.DEFAULT_MAX_SAVED
+
     def purge_expired(self) -> int:
-        """Delete saved session files (and leftover temp files) past the expiry; returns how many were removed."""
-
-        directory = SessionManager._directory()
-
-        if not directory or not Path(directory).is_dir():
-
-            return 0
+        """Delete saved session files (and leftover temp files) past the expiry, in EVERY learner's folder (an idle learner's sessions expire without that learner making a request); returns how many were removed."""
 
         removed = 0
 
-        for path in [*Path(directory).glob("*.session"), *Path(directory).glob("*.tmp")]:
+        for directory in self._learner_directories():
 
-            if self._expired(path):
+            for path in [*directory.glob("*.session"), *directory.glob("*.tmp")]:
 
-                try:
+                if self._expired(path):
 
-                    path.unlink()
+                    try:
 
-                    removed += 1
+                        path.unlink()
 
-                except OSError:
+                        removed += 1
 
-                    pass
+                    except OSError:
+
+                        pass
+
+        return removed
+
+    def enforce_saved_limit(self, keep: str | None = None) -> int:
+        """Delete the current learner's oldest saved sessions beyond max_saved() (never `keep`, the session just made); returns how many were removed. Only the current learner's folder is touched."""
+
+        limit = self.max_saved()
+
+        directory = self._directory()
+
+        if not limit or not directory or not Path(directory).is_dir():
+
+            return 0
+
+        files = []
+
+        for path in Path(directory).glob("*.session"):
+
+            try:
+
+                files.append((path.stat().st_mtime, path.name, path))
+
+            except OSError:
+
+                continue
+
+        files.sort()
+
+        removed = 0
+
+        for _, _, path in files[: max(0, len(files) - limit)]:
+
+            if path.stem == keep:
+
+                continue
+
+            try:
+
+                path.unlink()
+
+                removed += 1
+
+            except OSError:
+
+                continue
+
+            with self._lock:
+
+                for table in (self.sessions, self._save_locks, self._bases, self._last_used, self._signatures):
+
+                    table.pop(path.stem, None)
+
+                self._unsaved.discard(path.stem)
+
+                self._summaries.pop(path, None)
 
         return removed
 
@@ -367,6 +457,8 @@ class SessionManager:
             self.purge_expired()
 
         self.save(session)
+
+        self.enforce_saved_limit(keep=session.session_id)
 
         self._evict_oldest()
 
