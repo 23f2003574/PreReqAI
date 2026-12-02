@@ -37,7 +37,8 @@ Each line says what exists and what backs it. "Unverified" means no test or run 
 | Concept coverage | 60 registry concepts (transformers, deep learning, diffusion, RL, graphs, classical ML) | A concept outside the registry gets no prerequisites; it is listed under "not analysed". |
 | Tutor | Built-in rule-based answers by default; optional Gemini tutor (`PREREQAI_TUTOR_PROVIDER=gemini`) | The Gemini path (`provider_tutor.py`, `gemini_tutor_provider.py`) is tested with a fake client only (`test_prereqai_gemini_tutor.py`); **no live Gemini request has been made**, the default model name `gemini-2.5-flash` is unverified against Google's current list, and `google-genai` is not in `requirements.txt`. Failures fall back to the built-in tutor with a visible note. |
 | Detection evaluation | Synthetic only | `backend/prereqai_eval/README.md`: six short written texts, text mode only; it bypasses PDF reading, header removal, the section parser and section-aware coverage. Not evidence about real papers. |
-| Real published paper | **Not done: release blocker** | `real-paper-live.yml` (manual) has never been run. |
+| Real published papers, offline | CI job `real-papers` | The six licensed PDFs of the repository (benchmark and held-out, licences and sha256 in their manifests) are uploaded over HTTP to a real uvicorn process with token authentication: success envelope, every quoted passage an exact quotation of its page, at most 120 s per paper, the server alive and healthy afterwards (`test_prereqai_real_papers_server.py`). The first run of this job found a real defect, now fixed: Constitutional AI failed with "the PDF worker stopped unexpectedly (exit status 0)" because the worker's one-line JSON was cut at a Unicode line separator. It checks that analysis RUNS and quotes exactly; it does not show that the prerequisites are right (that needs human-reviewed labels, `--review-status`). CI run IDs: see the section below. |
+| Real published paper, live | **Not done: release blocker** | `real-paper-live.yml` (manual, downloads arXiv:1706.03762) has never produced a result. It is separate from the job above and is run by hand: `gh workflow run real-paper-live.yml`. |
 | Python 3.10 / 3.12 / 3.13 | CI matrix | Local runs on 3.13 only today; CI results for the 2026-11-14 commits had not been checked when this was written. |
 | Known flaky test | `test_prereqai_diagnostic_mode.py::test_diagnostic_mode_adds_a_concise_summary_to_the_human_output` | Failed once on an unchanged tree and passed on re-run (timing-dependent). |
 
@@ -623,3 +624,7 @@ CI was red on `main` at `18e2522` (run 218: two contradictory tests). The commit
 - `04667be` stale heading and plan-resume tests reconciled with the parsers. `7be1bd4` resource hours now come from the planner's `STUDY_TIME`. `7d4581e` a prerequisite is covered only with 3+ mentions. `f707be4` difficulty is `Unknown` when no concept was detected.
 - `cb0e9c3` prerequisite `confidence` is a measured share, with `importance`. `d860dd9` registry grew to 52 concepts (PEFT, LoRA, RLHF, PPO, contrastive learning, tokenization, ViT). `b61535b` `python -m backend.prereqai_eval` harness. `bcfcd7b` minimal web page at `/`. `e465e46` quiz questions for every registered concept.
 - Still open: header/footer removal, the real published paper, the tutoring model, a full frontend.
+
+## CI runs of the real-paper job
+
+Recorded after each release candidate: the run ID of the `real-papers` job and its outcome. None is recorded for a release yet (see the live-paper row above).

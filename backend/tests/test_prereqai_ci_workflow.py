@@ -138,3 +138,11 @@ def test_the_parser_reads_block_scalars_lists_and_nested_steps():
     model = wf.parse("jobs:\n  a:\n    strategy:\n      matrix:\n        v: [\"1\", \"2\"]\n    steps:\n      - uses: x@1\n      - name: n\n        run: |\n          one\n          two\n")
     assert model["jobs"]["a"]["strategy"]["matrix"]["v"] == ["1", "2"]
     assert model["jobs"]["a"]["steps"][1] == {"name": "n", "run": "one\ntwo\n"}
+
+
+def test_the_real_papers_job_runs_the_server_test_without_skips_and_the_live_workflow_stays_manual():
+    job = JOBS["real-papers"]
+    run = wf.find_step(job, "test_prereqai_real_papers_server.py")["run"]
+    assert "--junitxml" in run and wf.find_step(job, "Fail if any real-paper test was skipped") and wf.step_index(job, "--require-hashes") < wf.step_index(job, "test_prereqai_real_papers_server.py")
+    live = wf.load("real-paper-live.yml")
+    assert list(live["on"]) == ["workflow_dispatch"]  # downloads from arXiv: never on a push or a schedule

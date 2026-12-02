@@ -96,3 +96,21 @@ def test_the_upload_route_analyses_through_the_worker(monkeypatch):
     with open(SAMPLE, "rb") as handle:
         body = TestClient(app).post("/api/prerequisites/analyze", files={"paper": ("p.pdf", handle, "application/pdf")}).json()
     assert body["status"] == "success" and any("backend.ingestion.isolated_parse" in command for command in started)  # the whole reading ran in the worker process
+
+
+def test_the_workers_json_line_survives_the_separators_that_str_splitlines_splits_at():
+    import json
+
+    from backend.ingestion.isolated_parse import last_json
+
+    text = "line separator paragraph\x85next\x0bvertical\x0cform\x1cfile"
+    line = json.dumps({"ok": True, "document": {"text": text}}, ensure_ascii=False)
+    assert len(line.splitlines()) > 1  # the old parser would have taken only the last fragment of it
+    assert last_json("warning: noise\n" + line + "\n")["document"]["text"] == text
+    assert last_json(line)["ok"] is True
+
+
+def test_the_workers_output_with_nothing_or_garbage_or_a_non_object_is_an_empty_result():
+    from backend.ingestion.isolated_parse import last_json
+
+    assert last_json("") == {} and last_json("   \n") == {} and last_json("not json") == {} and last_json("[1, 2]") == {} and last_json(None) == {}

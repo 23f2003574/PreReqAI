@@ -70,10 +70,9 @@ def guard_pdf(path, max_pages=None, seconds=None, memory_mb=None, command=None):
     except subprocess.TimeoutExpired:
         _kill(process)
         raise PdfGuardError("timeout", f"reading this PDF took longer than {seconds:g} seconds and was stopped") from None
-    try:
-        result = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
-    except ValueError:
-        result = {}
+    from backend.ingestion.isolated_parse import last_json
+
+    result = last_json(out)
     if process.returncode == 0 and "pages" in result:
         if result.get("too_many_pages"):
             raise PdfGuardError("too_many_pages", f"this PDF has {result['pages']} pages; the limit is {max_pages}")

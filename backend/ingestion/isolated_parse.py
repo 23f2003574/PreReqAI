@@ -68,6 +68,17 @@ def run_worker(path, ocr_seconds=None, command=None, seconds=None):
     return result
 
 
+def last_json(out):
+    """The JSON object on the last LINE of a worker's output ({} when there is none). A line ends at a newline only: the worker writes its text unescaped (ensure_ascii=False), and str.splitlines() also splits at U+2028, U+2029, U+0085 and
+    other separators a PDF's text can hold, which cut the one JSON object in two and made a real published paper (Constitutional AI) fail with 'the PDF worker stopped unexpectedly (exit status 0)'."""
+    lines = out.strip().split("\n") if out and out.strip() else []
+    try:
+        result = json.loads(lines[-1]) if lines else {}
+    except ValueError:
+        return {}
+    return result if isinstance(result, dict) else {}
+
+
 def _run_worker(path, ocr_seconds=None, command=None, seconds=None):
     """The decoded {"document", "figures", "tables", "repaired", "limits_applied"} of the worker; PdfGuardError for a limit or a failure. `command` replaces the worker's arguments (tests)."""
     from backend.session import session_codec
@@ -97,10 +108,7 @@ def _run_worker(path, ocr_seconds=None, command=None, seconds=None):
         if process.poll() is None:  # a cancellation (or any interruption) must not leave the worker running
             _kill(process)
         raise
-    try:
-        result = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
-    except ValueError:
-        result = {}
+    result = last_json(out)
     if process.returncode == 0 and result.get("ok"):
         return {"document": session_codec.decode(result["document"]), "figures": session_codec.decode(result["figures"]), "tables": session_codec.decode(result["tables"]),
                 "repaired": bool(result.get("repaired")), "limits_applied": result.get("limits_applied", {})}

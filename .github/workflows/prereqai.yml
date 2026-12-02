@@ -229,6 +229,32 @@ jobs:
         if: failure()
         run: docker logs prereqai
 
+  real-papers:
+    # The six licensed real papers of the repository (backend/prereqai_eval/benchmark/pdfs and heldout/pdfs; licences and hashes in their manifests) through a real uvicorn process with token authentication: upload over HTTP, success envelope,
+    # exact quotations, bounded time and memory, a server that is still healthy afterwards. Offline (nothing is downloaded), so it runs on every push. The live arXiv run (real-paper-live.yml) stays manual and separate.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
+      - name: Real papers over HTTP (a missing, altered or unlicensed PDF fails the job)
+        run: python -m pytest backend/tests/test_prereqai_real_papers_server.py -v -rs --junitxml=real-papers-results.xml
+      - name: Fail if any real-paper test was skipped
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("real-papers-results.xml").getroot()
+          suite = suite if suite.tag == "testsuite" else suite[0]
+          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
+          print(f"{tests} real-paper tests, {skipped} skipped")
+          assert tests >= 10 and skipped == 0, "the real-paper tests did not all run"
+          PY
+
   lint:
     # pyflakes' F rules (ruff.toml) on the product code: unused imports and variables, undefined names, redefinitions. The experimental agent_* and session packages are not part of the product and are not linted.
     runs-on: ubuntu-latest
