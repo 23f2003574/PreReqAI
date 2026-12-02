@@ -66,7 +66,9 @@ def file_key(path):
     from backend.custom_concepts import load as custom_load
 
     custom = "|".join(sorted(t.lower() for c in custom_load()[0] for t in (c["name"], *c["aliases"])))  # confirming a custom concept must change what is detected in a paper seen before
-    settings = os.environ.get("PREREQAI_OCR_LANGS", "").strip().lower() + "|" + custom
+    from backend import principal
+
+    settings = os.environ.get("PREREQAI_OCR_LANGS", "").strip().lower() + "|" + custom + "|" + principal.current()  # one principal's cached analysis is never another's
     return f"{digest.hexdigest()}-{hashlib.sha256((PIPELINE_VERSION + '|' + _fingerprint() + '|' + settings).encode()).hexdigest()[:12]}"
 
 
@@ -84,7 +86,9 @@ class AnalysisCache:
     @staticmethod
     def directory():
         value = os.environ.get("PREREQAI_ANALYSIS_CACHE_DIR", "").strip()
-        return Path(value).expanduser() if value else None
+        from backend import principal
+
+        return principal.namespaced(Path(value).expanduser()) if value else None
 
     def _read_disk(self, key):
         directory = self.directory()

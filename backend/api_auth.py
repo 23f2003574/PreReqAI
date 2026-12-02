@@ -11,6 +11,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -64,7 +65,7 @@ def client_address(scope):
 
 def misconfiguration():
     """Warnings for throttle settings that are set but unusable (the defaults then apply silently, which would hide a typo from whoever tightened them): a list, empty when all is well."""
-    found = []
+    found = list(named_tokens()[1])
     for name, whole, default in ((MAX_FAILURES_ENV, True, DEFAULT_MAX_FAILURES), (WINDOW_ENV, False, DEFAULT_WINDOW)):
         value = (os.environ.get(name) or "").strip()
         if value and _number(name, None, whole) is None:
@@ -168,16 +169,58 @@ def auth_required():
 def auth_state():
     """'enabled' (a token is configured), 'misconfigured' (a token is required or was set, but none usable: PREREQAI_REQUIRE_AUTH without a token, or a token that is only whitespace) or 'disabled' (the local default:
     nothing set, nothing required)."""
+    if named_tokens()[1]:
+        return "misconfigured"
     if configured_tokens():
         return "enabled"
     blank = any((os.environ.get(name) or "") and not (os.environ.get(name) or "").strip() for name in (TOKEN_ENV, NEXT_TOKEN_ENV))
     return "misconfigured" if auth_required() or blank else "disabled"
 
 
+NAMED_ENV, MIN_NAMED_TOKEN = "PREREQAI_API_TOKENS", 8
+
+
+def named_tokens():
+    """([(name, token)], [problems]) from PREREQAI_API_TOKENS=name:token,name:token. A problem never contains a token. A configuration with any problem is a misconfiguration: the server then refuses every /api/ request (fail closed)
+    instead of serving with the entries it could read. A name is 1-64 letters, digits, - or _; a token is at least MIN_NAMED_TOKEN characters without whitespace or comma; names and tokens are each unique, and no token repeats the
+    legacy PREREQAI_API_TOKEN(s). The name ends at the first colon, so a token may contain colons."""
+    from backend.principal import NAME
+
+    raw = os.environ.get(NAMED_ENV) or ""
+    found, problems, legacy = [], [], {value for value in ((os.environ.get(n) or "").strip() for n in (TOKEN_ENV, NEXT_TOKEN_ENV)) if value}
+    for number, entry in enumerate((part for part in raw.split(",") if part.strip()), 1):
+        name, colon, token = entry.strip().partition(":")
+        if not colon or not NAME.fullmatch(name):
+            problems.append(f"{NAMED_ENV} entry {number} is not name:token with a name of 1-64 letters, digits, - or _.")
+        elif len(token) < MIN_NAMED_TOKEN or re.search(r"\s", token):
+            problems.append(f"{NAMED_ENV} entry {number} has a token shorter than {MIN_NAMED_TOKEN} characters or with whitespace.")
+        elif any(name == other for other, _ in found):
+            problems.append(f"{NAMED_ENV} entry {number} repeats an earlier name.")
+        elif any(token == other for _, other in found) or token in legacy:
+            problems.append(f"{NAMED_ENV} entry {number} repeats another token.")
+        else:
+            found.append((name, token))
+    if raw.strip() and not found and not problems:
+        problems.append(f"{NAMED_ENV} is set but names no token.")
+    return found, problems
+
+
+def principal_of(authorization):
+    """The principal id ('' for a legacy token) of a valid Authorization header value; every candidate is compared, so the time does not say which one matched."""
+    from backend.principal import principal_id
+
+    _scheme, _, credential = (authorization or "").partition(" ")
+    credential, who = credential.strip().encode("utf-8"), ""
+    for name, token in named_tokens()[0]:
+        if hmac.compare_digest(credential, token.encode("utf-8")):
+            who = principal_id(name)
+    return who
+
+
 def configured_tokens():
     """Every token the server accepts: PREREQAI_API_TOKEN and, while a token is being rotated, PREREQAI_API_TOKEN_NEXT (blank ones are ignored). Rotation without downtime: set the new token as _NEXT and restart, move clients to it,
     then make it PREREQAI_API_TOKEN and drop _NEXT. An empty list means authentication is off."""
-    return [value for value in ((os.environ.get(name) or "").strip() for name in (TOKEN_ENV, NEXT_TOKEN_ENV)) if value]
+    return [value for value in ((os.environ.get(name) or "").strip() for name in (TOKEN_ENV, NEXT_TOKEN_ENV)) if value] + [token for _, token in named_tokens()[0]]
 
 
 def check(authorization, token):
@@ -208,6 +251,10 @@ class ApiTokenMiddleware:
 
     async def __call__(self, scope, receive, send):
         token = configured_tokens() or None
+        if scope["type"] == "http" and named_tokens()[1] and scope["path"].startswith(PROTECTED_PREFIX) and scope["method"] != "OPTIONS":  # a broken PREREQAI_API_TOKENS serves nothing, whatever else is configured
+            _event("auth_misconfigured", level=logging.ERROR)
+            body = json.dumps({"status": "failure", "stage": "authentication", "detail": "This server requires authentication but its access-token configuration is not usable.", "hint": f"Fix {NAMED_ENV} (see the server log)."}).encode()
+            return await self._send(send, 503, body)
         if scope["type"] != "http" or not scope["path"].startswith(PROTECTED_PREFIX) or scope["method"] == "OPTIONS":
             return await self.app(scope, receive, send)
         if token is None:
@@ -228,7 +275,13 @@ class ApiTokenMiddleware:
         refusal = check(authorization, token)
         if refusal is None:
             record_success(client)
-            return await self.app(scope, receive, send)
+            from backend import principal
+
+            marker = principal.set_current(principal_of(authorization))
+            try:
+                return await self.app(scope, receive, send)
+            finally:
+                principal.reset(marker)
         status, message = refusal
         _event("auth_refused", level=logging.WARNING, status=status, credential_sent=bool(authorization))
         if authorization:  # a request that sent no credential at all is not a guess at the token

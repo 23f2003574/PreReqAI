@@ -68,7 +68,7 @@ def _write(job, only_cancel=False):
                     job.finished.set()
                     return
             record = {"id": job.id, "status": job.status, "stage": job.stage, "stages_done": job.stages_done, "created": job.created, "updated": job.updated,
-                      "cancel_requested": job.cancel_requested.is_set(), "result": job.result, "http_status": job.http_status, "owner_pid": os.getpid(), "owner_token": PROCESS_TOKEN}
+                      "cancel_requested": job.cancel_requested.is_set(), "principal": job.principal, "result": job.result, "http_status": job.http_status, "owner_pid": os.getpid(), "owner_token": PROCESS_TOKEN}
             if stored is not None and stored.get("owner_pid") != os.getpid():  # a record another process owns keeps its owner (only its cancel flag changes here)
                 record.update({k: stored[k] for k in ("status", "stage", "stages_done", "updated", "result", "http_status", "owner_pid", "owner_token") if k in stored})
             temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -80,6 +80,7 @@ def _write(job, only_cancel=False):
 
 def _from_record(record):
     job = Job()
+    job.principal = record.get("principal", "") if isinstance(record.get("principal", ""), str) else ""
     job.id, job.status, job.stage = record["id"], record["status"], record.get("stage", "")
     job.stages_done, job.created, job.updated = record.get("stages_done", 0), record.get("created", 0.0), record.get("updated", 0.0)
     job.result, job.http_status = record.get("result"), record.get("http_status")
@@ -141,6 +142,9 @@ def check_cancelled():
 class Job:
     def __init__(self):
         self.id = secrets.token_urlsafe(12)
+        from backend import principal
+
+        self.principal = principal.current()  # whose job it is: any other principal's lookup or cancel finds nothing
         self.status, self.stage, self.stages_done = QUEUED, "", 0
         self.created = self.updated = time.time()
         self.result = None  # the body a synchronous call would return (success or failure)
@@ -201,6 +205,12 @@ class JobManager:
         return job
 
     def _run(self, job, work, cleanup):
+        from backend import principal
+
+        with principal.use(job.principal):  # the thread works as the principal that submitted the job: its sessions and cache entries are that principal's
+            self._run_as_owner(job, work, cleanup)
+
+    def _run_as_owner(self, job, work, cleanup):
         token = _current.set(job)
         try:
             check_cancelled()  # a cancel asked before the work started
@@ -226,6 +236,16 @@ class JobManager:
 
     def get(self, job_id):
         """The job: the live object when this process runs it, else the stored record of whichever process does (a job whose process is gone is marked failed first); None when there is no such job."""
+        job = self._visible(self._get(job_id))
+        return job
+
+    @staticmethod
+    def _visible(job):
+        from backend import principal
+
+        return job if job is not None and job.principal == principal.current() else None
+
+    def _get(self, job_id):
         with self._lock:
             job = self._jobs.get(job_id)
         if job is not None:

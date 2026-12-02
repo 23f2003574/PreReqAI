@@ -124,7 +124,9 @@ class SessionManager:
 
         value = os.environ.get("PREREQAI_SESSION_DIR", "").strip()
 
-        return os.path.expanduser(value) if value else None
+        from backend import principal
+
+        return str(principal.namespaced(Path(os.path.expanduser(value)))) if value else None  # a named principal has a folder of its own
 
     @staticmethod
     def _path(session_id: str) -> Path | None:
@@ -346,6 +348,10 @@ class SessionManager:
             paper=paper,
         )
 
+        from backend import principal
+
+        session.owner = principal.current()  # in memory only: a saved session's owner is the folder it is in
+
         with self._lock:
 
             self.sessions[
@@ -394,6 +400,10 @@ class SessionManager:
             session_id,
         )
 
+        if session is not None and getattr(session, "owner", "") != self._principal():  # another principal's session is not found, exactly as if it did not exist
+
+            return None
+
         path = self._path(session_id) if session is None else None
 
         if path is not None and path.is_file():
@@ -414,6 +424,8 @@ class SessionManager:
 
                 # Another thread may have restored this id while this one was reading the file: keep the first object so
                 # every request works on (and saves) the same session instead of each on its own copy.
+                session.owner = self._principal()
+
                 session = self.sessions.setdefault(session_id, session)
 
                 self._bases[session_id] = session_merge.facts(session)
@@ -439,6 +451,12 @@ class SessionManager:
             self._evict_oldest()  # restoring saved sessions one by one must not grow memory past the cap either
 
         return session
+
+    @staticmethod
+    def _principal() -> str:
+        from backend import principal
+
+        return principal.current()
 
     @staticmethod
     def _signature(path: Path):
@@ -684,7 +702,7 @@ class SessionManager:
 
         with self._lock:
 
-            found = dict(self.sessions)
+            found = {key: value for key, value in self.sessions.items() if getattr(value, "owner", "") == self._principal()}
 
         if directory and Path(directory).is_dir():
 
@@ -738,7 +756,7 @@ class SessionManager:
 
         with self._lock:
 
-            snapshot = list(self.sessions.items())
+            snapshot = [(key, value) for key, value in self.sessions.items() if getattr(value, "owner", "") == self._principal()]
 
         found = {session_id: self._summary(session) for session_id, session in snapshot}
 

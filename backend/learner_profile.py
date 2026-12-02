@@ -533,7 +533,11 @@ def profile_path(directory, name=None):
 
 def configured_directory():
     value = os.environ.get(PROFILE_DIR_ENV, "").strip()
-    return value or None
+    if not value:
+        return None
+    from backend import principal
+
+    return str(principal.namespaced(Path(value))) if principal.current() else value  # a named principal's profiles are in a folder of their own
 
 
 class ProfileRun:

@@ -27,11 +27,14 @@ class CustomConceptError(ValueError):
 
 
 def store_path():
+    from backend import principal
+
     explicit = os.environ.get(ENV, "").strip()
     if explicit:
-        return Path(explicit)
+        path = Path(explicit)
+        return principal.namespaced(path.parent) / path.name if principal.current() else path  # a named principal's custom concepts are its own
     directory = os.environ.get("PREREQAI_PROFILE_DIR", "").strip()
-    return Path(directory) / "custom_concepts.json" if directory else None
+    return principal.namespaced(Path(directory)) / "custom_concepts.json" if directory else None
 
 
 def _validate(raw):
