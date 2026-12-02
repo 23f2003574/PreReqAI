@@ -26,7 +26,7 @@ import os
 import re
 import threading
 
-from backend.filelock import locked
+from backend.filelock import locked, replace_file
 from pathlib import Path
 
 FORMAT = "prereqai-learner-profile"
@@ -256,7 +256,7 @@ def save(path, known, studied, quiz=None):
                 handle.flush()
                 os.fsync(handle.fileno())
             _backup_older_version(target)
-            os.replace(temp, target)
+            replace_file(temp, target)
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
@@ -280,7 +280,7 @@ def _backup_older_version(target):
     temp = backup.with_name(f".{backup.name}.{os.getpid()}.tmp")
     try:
         temp.write_bytes(raw)
-        os.replace(temp, backup)
+        replace_file(temp, backup)
     except OSError as error:
         temp.unlink(missing_ok=True)
         raise ProfileError(f"the older profile could not be backed up ({getattr(error, 'strerror', None) or error}); it was left unchanged") from None

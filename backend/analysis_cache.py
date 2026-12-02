@@ -18,7 +18,7 @@ from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
-from backend.filelock import locked
+from backend.filelock import locked, replace_file
 from backend.observability import log_event
 
 PIPELINE_VERSION = "2026-11-23.2"
@@ -119,7 +119,7 @@ class AnalysisCache:
                 temp.write_text(json.dumps({"paper": session_codec.encode(entry["paper"]), "report": entry["report"], "timings": entry["timings"]},
                                            ensure_ascii=False, allow_nan=False), encoding="utf-8")
                 with locked(directory / f"{key}.json"):  # processes filling the same entry take turns; the swap is atomic
-                    os.replace(temp, directory / f"{key}.json")
+                    replace_file(temp, directory / f"{key}.json")
             finally:
                 temp.unlink(missing_ok=True)
             self.prune_disk(directory)

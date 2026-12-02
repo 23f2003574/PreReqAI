@@ -11,7 +11,7 @@ import re
 import threading
 from pathlib import Path
 
-from backend.filelock import locked
+from backend.filelock import locked, replace_file
 
 FORMAT, SCHEMA_VERSION = "prereqai-custom-concepts", 2  # 2 adds per-concept confirmed prerequisites; version 1 files are read as having none and rewritten as 2 on the next change
 MAX_PREREQUISITES = 20
@@ -100,7 +100,7 @@ def _write(path, concepts):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp, path)
+        replace_file(temp, path)
     except BaseException:
         temp.unlink(missing_ok=True)
         raise

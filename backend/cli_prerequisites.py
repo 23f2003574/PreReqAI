@@ -7,6 +7,8 @@ import argparse
 import json
 import math
 import os
+
+from backend.filelock import replace_file
 import signal
 import sys
 import threading
@@ -457,7 +459,7 @@ def _save_plan(path, text):
     temp = target.with_name(f".{target.name}.tmp")
     try:
         temp.write_text(text, encoding="utf-8")
-        os.replace(temp, target)
+        replace_file(temp, target)
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
