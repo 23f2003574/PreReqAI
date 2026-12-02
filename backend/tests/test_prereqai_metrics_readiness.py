@@ -53,7 +53,8 @@ def test_ready_fails_with_503_when_the_slot_folder_cannot_be_written(env, tmp_pa
 def test_ready_fails_when_authentication_is_required_but_unconfigured_and_recovers(env):
     env.setenv(api_auth.REQUIRE_ENV, "1")
     client = TestClient(app)
-    assert client.get("/ready").status_code == 503 and client.get("/ready").json()["auth"] == "misconfigured"
+    assert client.get("/ready").status_code == 503 and client.get("/ready").json() == {"status": "not_ready"}  # the reason is for the operator (metrics.readiness, the log), not for an anonymous caller
+    assert metrics.readiness()[1]["auth"] == "misconfigured"
     env.setenv(api_auth.TOKEN_ENV, "t")
     assert client.get("/ready").status_code == 200
 

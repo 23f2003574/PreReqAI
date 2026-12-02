@@ -152,3 +152,82 @@ def test_an_unusable_shared_file_is_logged_and_counting_continues_in_the_process
         assert rate_limit.hit("question", "c") == 0 and rate_limit.hit("question", "c") > 0
     assert "cannot be used" in caplog.text
     rate_limit._local.clear()
+
+
+# -- secure defaults and the routes added with them ------------------------------------------------------------------------------------------------------------------------------------------
+
+NEW_ROUTES = {"diagnostic": ("GET", "/api/session/x/diagnostic/question"), "diagnostic_answer": ("POST", "/api/session/x/diagnostic/answer"), "quiz_answer": ("POST", "/api/session/x/paper-quiz/answer"),
+              "review_grade": ("POST", "/api/review/grade"), "plan_start": ("POST", "/api/session/x/plan-start")}
+
+
+def test_the_new_route_classes_are_recognised_with_their_methods_and_spellings():
+    assert rate_limit.classify("GET", "/api/session/x/diagnostic/question") == "diagnostic" and rate_limit.classify("POST", "/api/session/x/diagnostic/answer") == "diagnostic"
+    assert rate_limit.classify("POST", "/api/session/x/paper-quiz/answer") == "quiz_answer" and rate_limit.classify("POST", "/api/review/grade/") == "review_grade"
+    assert rate_limit.classify("POST", "//api/session/x/plan-start") == "plan_start" and rate_limit.classify("POST", "/api/review/answer") == "review_grade"
+    assert rate_limit.classify("GET", "/api/session/x/plan-start") is None and rate_limit.classify("POST", "/api/session/x/diagnostic/question") is None
+
+
+def test_local_use_has_no_default_budgets(env):
+    assert all(rate_limit.limit(name) == 0 for name in rate_limit.CLASSES)
+
+
+def test_requiring_authentication_turns_the_documented_defaults_on_and_an_explicit_zero_opts_out(env):
+    env.setenv("PREREQAI_REQUIRE_AUTH", "1")
+    assert {name: rate_limit.limit(name) for name in rate_limit.CLASSES} == rate_limit.DEFAULTS
+    env.setenv("PREREQAI_RATE_ANALYZE", "0")
+    assert rate_limit.limit("analyze") == 0 and rate_limit.limit("question") == rate_limit.DEFAULTS["question"]
+    env.setenv("PREREQAI_RATE_QUESTION", "nonsense")
+    assert rate_limit.limit("question") == rate_limit.DEFAULTS["question"]  # an unusable setting never silently removes the protection
+    env.setenv("PREREQAI_RATE_QUESTION", "5")
+    assert rate_limit.limit("question") == 5
+
+
+@pytest.mark.parametrize("klass", sorted(NEW_ROUTES))
+def test_every_new_class_answers_429_with_retry_after_when_its_budget_is_spent(env, klass):
+    env.setenv("PREREQAI_RATE_" + {"diagnostic": "DIAGNOSTIC", "diagnostic_answer": "DIAGNOSTIC", "quiz_answer": "QUIZ_ANSWER", "review_grade": "REVIEW_GRADE", "plan_start": "PLAN_START"}[klass], "2")
+    client = TestClient(app)
+    method, path = NEW_ROUTES[klass]
+    codes = [client.request(method, path, json={} if method == "POST" else None).status_code for _ in range(3)]
+    assert codes[:2] != [429, 429] and 429 not in codes[:2] and codes[2] == 429
+    refused = client.request(method, path, json={} if method == "POST" else None)
+    assert refused.status_code == 429 and int(refused.headers["retry-after"]) >= 1
+
+
+def test_the_budgets_of_two_named_principals_are_separate_even_from_one_address(env, tmp_path):
+    env.setenv("PREREQAI_API_TOKENS", "alice:alice-token-0001,bob:bobby-token-0002")
+    env.setenv("PREREQAI_RATE_PLAN_START", "1")
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    alice, bob = {"Authorization": "Bearer alice-token-0001"}, {"Authorization": "Bearer bobby-token-0002"}
+    assert client.post("/api/session/x/plan-start", json={}, headers=alice).status_code != 429
+    assert client.post("/api/session/x/plan-start", json={}, headers=alice).status_code == 429
+    assert client.post("/api/session/x/plan-start", json={}, headers=bob).status_code != 429  # Alice's spent budget is not Bob's
+
+
+def test_the_container_requires_authentication_so_it_has_the_default_budgets():
+    from pathlib import Path
+
+    dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
+    assert "PREREQAI_REQUIRE_AUTH=1" in dockerfile and "PREREQAI_RATE_" not in dockerfile.replace("PREREQAI_RATE_DIR", "")  # the defaults come from the code, not from values baked into the image
+
+
+def test_ready_shows_an_unauthenticated_caller_only_the_status(env):
+    env.setenv("PREREQAI_API_TOKEN", "ready-token-1234")
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    anonymous = client.get("/ready")
+    assert anonymous.json() == {"status": "ready"} and anonymous.status_code == 200
+    assert "auth" not in anonymous.text and "checks" not in anonymous.text
+    wrong = client.get("/ready", headers={"Authorization": "Bearer wrong-token-xxxx"})
+    assert wrong.json() == {"status": "ready"}
+    full = client.get("/ready", headers={"Authorization": "Bearer ready-token-1234"}).json()
+    assert full["auth"] == "enabled" and "checks" in full
+
+
+def test_ready_keeps_the_full_report_where_no_authentication_is_configured(env):
+    body = TestClient(app, base_url="http://127.0.0.1:8000").get("/ready").json()
+    assert body["auth"] == "disabled" and "checks" in body
+
+
+def test_ready_hides_a_broken_authentication_setting_from_anonymous_callers(env):
+    env.setenv("PREREQAI_REQUIRE_AUTH", "1")  # required, but no token configured: misconfigured
+    anonymous = TestClient(app, base_url="http://127.0.0.1:8000").get("/ready")
+    assert set(anonymous.json()) == {"status"} and "misconfigured" not in anonymous.text

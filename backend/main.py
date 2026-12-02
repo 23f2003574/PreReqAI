@@ -145,13 +145,17 @@ def health():
 
 
 @app.get("/ready", tags=["Service"])
-def ready():
-    """Readiness probe: 200 when the server can take work (writable slot and job folders, the PDF library, a usable authentication setting), else 503 with the failing checks. /health says the process is up; this says it can serve."""
+def ready(request: Request):
+    """Readiness probe: 200 when the server can take work (writable slot and job folders, the PDF library, a usable authentication setting), else 503. /health says the process is up; this says it can serve. With a token configured a caller
+    without a valid one gets the status only: the failing checks and the authentication setting are for the operator."""
     from fastapi.responses import JSONResponse
 
-    from backend import metrics
+    from backend import api_auth, metrics
 
     is_ready, body = metrics.readiness()
+    tokens = api_auth.configured_tokens()
+    if (tokens or api_auth.auth_state() == "misconfigured") and (not tokens or api_auth.check(request.headers.get("authorization", ""), tokens)):
+        body = {"status": body["status"]}
     return JSONResponse(body, status_code=200 if is_ready else 503)
 
 

@@ -11,4 +11,7 @@ docker run --rm -p 127.0.0.1:8000:8000 -e PREREQAI_API_TOKEN="$(openssl rand -he
 - The server runs as the unprivileged user `10001`. With `--read-only` the only writable places are `/data` (the volume: sessions, profiles, analysis and download caches) and `/tmp` (lock, slot, job,
   authentication and rate-limit files; a `--tmpfs`). The `/data` directory is created `0700` for that user, so a volume must be owned by uid 10001.
 - Authentication is required by default (`PREREQAI_REQUIRE_AUTH=1`): without `PREREQAI_API_TOKEN` every `/api/` request answers 503. `/health` stays open and is the container's healthcheck.
+- Request budgets are on by default with authentication required: per client (or, with `PREREQAI_API_TOKENS`, per principal) and 60-second window, analyses 10, tutor questions 30, profile imports 10, diagnostic questions and answers 120,
+  paper-quiz answers 120, review answers and grades 120 and plan starts 30. Change one with `PREREQAI_RATE_ANALYZE`, `_QUESTION`, `_IMPORT`, `_DIAGNOSTIC`, `_QUIZ_ANSWER`, `_REVIEW_GRADE` or `_PLAN_START` (and `PREREQAI_RATE_WINDOW_SECONDS`);
+  an explicit `0` turns that class's limit off. `/ready` answers a caller without a valid token with the status only.
 - Other settings (`PREREQAI_RATE_*`, `PREREQAI_MAX_CONCURRENT_ANALYSES`, `PREREQAI_TRUSTED_HOSTS`, `PREREQAI_TRUSTED_PROXY`) are passed with `-e`; see the README's deployment settings.

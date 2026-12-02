@@ -14,7 +14,7 @@ from backend.version import __version__
 BUCKETS = (0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 30.0, 120.0)
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
 ERROR_CATEGORIES = ("timeout", "input_limit", "resource_limit", "worker_failure", "invalid_input", "cancelled", "dependency", "internal", "none")
-ROUTE_CLASSES = ("analyze", "question", "import")
+ROUTE_CLASSES = ("analyze", "question", "import", "diagnostic", "quiz_answer", "review_grade", "plan_start")
 _lock = threading.Lock()
 _counters = {}  # (metric, ((label, value), ...)) -> number
 _histograms = {}  # metric -> [bucket counts..., +Inf count, sum]

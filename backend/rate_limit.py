@@ -1,7 +1,7 @@
 """Request budgets for the expensive routes: starting an analysis, asking the tutor a question and importing a profile.
 
-Each class has a budget of N requests per sliding window (PREREQAI_RATE_ANALYZE, PREREQAI_RATE_QUESTION, PREREQAI_RATE_IMPORT; PREREQAI_RATE_WINDOW_SECONDS, default 60). A class with no budget set (or 0) is not limited, so local use
-and the test suite are unchanged; a deployment sets the budgets it can afford. The N+1th request in a window answers 429 with Retry-After (the seconds until the oldest counted request leaves the window).
+Each class has a budget of N requests per sliding window (PREREQAI_RATE_ANALYZE, PREREQAI_RATE_QUESTION, PREREQAI_RATE_IMPORT; PREREQAI_RATE_WINDOW_SECONDS, default 60). A class with no budget set is not limited when authentication is not required (local use and the test suite are unchanged); with PREREQAI_REQUIRE_AUTH=1 (the container) each class has a documented default (DEFAULTS), and an
+explicit 0 opts a class out. Besides analyses, tutor questions and profile imports, the budgets cover diagnostic questions and answers, paper-quiz answers, review answers and grading and plan starts. The N+1th request in a window answers 429 with Retry-After (the seconds until the oldest counted request leaves the window).
 
 A request is counted against its client address (the connection's peer, or the last X-Forwarded-For entry only with PREREQAI_TRUSTED_PROXY, as for the token throttle in backend/api_auth.py: a header a client writes is never trusted
 otherwise) together with a digest of the bearer token it presented. The middleware sits behind the token check, so a request with a wrong token is refused before it is counted: abuse with invalid tokens cannot use up the budget of
@@ -21,30 +21,39 @@ from pathlib import Path
 from backend.filelock import locked
 from backend.private_dir import private_dir
 
-CLASSES = {"analyze": "PREREQAI_RATE_ANALYZE", "question": "PREREQAI_RATE_QUESTION", "import": "PREREQAI_RATE_IMPORT"}
+CLASSES = {"analyze": "PREREQAI_RATE_ANALYZE", "question": "PREREQAI_RATE_QUESTION", "import": "PREREQAI_RATE_IMPORT", "diagnostic": "PREREQAI_RATE_DIAGNOSTIC", "quiz_answer": "PREREQAI_RATE_QUIZ_ANSWER",
+           "review_grade": "PREREQAI_RATE_REVIEW_GRADE", "plan_start": "PREREQAI_RATE_PLAN_START"}
+DEFAULTS = {"analyze": 10, "question": 30, "import": 10, "diagnostic": 120, "quiz_answer": 120, "review_grade": 120, "plan_start": 30}  # requests per window that apply when PREREQAI_REQUIRE_AUTH=1 and the class sets none; 0 opts out
 WINDOW_ENV, DIR_ENV = "PREREQAI_RATE_WINDOW_SECONDS", "PREREQAI_RATE_DIR"
 DEFAULT_WINDOW, MAX_KEYS = 60.0, 4096
 _log = logging.getLogger("prereqai.ratelimit")
 _local = {}
 _local_lock = threading.Lock()
 _clock = time.time  # replaced in tests
-_ROUTES = ((re.compile(r"/api/prerequisites/analyze"), "analyze"), (re.compile(r"/api/session/[^/]+/question"), "question"), (re.compile(r"/api/profiles/[^/]+/import"), "import"))
+_ROUTES = (("POST", re.compile(r"/api/prerequisites/analyze"), "analyze"), ("POST", re.compile(r"/api/session/[^/]+/question"), "question"), ("POST", re.compile(r"/api/profiles/[^/]+/import"), "import"),
+           ("GET", re.compile(r"/api/session/[^/]+/diagnostic/question"), "diagnostic"), ("POST", re.compile(r"/api/session/[^/]+/diagnostic/answer"), "diagnostic"),
+           ("POST", re.compile(r"/api/session/[^/]+/paper-quiz/answer"), "quiz_answer"), ("POST", re.compile(r"/api/review/(?:answer|grade)"), "review_grade"), ("POST", re.compile(r"/api/session/[^/]+/plan-start"), "plan_start"))
 
 
 def classify(method, path):
     """The budget class of a request, or None. The path is normalised (repeated and trailing slashes) so a spelling variant cannot step outside its budget."""
-    if method != "POST":
-        return None
     path = re.sub(r"/+", "/", path).rstrip("/")
-    return next((name for pattern, name in _ROUTES if pattern.fullmatch(path)), None)
+    return next((name for verb, pattern, name in _ROUTES if verb == method and pattern.fullmatch(path)), None)
 
 
 def limit(klass):
-    """Requests allowed per window for `klass` (0: not limited)."""
+    """Requests allowed per window for `klass` (0: not limited). A class that sets nothing (or something unusable) is unlimited for local use and has its DEFAULTS budget when PREREQAI_REQUIRE_AUTH is on (the container's setting);
+    an explicit 0 is the operator's deliberate opt-out and always means unlimited."""
+    from backend.api_auth import auth_required
+
+    fallback = DEFAULTS[klass] if auth_required() else 0
+    value = (os.environ.get(CLASSES[klass]) or "").strip()
+    if not value:
+        return fallback
     try:
-        return max(0, int(float((os.environ.get(CLASSES[klass]) or "").strip())))
+        return max(0, int(float(value)))
     except ValueError:
-        return 0
+        return fallback
 
 
 def window():
@@ -137,8 +146,11 @@ class RateLimitMiddleware:
             return await self.app(scope, receive, send)
         from backend.api_auth import client_address
 
+        from backend import principal
+
         authorization = next((value.decode("latin-1") for key, value in scope["headers"] if key.lower() == b"authorization"), "")
-        wait = hit(klass, client_address(scope), hashlib.sha256(authorization.encode("latin-1", "replace")).hexdigest()[:16] if authorization else "")
+        credential = f"principal:{principal.current()}" if principal.current() else (hashlib.sha256(authorization.encode("latin-1", "replace")).hexdigest()[:16] if authorization else "")  # a named principal's budget is its own, wherever it connects from
+        wait = hit(klass, "" if principal.current() else client_address(scope), credential)
         if not wait:
             return await self.app(scope, receive, send)
         from backend.observability import log_event
