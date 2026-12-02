@@ -1,0 +1,55 @@
+name: PreReqAI security scans
+
+# CodeQL reads the Python source for security bugs; Trivy scans the built container image for known vulnerabilities in its operating-system packages and Python libraries. pip-audit (prereqai.yml, `dependencies`) already audits the
+# hash-pinned lockfile; these two cover what it cannot. The severity policy is in docs/deployment.md: a fixable HIGH or CRITICAL finding fails the job, and an accepted exception is a dated, justified line in .trivyignore.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 2"  # weekly: new advisories appear without a push
+
+permissions:
+  contents: read
+
+jobs:
+  codeql:
+    # a pull request from a fork gets a read-only token, which cannot upload results: it is not scanned here (the push to main is)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write  # upload the findings to code scanning
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: python
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:python"
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build the product image
+        run: docker build -t prereqai:scan .
+      - name: Scan it (fixable HIGH and CRITICAL findings fail the job)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: prereqai:scan
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          trivyignores: .trivyignore

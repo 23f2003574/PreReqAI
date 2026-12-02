@@ -1,0 +1,2 @@
+# Accepted vulnerability exceptions for the image scan (.github/workflows/security.yml). One CVE id per line, each with a comment that gives the reason, the date and who accepted it.
+# A finding that has a fix is remediated (newer base image digest or locked package), not listed here. No exception is accepted today.
