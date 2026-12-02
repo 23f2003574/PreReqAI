@@ -121,6 +121,7 @@ class RequestIdMiddleware:
         supplied = next((value.decode("latin-1") for key, value in scope["headers"] if key.lower() == b"x-request-id"), None)
         identifier = clean_request_id(supplied) or new_request_id()
         token = request_id_var.set(identifier)
+        scope["prereqai_request_id"] = identifier  # the outer error handler runs after this middleware has finished: it reads the id from the scope
         started, status = perf_counter(), [500]
 
         async def with_id(message):

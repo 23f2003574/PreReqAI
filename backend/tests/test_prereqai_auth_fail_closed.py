@@ -27,14 +27,14 @@ def test_required_authentication_without_a_token_closes_the_api(client, monkeypa
     response = client.get("/api/session")
     assert response.status_code == 503 and response.json()["stage"] == "authentication"
     assert client.post("/api/prerequisites/analyze").status_code == 503
-    assert client.get("/health").json()["auth"] == "misconfigured" and client.get("/health").status_code == 200  # the probe stays reachable
+    assert api_auth.auth_state() == "misconfigured" and client.get("/health").status_code == 200 and "auth" not in client.get("/health").json()  # the probe stays reachable and says nothing about the setting
 
 
 @pytest.mark.parametrize("blank", ["   ", "\t", " \n "])
 def test_a_whitespace_token_is_a_configuration_error_not_no_token(client, monkeypatch, blank):
     monkeypatch.setenv(api_auth.TOKEN_ENV, blank)
     assert client.get("/api/session").status_code == 503
-    assert client.get("/health").json()["auth"] == "misconfigured"
+    assert api_auth.auth_state() == "misconfigured" and "auth" not in client.get("/health").json()
 
 
 def test_an_empty_token_variable_still_means_unset(client, monkeypatch):
@@ -47,7 +47,8 @@ def test_a_valid_token_is_enforced_and_reported_enabled(client, monkeypatch):
     monkeypatch.setenv(api_auth.REQUIRE_ENV, "1")
     assert client.get("/api/session").status_code == 401
     assert client.get("/api/session", headers={"Authorization": "Bearer s3cret"}).status_code == 200
-    assert client.get("/health").json()["auth"] == "enabled"
+    assert "auth" not in client.get("/health").json()  # anonymous
+    assert client.get("/health", headers={"Authorization": "Bearer s3cret"}).json()["auth"] == "enabled"
 
 
 def test_the_next_token_alone_satisfies_required_authentication(client, monkeypatch):

@@ -200,7 +200,8 @@ jobs:
           docker run -d --name prereqai --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 -e PREREQAI_API_TOKEN=ci-token -v prereqai-data:/data prereqai:ci
           test "$(docker exec prereqai id -u)" != 0
           for _ in $(seq 1 40); do curl -sf http://127.0.0.1:8000/health && break; sleep 1; done
-          curl -sf http://127.0.0.1:8000/health | grep -q '"auth":"enabled"'
+          test "$(curl -sf http://127.0.0.1:8000/health)" = '{"status":"ok","service":"PreReqAI","version":"0.1.0"}'
+          curl -sf -H "Authorization: Bearer ci-token" http://127.0.0.1:8000/health | grep -q '"auth":"enabled"'
       - name: The root filesystem is read-only, /data and /tmp are writable
         # the sample paper is not copied in (docker cp cannot write into a read-only container): it is uploaded over HTTP below
         run: |

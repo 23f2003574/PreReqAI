@@ -126,8 +126,18 @@ app.include_router(
 )
 
 
+def _is_operator(request: Request) -> bool:
+    """Whether the caller may see the server's configuration: always where no token is configured and none is required (local use), else only with a valid token. A broken token configuration shows nothing to anyone."""
+    from backend import api_auth
+
+    tokens = api_auth.configured_tokens()
+    if api_auth.named_tokens()[1] or (not tokens and api_auth.auth_state() == "misconfigured"):
+        return False
+    return not tokens or api_auth.check(request.headers.get("authorization", ""), tokens) is None
+
+
 @app.get("/health", tags=["Service"])
-def health():
+def health(request: Request):
     """Liveness probe for deployments and uptime checks: the server is up, which release it is, and how many of its analysis slots (see backend/analysis_slots.py, shared by every worker on this computer) are in use,
     so an operator can see saturation before clients start getting 503. `warnings` appears only when a limit or throttle setting is set to something unusable and its default is being used instead."""
     from backend import analysis_slots
@@ -140,6 +150,8 @@ def health():
 
     from backend import rate_limit
 
+    if not _is_operator(request):  # an anonymous probe learns only that the server is up and which release it is: not its authentication setting, its load or the names of its settings
+        return {"status": "ok", "service": "PreReqAI", "version": __version__}
     warnings = [message for message in (analysis_slots.misconfiguration(), *api_auth.misconfiguration(), *rate_limit.misconfiguration()) if message]
     return {"status": "ok", "service": "PreReqAI", "version": __version__, "auth": api_auth.auth_state(), "analysis": analysis, **({"warnings": warnings} if warnings else {})}
 
@@ -205,11 +217,15 @@ async def http_error(request: Request, exc: StarletteHTTPException):
 async def unexpected_error(request: Request, exc: Exception):
     """An error no route anticipated (a bug, a failed rebuild) gets the failure envelope too, naming the underlying error,
     instead of the server's bare plain-text "Internal Server Error" that a client cannot read `status` from."""
-    logging.getLogger(__name__).error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
-    return failure_response(
-        500, "server", "The request failed unexpectedly", error=exc,
-        hint="Retry the request; if it keeps failing, report it with the error above.",
+    request_id = request.scope.get("prereqai_request_id") or "unavailable"
+    logging.getLogger(__name__).error("Unhandled error on %s %s (request %s)", request.method, request.url.path, request_id, exc_info=exc)  # the cause is for the operator's log
+    response = failure_response(
+        500, "server", "The request failed unexpectedly",
+        hint=f"Retry the request; if it keeps failing, report request id {request_id} to the operator.",
     )
+    if request_id != "unavailable":
+        response.headers["X-Request-ID"] = request_id
+    return response
 
 
 @app.exception_handler(RequestValidationError)

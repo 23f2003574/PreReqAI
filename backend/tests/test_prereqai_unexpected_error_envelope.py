@@ -30,7 +30,7 @@ def test_an_unexpected_rebuild_error_is_a_readable_failure_envelope(monkeypatch)
     assert response.status_code == 500
     body = response.json()
     assert body["status"] == "failure" and body["stage"] == "server"
-    assert body["error"] == {"type": "RuntimeError", "message": "rebuild exploded"}
+    assert body["error"] == {"type": None, "message": "The request failed unexpectedly"} and "rebuild exploded" not in response.text  # the cause is in the server log, not the response
     assert body["hint"]
 
 
