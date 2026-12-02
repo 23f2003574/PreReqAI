@@ -1,0 +1,136 @@
+name: PreReqAI release
+
+# A release is a version tag (v0.1.0) whose name matches backend/version.py. Nothing here runs for a pull request, so code from outside the repository never reaches the publishing steps or the token that can write packages.
+# Run it by hand with dry_run (the default) to check the whole path, version check, release checks, image build, SBOM, archive and checksum, WITHOUT pushing an image, attesting or creating a release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and check everything but publish nothing"
+        type: boolean
+        default: true
+      tag:
+        description: "The tag to check the version against in a dry run (default: v + backend/version.py)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read  # each job below asks for more only where it needs it
+
+env:
+  PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+      - run: pip install --require-hashes -r requirements-dev.lock
+      - name: The tag matches the project version
+        id: version
+        env:
+          REQUESTED: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}  # passed as an environment variable, never spliced into the script: a tag name is chosen by whoever pushes it
+        run: |
+          TAG="$REQUESTED"
+          if [ -z "$TAG" ]; then TAG="v$(python -c 'from backend.version import __version__; print(__version__)')"; fi
+          VERSION=$(python -m backend.release_check "$TAG")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Release checks (the release checklist, step 3)
+        run: |
+          python -m pytest -m prereqai backend/tests -q -n auto --dist loadfile
+          python -m pytest -q backend/tests/test_api_generation_*.py backend/tests/test_generated_project_*.py
+          python -m backend.prereqai_eval --gate
+          python -m backend.dependency_lock check
+
+  image:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write      # push the image to GHCR (publishing runs only)
+      id-token: write      # the build-provenance attestation is signed with the workflow's identity
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the image from the digest-pinned Dockerfile (pushed only for a tag)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: ${{ env.PUBLISH == 'true' }}
+          load: ${{ env.PUBLISH != 'true' }}
+          tags: ${{ steps.name.outputs.image }}:${{ needs.verify.outputs.version }}
+          provenance: mode=max
+          sbom: true
+      - name: SBOM of the image (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.name.outputs.image }}:${{ needs.verify.outputs.version }}
+          format: spdx-json
+          output-file: prereqai-image.spdx.json
+          upload-artifact: true
+      - name: Build-provenance attestation of the pushed image
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ steps.name.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  archive:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write      # attach the archive to the release (publishing runs only)
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: The source archive (what `git archive` exports) and its checksum
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          git archive --format=tar.gz --prefix="prereqai-$VERSION/" -o "prereqai-$VERSION.tar.gz" HEAD
+          sha256sum "prereqai-$VERSION.tar.gz" > "prereqai-$VERSION.tar.gz.sha256"
+          sha256sum -c "prereqai-$VERSION.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prereqai-source
+          path: |
+            prereqai-*.tar.gz
+            prereqai-*.tar.gz.sha256
+      - name: Create the release (a tag push only)
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: gh release create "$TAG" prereqai-*.tar.gz prereqai-*.tar.gz.sha256 --title "PreReqAI $VERSION" --generate-notes --verify-tag

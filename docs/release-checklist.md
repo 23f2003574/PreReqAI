@@ -628,3 +628,13 @@ CI was red on `main` at `18e2522` (run 218: two contradictory tests). The commit
 ## CI runs of the real-paper job
 
 Recorded after each release candidate: the run ID of the `real-papers` job and its outcome. None is recorded for a release yet (see the live-paper row above).
+
+## Publishing a release (`.github/workflows/release.yml`)
+
+1. Set `__version__` in `backend/version.py` and merge it; wait for the CI of that commit to be green (including `container`, `platforms` and `real-papers`).
+2. Dry run: Actions, "PreReqAI release", Run workflow with `dry_run` on (the default). It checks the version, runs the release checks, builds the image from the digest-pinned Dockerfile, writes the SPDX SBOM and the source archive with its
+   sha256, and publishes nothing (no push to GHCR, no attestation, no release).
+3. Tag the commit `v<version>` and push the tag. The workflow refuses a tag that is not exactly `v` + `__version__` (`python -m backend.release_check`); for a matching tag it pushes `ghcr.io/<owner>/<repo>:<version>` with a provenance
+   attestation, and creates the GitHub release with `prereqai-<version>.tar.gz` and its `.sha256`. Verify a download with `sha256sum -c`, and the image with `gh attestation verify oci://ghcr.io/<owner>/<repo>:<version> --owner <owner>`.
+
+The workflow never runs for a pull request and has no secret but the workflow token, which its jobs hold with the least permission they need. No release tag has been created yet.
