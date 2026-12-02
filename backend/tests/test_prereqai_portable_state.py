@@ -187,3 +187,36 @@ def test_a_live_owner_lock_is_not_reclaimed_through_the_windows_probe(tmp_path, 
     monkeypatch.setattr(filelock, "alive", lambda pid: filelock._alive_windows(pid, kernel.api()))
     assert filelock.try_lock(name) is None
     assert (tmp_path / "w.lock.excl").read_text() == "31337"
+
+
+def test_replace_file_retries_the_access_denied_windows_gives_while_a_reader_has_the_target_open(tmp_path, monkeypatch):
+    source, target = tmp_path / "a.tmp", tmp_path / "a.json"
+    source.write_text("new")
+    real, calls = os.replace, []
+
+    def flaky(src, dst):
+        calls.append(1)
+        if len(calls) < 4:
+            raise PermissionError(5, "Access is denied")
+        return real(src, dst)
+
+    monkeypatch.setattr(filelock.os, "replace", flaky)
+    monkeypatch.setattr(filelock.os, "name", "nt", raising=False)
+    monkeypatch.setattr(filelock.time, "sleep", lambda s: None)
+    filelock.replace_file(source, target)
+    assert target.read_text() == "new" and len(calls) == 4
+
+
+def test_replace_file_gives_up_after_its_attempts_and_never_retries_on_posix(tmp_path, monkeypatch):
+    source, target = tmp_path / "b.tmp", tmp_path / "b.json"
+    source.write_text("x")
+    monkeypatch.setattr(filelock.os, "replace", lambda s, d: (_ for _ in ()).throw(PermissionError(5, "denied")))
+    monkeypatch.setattr(filelock.time, "sleep", lambda s: None)
+    with pytest.raises(PermissionError):
+        filelock.replace_file(source, target)  # POSIX: raised at once
+    calls = []
+    monkeypatch.setattr(filelock.os, "replace", lambda s, d: calls.append(1) or (_ for _ in ()).throw(PermissionError(5, "denied")))
+    monkeypatch.setattr(filelock.os, "name", "nt", raising=False)
+    with pytest.raises(PermissionError):
+        filelock.replace_file(source, target, attempts=5)
+    assert len(calls) == 5

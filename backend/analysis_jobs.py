@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from backend.filelock import alive, locked
+from backend.filelock import alive, locked, replace_file
 from backend.private_dir import private_dir
 
 _log = logging.getLogger("prereqai.jobs")
@@ -73,7 +73,7 @@ def _write(job, only_cancel=False):
                 record.update({k: stored[k] for k in ("status", "stage", "stages_done", "updated", "result", "http_status", "owner_pid", "owner_token") if k in stored})
             temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
             temp.write_text(json.dumps(record, default=str), "utf-8")
-            os.replace(temp, path)
+            replace_file(temp, path)
     except OSError as error:  # the shared folder is unusable: the job still runs and is visible to this process
         _log.error("the job record cannot be stored (%s): this job is visible to this process only", error)
 

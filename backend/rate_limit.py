@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from backend.filelock import locked
+from backend.filelock import locked, replace_file
 from backend.private_dir import private_dir
 
 CLASSES = {"analyze": "PREREQAI_RATE_ANALYZE", "question": "PREREQAI_RATE_QUESTION", "import": "PREREQAI_RATE_IMPORT", "diagnostic": "PREREQAI_RATE_DIAGNOSTIC", "quiz_answer": "PREREQAI_RATE_QUIZ_ANSWER",
@@ -114,7 +114,7 @@ def _state():
                 del data[min(data, key=lambda k: data[k][-1] if data[k] else 0)]
             temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
             temp.write_bytes(json.dumps(data).encode())
-            os.replace(temp, path)
+            replace_file(temp, path)
 
 
 def hit(klass, client, credential=""):

@@ -80,6 +80,17 @@ try:  # imported here, not inside the probe: the tests replace os.name, and ctyp
 except ImportError:  # a Python built without ctypes: the Windows probe is then unavailable and every process counts as alive
     ctypes = wintypes = None
 
+def replace_file(source, target, attempts=60):
+    """os.replace that survives Windows' refusal (PermissionError, 'access denied') while another process has the target open for reading: it retries for about two seconds, then raises. On POSIX it is os.replace."""
+    for number in range(attempts):
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if os.name != "nt" or number == attempts - 1:
+                raise
+            time.sleep(0.01 + 0.002 * number)
+
+
 PROCESS_QUERY_LIMITED_INFORMATION, STILL_ACTIVE, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER = 0x1000, 259, 5, 87
 
 

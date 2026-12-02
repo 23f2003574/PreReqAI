@@ -15,6 +15,7 @@ import time
 from importlib import import_module
 from pathlib import Path
 
+from backend.filelock import replace_file
 from backend.version import __version__
 
 BUCKETS = (0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 30.0, 120.0)
@@ -64,7 +65,7 @@ def _flush():
         data = json.dumps(_snapshot()).encode()
         temp = folder / f".w-{_identity()}.tmp"
         temp.write_bytes(data)
-        os.replace(temp, folder / f"w-{_identity()}.json")
+        replace_file(temp, folder / f"w-{_identity()}.json")
     except Exception as error:  # an unusable folder: this worker still serves its own counters
         _log.debug("metrics file not written (%s)", error)
 
@@ -126,7 +127,7 @@ def _fold_dead(folder):
         payload = {"format": FORMAT, "counters": [[m, [list(pair) for pair in labels], v] for (m, labels), v in counters.items()], "histograms": histograms}
         temp = folder / ".retired.tmp"
         temp.write_text(json.dumps(payload))
-        os.replace(temp, folder / "retired.json")
+        replace_file(temp, folder / "retired.json")
 
 
 def _merged():

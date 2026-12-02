@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from backend.filelock import locked
+from backend.filelock import locked, replace_file
 from backend.private_dir import private_dir
 
 TOKEN_ENV = "PREREQAI_API_TOKEN"
@@ -116,7 +116,7 @@ def _state(window):
         if path is not None:
             temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
             temp.write_bytes(json.dumps({k: list(v) for k, v in data.items()}).encode())
-            os.replace(temp, path)
+            replace_file(temp, path)
 
 
 def _state_snapshot():
