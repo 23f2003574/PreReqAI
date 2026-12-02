@@ -140,3 +140,20 @@ def test_the_two_groups_of_papers_are_disjoint_and_cover_the_six_annotated_paper
     from backend.prereqai_eval import prerequisite_eval as pe
 
     assert not set(pe.DEVELOPMENT) & set(pe.HELD_OUT) and set(pe.DEVELOPMENT) | set(pe.HELD_OUT) == set(pe.load()["papers"])
+
+
+def test_a_concept_the_paper_defines_itself_is_taught_not_presupposed(monkeypatch):
+    paper = paper_with(monkeypatch, [("2 Background", "Self-attention is a mechanism that relates positions of one sequence.", 2), ("3 Method", "Our encoder builds on self-attention layers.", 3)])
+    assert concept_roles.presupposed(paper, {"Self-Attention": role()}) == []
+
+
+def test_a_concept_the_paper_works_through_in_its_method_section_is_covered_not_presupposed(monkeypatch):
+    sentences = [("1 Introduction", "Our model is based on self-attention.", 1)] + [("3 Method", f"Self-attention step {i} mixes the positions.", 3) for i in range(3)]
+    assert concept_roles.presupposed(paper_with(monkeypatch, sentences), {"Self-Attention": role()}) == []
+    assert [f["name"] for f in concept_roles.presupposed(paper_with(monkeypatch, sentences[:2]), {"Self-Attention": role()})] == ["Self-Attention"]  # mentioned once in a Method sentence: still a cue
+
+
+def test_a_sentence_describing_what_the_paper_itself_studies_is_not_a_cue(monkeypatch):
+    paper = paper_with(monkeypatch, [("1 Introduction", "We study a Transformer model built on self-attention for sequence tasks.", 1)])
+    assert concept_roles.presupposed(paper, {"Self-Attention": role(), "Transformer": role("contribution")}) == []
+    assert [f["name"] for f in concept_roles.presupposed(paper_with(monkeypatch, [("1 Introduction", "Mistral 7B is based on a transformer architecture.", 1)]), {"Transformer": role()})] == ["Transformer"]

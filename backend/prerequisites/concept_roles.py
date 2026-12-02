@@ -85,15 +85,20 @@ def background_prerequisites(paper, roles=None):
     for name, info in roles.items():
         if info["role"] != "background" or info["mentions"] < BACKGROUND_MENTIONS or info["sections"] < BACKGROUND_SECTIONS or name not in registry:
             continue
-        pattern = _pattern(registry[name])
-        defined = any((m := pattern.search(sentence)) and m.start() < 40 and _DEFINITION.match(sentence[m.end():m.end() + 25].lstrip(" ,")) for sentence in sentences)
-        if not defined:
+        if not _defined(registry[name], sentences):
             found.append(name)
     return found
 
 
+def _defined(concept, sentences):
+    """Whether the paper defines the concept itself (a sentence of the form 'X is a ...'): a concept the paper explains is not one the reader must bring."""
+    pattern = _pattern(concept)
+    return any((m := pattern.search(sentence)) and m.start() < 40 and _DEFINITION.match(sentence[m.end():m.end() + 25].lstrip(" ,")) for sentence in sentences)
+
+
 PRESUPPOSE_CUE = re.compile(r"\b(?:(?:is|are|was|were)\s+based\s+on|builds?\s+(?:up)?on|built\s+(?:up)?on|follows?\s+(?:the|an?)|we\s+(?:adopt|employ|follow|start\s+from)|as\s+in\s+(?:a|an|the)|same\s+(?:architecture|model|backbone|setup)\s+as|vanilla)\b", re.IGNORECASE)
 MAX_CUE_GAP = 6  # words between the cue and the concept it presupposes
+TAUGHT_SENTENCES = 3  # sentences of instructional sections naming a concept beyond which the paper is teaching it
 GRAPH_MIN_MENTIONS, GRAPH_MIN_SECTIONS = 3, 2  # a graph path recommends a concept only if the paper itself uses it this much (one passing mention of the Transformer in DPO is not a presupposition)
 
 
@@ -110,7 +115,7 @@ def presupposed(paper, roles=None, listed=()):
     """[{name, via, evidence}] of concepts the paper presupposes without the table or the repeated-use rule having found them, each with its proof:
     * via "cue": a sentence outside related work says the paper is based on, builds on, follows or adopts the concept (the cue, then at most MAX_CUE_GAP words, then the concept). `evidence` is that exact sentence with its page and section;
     * via "graph": a concept the paper uses (not incidental) presupposes it by a presupposed edge, and the paper uses it itself (at least GRAPH_MIN_MENTIONS mentions in GRAPH_MIN_SECTIONS sections). `evidence` is the path [using, presupposed] and the edge's rationale.
-    A concept that is the paper's own contribution is never presupposed (a paper does not require its reader to know what it proposes), and neither is one already listed. One hop only: a graph path never chains."""
+    A concept that is the paper's own contribution is never presupposed (a paper does not require its reader to know what it proposes), neither is one the paper defines or works through itself (TAUGHT_SENTENCES sentences of its instructional sections), and neither is one already listed. One hop only: a graph path never chains."""
     from backend.concepts.concept_registry import ConceptRegistry
     from backend.prerequisites.missing_prerequisite_analyzer import section_role
 
@@ -119,10 +124,16 @@ def presupposed(paper, roles=None, listed=()):
     skip = set(listed) | {name for name, info in roles.items() if info["role"] == "contribution"}
     found = {}
     sentences = [(section, sentence, page) for _, _, _, section, sentence, page in quotable_sentences(paper)] if getattr(paper, "paragraphs", None) else []
+    plain = [sentence for _, sentence, _ in sentences]
+    skip |= {name for name in roles if name in registry and _defined(registry[name], plain)}  # a concept the paper defines is taught, not presupposed
+    taught = {name for name in roles if name in registry and sum(1 for section, sentence, _ in sentences if section_role(section) == "instructional" and _pattern(registry[name]).search(sentence)) >= TAUGHT_SENTENCES}
+    skip |= taught  # one the paper works through in its Background or Method sections (the coverage rule's own sign of teaching) is covered by the paper, not brought by the reader
     for section, sentence, page in sentences:
         if section_role(section) == "related":
             continue
         for cue in PRESUPPOSE_CUE.finditer(sentence):
+            if (own := CUE.search(sentence)) and own.start() < cue.start():  # "We study a model built on X": the sentence describes what the paper itself proposes or studies, and X is a part of that description
+                continue
             for name in roles:
                 if name in skip or name in found or name not in registry:
                     continue
