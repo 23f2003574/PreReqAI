@@ -72,3 +72,12 @@ def hang_guard():
 
 
 HANG_SECONDS = 240
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _metrics_folder(tmp_path_factory):
+    """Every test process (each xdist worker) keeps its metrics counters in a folder of its own, never in the shared temporary folder where another run's workers could be merged in."""
+    import os
+
+    os.environ.setdefault("PREREQAI_METRICS_DIR", str(tmp_path_factory.mktemp("metrics")))
+    yield

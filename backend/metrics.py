@@ -2,12 +2,18 @@
 
 Metrics are fed by the structured events the server already emits (backend/observability.py `log_event` calls `observe`), so every counter is tied to something that really happened, and read at scrape time for the
 values that live elsewhere (analysis slots, job records). Every label value comes from a closed list below (`_label`): a route is the route TEMPLATE (or "unmatched"), a status is its class (2xx...), an error category is one of
-the server's own categories, and anything else becomes "other", so what a client sends can never create a new series, and no learner, paper, session, token or address is ever a label. Counters are per server process (as is usual
-for Prometheus: scrape every worker, or sum them); the slot and job gauges are read from the state every worker shares. Recording never raises and never waits on I/O: a failed observation is dropped, not allowed to fail a request.
+the server's own categories, and anything else becomes "other", so what a client sends can never create a new series, and no learner, paper, session, token or address is ever a label. Every worker process writes its counters to a file of its own in a private shared folder (PREREQAI_METRICS_DIR; at most FLUSH_SECONDS after an event), and a scrape of ANY worker merges them: the
+totals are those of the whole application, current to within FLUSH_SECONDS for the other workers' events (its own are exact). A worker file is written atomically (a reader never sees half of one) and a worker that stopped has its
+totals folded once, under a lock, into the folder's `retired.json` and its file removed, so a restart neither loses counts nor counts them twice; a restarted worker has a new identity and starts at zero. The slot and job gauges are read from the state every worker shares. Recording never raises and never waits on I/O: a failed observation is dropped, not allowed to fail a request.
 The histograms use fixed buckets. `readiness` checks what the server needs to take work (a writable slot folder and job folder, the PDF library, a usable authentication setting)."""
+import json
+import logging
+import os
 import tempfile
 import threading
+import time
 from importlib import import_module
+from pathlib import Path
 
 from backend.version import __version__
 
@@ -18,6 +24,128 @@ ROUTE_CLASSES = ("analyze", "question", "import", "diagnostic", "quiz_answer", "
 _lock = threading.Lock()
 _counters = {}  # (metric, ((label, value), ...)) -> number
 _histograms = {}  # metric -> [bucket counts..., +Inf count, sum]
+
+
+DIR_ENV, FLUSH_SECONDS, FORMAT = "PREREQAI_METRICS_DIR", 0.5, "prereqai-metrics-v1"
+_ident = [None, None]  # (process id, identity)
+_log = logging.getLogger("prereqai.metrics")
+_timer = None
+_clock = time.time
+
+
+def _identity():
+    """This run of this worker: its process id and a random part (a container restarts as the same process id every time; a forked worker has a new process id, so it gets its own identity)."""
+    if _ident[0] != os.getpid():
+        _ident[:] = [os.getpid(), f"{os.getpid()}-{os.urandom(4).hex()}"]
+    return _ident[1]
+
+
+def _directory():
+    from backend.private_dir import private_dir
+
+    configured = (os.environ.get(DIR_ENV) or "").strip()
+    owner = os.getuid() if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
+    return private_dir(Path(configured) if configured else Path(tempfile.gettempdir()) / f"prereqai-metrics-{owner}")
+
+
+def _snapshot():
+    with _lock:
+        return {"format": FORMAT, "pid": os.getpid(), "identity": _identity(), "written": _clock(), "counters": [[m, [list(pair) for pair in labels], v] for (m, labels), v in _counters.items()],
+                "histograms": {name: list(row) for name, row in _histograms.items()}}
+
+
+def _flush():
+    """Writes this worker's counters to its own file (atomically). Never raises: metrics must not fail a request."""
+    global _timer
+    with _lock:
+        _timer = None
+    try:
+        folder = _directory()
+        data = json.dumps(_snapshot()).encode()
+        temp = folder / f".w-{_identity()}.tmp"
+        temp.write_bytes(data)
+        os.replace(temp, folder / f"w-{_identity()}.json")
+    except Exception as error:  # an unusable folder: this worker still serves its own counters
+        _log.debug("metrics file not written (%s)", error)
+
+
+def _schedule_flush():
+    global _timer
+    if _timer is None:
+        _timer = threading.Timer(FLUSH_SECONDS, _flush)
+        _timer.daemon = True
+        _timer.start()
+
+
+def _load(path):
+    """A worker or retired file as {counters, histograms}, or None when it is missing, torn or not ours."""
+    try:
+        data = json.loads(path.read_bytes())
+        if not isinstance(data, dict) or data.get("format") != FORMAT:
+            return None
+        counters = {(m, tuple(tuple(pair) for pair in labels)): v for m, labels, v in data["counters"]}
+        return {"pid": data.get("pid"), "identity": data.get("identity"), "counters": counters, "histograms": {k: list(v) for k, v in data["histograms"].items()}}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _add(into_counters, into_histograms, counters, histograms):
+    for key, value in counters.items():
+        into_counters[key] = into_counters.get(key, 0) + value
+    for name, row in histograms.items():
+        mine = into_histograms.setdefault(name, [0] * len(row))
+        for index, value in enumerate(row[: len(mine)]):
+            mine[index] += value
+
+
+def _worker_is_gone(record):
+    from backend.filelock import alive
+
+    pid = record.get("pid")
+    if pid == os.getpid():
+        return record.get("identity") != _identity()  # this process id, but an earlier run of the server
+    return not (isinstance(pid, int) and alive(pid))
+
+
+def _fold_dead(folder):
+    """Moves the totals of workers that stopped into retired.json (once, under a lock) and removes their files."""
+    from backend.filelock import locked
+
+    dead = [(path, record) for path in folder.glob("w-*.json") for record in [_load(path)] if record is not None and _worker_is_gone(record)]
+    if not dead:
+        return
+    with locked(folder / "retired.lock", timeout=10):
+        retired = _load(folder / "retired.json") or {"counters": {}, "histograms": {}}
+        counters, histograms = dict(retired["counters"]), {k: list(v) for k, v in retired["histograms"].items()}
+        for path, _record in dead:
+            record = _load(path)  # re-read under the lock: another scraper may have folded it already
+            if record is None:
+                continue
+            _add(counters, histograms, record["counters"], record["histograms"])
+            path.unlink(missing_ok=True)
+        payload = {"format": FORMAT, "counters": [[m, [list(pair) for pair in labels], v] for (m, labels), v in counters.items()], "histograms": histograms}
+        temp = folder / ".retired.tmp"
+        temp.write_text(json.dumps(payload))
+        os.replace(temp, folder / "retired.json")
+
+
+def _merged():
+    """(counters, histograms) of the whole application: this worker's live counters, the live workers' files and the retired totals. Falls back to this worker's own if the folder cannot be used."""
+    with _lock:
+        counters, histograms = dict(_counters), {name: list(row) for name, row in _histograms.items()}
+    try:
+        folder = _directory()
+        _fold_dead(folder)
+        for path in sorted(folder.glob("w-*.json")):
+            record = _load(path)
+            if record is not None and record["identity"] != _identity():
+                _add(counters, histograms, record["counters"], record["histograms"])
+        retired = _load(folder / "retired.json")
+        if retired is not None:
+            _add(counters, histograms, retired["counters"], retired["histograms"])
+    except OSError as error:
+        _log.debug("shared metrics unreadable (%s): this worker only", error)
+    return counters, histograms
 
 
 def _label(value, allowed, default="other"):
@@ -39,9 +167,20 @@ def _histogram(metric, seconds):
 
 
 def reset():
+    """Forgets every count, in this worker and in the shared folder (the tests' fresh start; a server never calls it)."""
+    global _timer
     with _lock:
         _counters.clear()
         _histograms.clear()
+        if _timer is not None:
+            _timer.cancel()
+            _timer = None
+    try:
+        for path in _directory().glob("*"):
+            if path.is_file():
+                path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def observe(event, fields):
@@ -70,6 +209,9 @@ def observe(event, fields):
                 _inc("prereqai_analysis_cache_events_total", (("result", _label(fields.get("result"), ("hit", "miss", "stored", "not_stored_partial"))),))
             elif event in ("worker_start", "worker_end", "worker_failed", "worker_refused"):
                 _inc("prereqai_pdf_worker_events_total", (("event", event[7:]),))
+            else:
+                return
+            _schedule_flush()
     except Exception:  # a metric is never worth a failed request
         pass
 
@@ -119,8 +261,7 @@ def gauges():
 
 def render():
     """The metrics in Prometheus text exposition format."""
-    with _lock:
-        counters, histograms = dict(_counters), {name: list(row) for name, row in _histograms.items()}
+    counters, histograms = _merged()
     lines, seen = [], set()
     for (metric, labels), value in sorted(counters.items()):
         if metric not in seen:
