@@ -23,7 +23,7 @@ LOADED = ("import json, sys\n"
 SERVER = '''
 import os, sys, tempfile
 from pathlib import Path
-ROOT = Path(os.environ["PREREQAI_ROOT"])
+ROOT = Path(os.environ["RUNTIME_IMAGE_ROOT"])
 base = Path(tempfile.mkdtemp())
 for name, folder in (("PREREQAI_SESSION_DIR", "s"), ("PREREQAI_PROFILE_DIR", "p"), ("PREREQAI_JOBS_DIR", "j"), ("PREREQAI_SLOTS_DIR", "sl"), ("PREREQAI_AUTH_DIR", "a"), ("PREREQAI_METRICS_DIR", "m"), ("PREREQAI_RATE_DIR", "r"), ("PREREQAI_ANALYSIS_CACHE_DIR", "c")):
     os.environ[name] = str(base / folder)
@@ -74,7 +74,7 @@ import backend.tutor.gemini_tutor_provider  # the optional tutor: its SDK is imp
 CLI = '''
 import os, sys, tempfile
 from pathlib import Path
-ROOT = Path(os.environ["PREREQAI_ROOT"])
+ROOT = Path(os.environ["RUNTIME_IMAGE_ROOT"])
 base = tempfile.mkdtemp()
 os.environ["PREREQAI_SESSION_DIR"] = os.path.join(base, "s")
 os.chdir(ROOT)
@@ -91,7 +91,7 @@ for argv in (["--version"], ["--help"], ["prerequisites", "analyze", pdf, "--tre
 
 
 def _run(script, **env):
-    full = {**os.environ, "PREREQAI_ROOT": str(ROOT), "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1", **env}
+    full = {**os.environ, "RUNTIME_IMAGE_ROOT": str(ROOT), "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1", **env}
     code = f"ROOT = __import__('pathlib').Path({str(ROOT)!r})\n{script}\n{LOADED}"
     run = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=full, capture_output=True, text=True, timeout=900)
     for line in run.stdout.splitlines():
