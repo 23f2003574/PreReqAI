@@ -139,6 +139,12 @@ def check_cancelled():
         raise JobCancelled()
 
 
+def _principal_now():
+    from backend import principal
+
+    return principal.current()
+
+
 class Job:
     def __init__(self):
         self.id = secrets.token_urlsafe(12)
@@ -284,6 +290,26 @@ class JobManager:
             except OSError:
                 return job, False
         return job, True
+
+    def erase_current(self):
+        """Deletes the records and the in-memory jobs of the current learner (a running job is asked to cancel first); returns how many records were removed."""
+        removed = 0
+        with self._lock:
+            own = [job for job in self._jobs.values() if job.principal == _principal_now()]
+        for job in own:
+            job.cancel_requested.set()
+        try:
+            for path in _directory().glob("*.json"):
+                record = _read(path.stem)
+                if record and record.get("principal", "") == _principal_now():
+                    path.unlink(missing_ok=True)
+                    removed += 1
+        except OSError:
+            pass
+        with self._lock:
+            for job in own:
+                self._jobs.pop(job.id, None)
+        return removed
 
     def active(self):
         """Jobs not yet finished, in any process (records whose owner is gone do not count)."""

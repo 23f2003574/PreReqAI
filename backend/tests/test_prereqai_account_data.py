@@ -1,0 +1,125 @@
+"""GET /api/me/export and DELETE /api/me/data: a learner exports and erases their own data only."""
+import json
+import time
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from backend import account_data
+from backend.main import app
+
+pytestmark = pytest.mark.prereqai
+ROOT = Path(__file__).resolve().parents[2]
+SAMPLE = ROOT / "examples" / "prerequisites" / "sample-paper.pdf"
+A, B = {"Authorization": "Bearer alice-token-0001"}, {"Authorization": "Bearer bobby-token-0002"}
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    for name in ("PREREQAI_API_TOKEN", "PREREQAI_API_TOKEN_NEXT", "PREREQAI_REQUIRE_AUTH"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PREREQAI_API_TOKENS", "alice:alice-token-0001,bob:bobby-token-0002")
+    for name, folder in (("PREREQAI_SESSION_DIR", "s"), ("PREREQAI_PROFILE_DIR", "p"), ("PREREQAI_ANALYSIS_CACHE_DIR", "c"), ("PREREQAI_JOBS_DIR", "j"), ("PREREQAI_AUTH_DIR", "a"), ("PREREQAI_SLOTS_DIR", "sl")):
+        monkeypatch.setenv(name, str(tmp_path / folder))
+    (tmp_path / "p").mkdir(mode=0o700)
+    from backend.session import session_manager
+
+    session_manager.sessions.clear()  # the manager is shared by the whole test process: start each case without the previous case's learners in memory
+    return TestClient(app, base_url="http://127.0.0.1:8000")
+
+
+def populate(client, headers, concept):
+    with open(SAMPLE, "rb") as handle:
+        session = client.post("/api/prerequisites/analyze", files={"paper": ("p.pdf", handle, "application/pdf")}, headers=headers).json()["session_id"]
+    assert client.patch("/api/profiles/main", json={"add_known": ["Calculus"]}, headers=headers).status_code == 200
+    assert client.post("/api/custom-concepts", json={"name": concept, "aliases": [], "definition": "x"}, headers=headers).status_code == 200
+    return session
+
+
+def files(tmp_path):
+    return sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file())
+
+
+def test_an_export_holds_only_the_callers_data_and_no_paths(server, tmp_path):
+    session = populate(server, A, "Rolling buffer cache")
+    populate(server, B, "Window attention sink")
+    body = server.get("/api/me/export", headers=A).json()
+    assert body["status"] == "success" and body["format"] == "prereqai-learner-export" and body["truncated"] == []
+    names = [p["name"] for p in body["profiles"]]
+    assert "main" in names and "custom_concepts" not in names and next(p for p in body["profiles"] if p["name"] == "main")["known"] == ["Calculus"]
+    assert session in json.dumps(body["sessions"]) and "Rolling buffer cache" in json.dumps(body["custom_concepts"]) and "Window attention" not in json.dumps(body)
+    assert str(tmp_path) not in json.dumps(body) and "p-" not in json.dumps(body)
+
+
+def test_an_export_without_data_is_empty_and_needs_no_confirmation(server):
+    body = server.get("/api/me/export", headers=A).json()
+    assert body["profiles"] == [] and body["sessions"] == [] and body["custom_concepts"] == []
+
+
+def test_erasure_without_confirmation_is_refused_and_removes_nothing(server, tmp_path):
+    populate(server, A, "Rolling buffer cache")
+    before = files(tmp_path)
+    assert server.delete("/api/me/data", headers=A).status_code == 422 and server.delete("/api/me/data?confirm=false", headers=A).status_code == 422
+    assert files(tmp_path) == before
+
+
+def test_erasure_removes_the_callers_data_and_nothing_of_anothers(server, tmp_path):
+    session = populate(server, A, "Rolling buffer cache")
+    bob_session = populate(server, B, "Window attention sink")
+    bob_before = [f for f in files(tmp_path) if True]
+    removed = server.delete("/api/me/data?confirm=true", headers=A).json()["removed"]
+    assert removed["sessions"] >= 1 and removed["profiles"] >= 1 and removed["custom_concepts"] == 1 and removed["cache_entries"] >= 1
+    assert server.get(f"/api/session/{session}", headers=A).status_code == 404 and server.get("/api/profiles", headers=A).json()["profiles"] == []
+    assert server.get("/api/custom-concepts", headers=A).json()["concepts"] == []
+    assert server.get(f"/api/session/{bob_session}", headers=B).status_code == 200 and server.get("/api/profiles/main", headers=B).status_code == 200
+    assert "Window attention sink" in json.dumps(server.get("/api/custom-concepts", headers=B).json())
+    from backend import principal
+
+    alice = f"p-{principal.principal_id('alice')}"
+    assert not [f for f in files(tmp_path) if alice in f], "files of the erased learner remain"
+    assert [f for f in bob_before if principal.principal_id("bob") in f] and all(f in files(tmp_path) for f in bob_before if principal.principal_id("bob") in f)
+
+
+def test_erasure_is_idempotent(server):
+    populate(server, A, "Rolling buffer cache")
+    first = server.delete("/api/me/data?confirm=true", headers=A)
+    second = server.delete("/api/me/data?confirm=true", headers=A)
+    assert first.status_code == 200 and second.status_code == 200 and set(second.json()["removed"].values()) == {0}
+
+
+def test_erasure_removes_the_learners_jobs_and_leaves_anothers(server, tmp_path):
+    with open(SAMPLE, "rb") as handle:
+        job = server.post("/api/prerequisites/analyze", files={"paper": ("p.pdf", handle, "application/pdf")}, headers={**A, "Prefer": "respond-async"}).json()["job_id"]
+    with open(SAMPLE, "rb") as handle:
+        other = server.post("/api/prerequisites/analyze", files={"paper": ("p.pdf", handle, "application/pdf")}, headers={**B, "Prefer": "respond-async"}).json()["job_id"]
+    deadline = time.time() + 60
+    while time.time() < deadline and any(server.get(f"/api/prerequisites/jobs/{j}", headers=h).json()["status"] in ("queued", "running") for j, h in ((job, A), (other, B))):
+        time.sleep(0.2)
+    assert server.delete("/api/me/data?confirm=true", headers=A).json()["removed"]["jobs"] == 1
+    assert server.get(f"/api/prerequisites/jobs/{job}", headers=A).status_code == 404 and server.get(f"/api/prerequisites/jobs/{other}", headers=B).status_code == 200
+
+
+def test_authentication_is_required_when_tokens_are_configured(server):
+    assert server.get("/api/me/export").status_code == 401 and server.delete("/api/me/data?confirm=true").status_code == 401
+
+
+def test_the_export_is_bounded_and_names_what_it_cut(server, monkeypatch):
+    populate(server, A, "Rolling buffer cache")
+    monkeypatch.setattr(account_data, "EXPORT_MAX_BYTES", 150)
+    body = server.get("/api/me/export", headers=A).json()
+    assert "sessions" in body["truncated"] and body["sessions"] == [] and len(json.dumps(body)) < 4000 and body["custom_concepts"] == []
+
+
+def test_legacy_single_user_mode_exports_and_erases_its_own_folder_only(tmp_path, monkeypatch):
+    for name in ("PREREQAI_API_TOKEN", "PREREQAI_API_TOKENS", "PREREQAI_REQUIRE_AUTH"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PREREQAI_PROFILE_DIR", str(tmp_path / "p"))
+    (tmp_path / "p").mkdir(mode=0o700)
+    (tmp_path / "p" / "p-0123456789abcdef01234567").mkdir()
+    (tmp_path / "p" / "p-0123456789abcdef01234567" / "other.json").write_text("{}")  # a named learner's folder
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    assert client.patch("/api/profiles/me", json={"add_known": ["Calculus"]}).status_code == 200
+    assert [p["name"] for p in client.get("/api/me/export").json()["profiles"]] == ["me"]
+    assert client.delete("/api/me/data?confirm=true").json()["removed"]["profiles"] == 1
+    assert (tmp_path / "p" / "p-0123456789abcdef01234567" / "other.json").exists()

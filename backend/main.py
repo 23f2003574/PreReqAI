@@ -36,6 +36,7 @@ from backend.api.review_routes import (
 )
 
 from backend.api.custom_concept_routes import router as custom_concept_router
+from backend.api.account_routes import router as account_router
 from backend.api.web_routes import (
     router as web_router,
 )
@@ -126,6 +127,8 @@ if recovery_api_enabled():
 app.include_router(
     custom_concept_router,
 )
+
+app.include_router(account_router)
 
 app.include_router(
     web_router,
