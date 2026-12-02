@@ -60,5 +60,9 @@ def test_the_probe_would_flag_a_dev_only_package():
 
 
 def test_ci_also_runs_the_quickstart_with_only_the_runtime_requirements():
-    workflow = (ROOT / ".github/workflows/prereqai.yml").read_text(encoding="utf-8")
-    assert re.search(r'/pip" install -r requirements\.txt', workflow) and "-m venv" in workflow
+    from backend.tests import workflow_model as wf
+
+    job = wf.load()["jobs"]["prereqai"]
+    step = wf.find_step(job, "README quickstart with only the runtime requirements")["run"]
+    assert "-m venv" in step and "install --require-hashes -r requirements.lock" in step  # the runtime lock, never the dev one
+    assert "requirements-dev" not in step
