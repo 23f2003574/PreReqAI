@@ -6,6 +6,12 @@ RUN python -m venv /opt/venv
 COPY requirements.lock /tmp/requirements.lock
 RUN /opt/venv/bin/pip install --require-hashes --only-binary=:all: -r /tmp/requirements.lock
 
+# The code the product really loads, staged from backend/runtime_modules.json (python -m backend.runtime_image): not the tests, the evaluation harness or the packages no workflow imports.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS stage
+WORKDIR /src
+COPY backend ./backend
+RUN python -m backend.runtime_image stage /stage
+
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PREREQAI_REQUIRE_AUTH=1 \
@@ -15,8 +21,7 @@ RUN useradd --system --uid 10001 --no-create-home --home-dir /nonexistent --shel
     && mkdir -p /data && chown prereqai:prereqai /data && chmod 0700 /data
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app
-COPY backend ./backend
-COPY frontend ./frontend
+COPY --from=stage /stage/backend ./backend
 COPY examples/prerequisites ./examples/prerequisites
 USER 10001:10001
 VOLUME ["/data"]

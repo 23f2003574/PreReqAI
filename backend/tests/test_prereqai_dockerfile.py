@@ -12,8 +12,8 @@ LINES = [line.strip() for line in TEXT.splitlines() if line.strip() and not line
 
 def test_every_base_image_is_pinned_by_digest_and_none_floats():
     froms = [line for line in LINES if line.upper().startswith("FROM ")]
-    assert len(froms) == 2 and all(re.search(r"@sha256:[0-9a-f]{64}", line) for line in froms)
-    assert not any(":latest" in line for line in froms) and len({line.split()[1] for line in froms}) == 1  # both stages use the same pinned image
+    assert len(froms) == 3 and all(re.search(r"@sha256:[0-9a-f]{64}", line) for line in froms)
+    assert not any(":latest" in line for line in froms) and len({line.split()[1] for line in froms}) == 1  # every stage uses the same pinned image
 
 
 def test_packages_come_from_the_hashed_lock_only():
