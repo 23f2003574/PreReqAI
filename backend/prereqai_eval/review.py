@@ -210,3 +210,14 @@ def render(reports):
     reviewed = sum(r["human_reviewed"] for r in reports.values())
     lines.append(f"human-validated labels: {reviewed} of {total}; the other {total - reviewed} are provisional" + (" (no person has reviewed any of them yet)" if not reviewed else ""))
     return lines
+
+
+def consensus(label_set, folder=None):
+    """{item id: {"label", "ai_label", "reviewers": [{name, kind, reviewed_on}]}} for the items at least MIN_HUMANS independent humans labelled the same: the human-reviewed ground truth of that label set (empty today)."""
+    store = load_store(label_set, folder)["items"]
+    found = {}
+    for item_id, entry in store.items():
+        status, label = _status(entry)
+        if status == "human_reviewed":
+            found[item_id] = {"label": label, "ai_label": entry["ai_label"], "reviewers": sorted({(r["reviewer"], r["kind"], r["reviewed_on"]) for r in entry["reviews"] if r["kind"] == "human"})}
+    return found
