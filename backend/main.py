@@ -166,7 +166,8 @@ def health(request: Request):
         return {"status": "ok", "service": "PreReqAI", "version": __version__}
     from backend import settings
 
-    warnings = [message for message in (analysis_slots.misconfiguration(), *api_auth.misconfiguration(), *rate_limit.misconfiguration(), *settings.problems()) if message]
+    warnings = [message for message in (analysis_slots.misconfiguration(), *api_auth.misconfiguration(), *rate_limit.misconfiguration()) if message]
+    warnings += [p for p in settings.problems() if not any(p.split("=")[0].split()[0] in w for w in warnings)]  # a setting its own module already reports is not listed twice
     return {"status": "ok", "service": "PreReqAI", "version": __version__, "auth": api_auth.auth_state(), "analysis": analysis, **({"warnings": warnings} if warnings else {})}
 
 
