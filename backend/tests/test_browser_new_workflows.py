@@ -403,3 +403,47 @@ def test_the_graph_evidence_section_is_absent_when_the_graph_changes_nothing(bro
     page.wait_for_selector("#profileBody h3")
     assert "Evidence from the prerequisite graph" not in page.locator("#profileBody").inner_text()
     context.close()
+
+
+def test_my_data_downloads_the_export_and_erase_needs_the_typed_word_and_can_be_cancelled(browser, plain):
+    context, page = open_page(browser, plain)
+    analyse(page)
+    page.wait_for_selector("#historyList .card")
+    with page.expect_download() as download:
+        page.click("#exportMine")
+    exported = json.loads(Path(download.value.path()).read_text(encoding="utf-8"))
+    assert download.value.suggested_filename == "prereqai-my-data.json" and exported["status"] == "success" and exported["sessions"]
+    page.click("#eraseStart")
+    assert page.locator("#eraseGo").is_disabled()
+    page.fill("#eraseConfirm", "erase")
+    assert page.locator("#eraseGo").is_disabled()
+    page.click("#eraseCancel")
+    assert page.locator("#eraseBox").is_hidden() and "Nothing was erased" in page.locator("#mydataMsg").inner_text() and page.locator("#historyList .card").count() == 1
+    page.click("#eraseStart")
+    page.fill("#eraseConfirm", "ERASE")
+    page.click("#eraseGo")
+    page.wait_for_function("document.querySelector('#historyList .card') === null")
+    assert "erased" in page.locator("#mydataMsg").inner_text() and page.locator("#results").is_hidden()
+    context.close()
+
+
+def test_my_data_says_so_when_the_token_is_not_accepted_and_works_with_a_good_one(browser, tmp_path):
+    process, url = _launch(tmp_path / "sessions", PREREQAI_API_TOKEN="mine-token-1")
+    try:
+        context, page = open_page(browser, url)
+        answers = iter(["wrong-token", "mine-token-1"])
+        page.on("dialog", lambda dialog: dialog.accept(next(answers, "mine-token-1")))
+        page.click("#exportMine")
+        page.wait_for_function("document.querySelector('#mydataMsg').innerText.includes('not accepted')")
+        assert page.evaluate("sessionStorage.getItem('prereqaiToken')") is None
+        with page.expect_download():
+            page.click("#exportMine")
+        assert page.evaluate("sessionStorage.getItem('prereqaiToken')") == "mine-token-1"
+        page.click("#eraseStart")
+        page.fill("#eraseConfirm", "ERASE")
+        page.click("#eraseGo")
+        page.wait_for_function("document.querySelector('#mydataMsg').innerText.includes('was erased')")
+        context.close()
+    finally:
+        process.terminate()
+        process.wait(timeout=10)

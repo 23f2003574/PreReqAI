@@ -51,6 +51,22 @@
     <div id="curriculumMsg" role="status" aria-live="polite"></div><div id="curriculumBox"></div>
   </section>
 
+  <section id="mydata">
+    <h2>My data</h2>
+    <p class="lead">Download everything this server keeps for you (analyses, learner profiles with their quiz history, custom concepts), or erase it for good.</p>
+    <div class="actions">
+      <button id="exportMine" type="button">Download my data (JSON)</button>
+      <button id="eraseStart" type="button" class="small">Erase my data&hellip;</button>
+    </div>
+    <div id="eraseBox" hidden>
+      <p class="msg warn">Erasing deletes your analyses, profiles, custom concepts and cached results. This cannot be undone.</p>
+      <label for="eraseConfirm">Type ERASE to confirm</label>
+      <input id="eraseConfirm" type="text" autocomplete="off" spellcheck="false" maxlength="16">
+      <div class="actions"><button id="eraseGo" type="button" disabled>Erase everything</button> <button id="eraseCancel" type="button" class="small">Cancel</button></div>
+    </div>
+    <div id="mydataMsg" role="status" aria-live="polite"></div>
+  </section>
+
   <h2 id="newHeading">Start a new analysis</h2>
   <form id="form" novalidate>
     <label for="paper">Paper PDF <small>(text-based PDF; scans are not read)</small></label>
@@ -1082,6 +1098,45 @@ async function adShowPlan() {
   fill("adPlan", box);
 }
 $("adStart").addEventListener("click", adStart);
+
+// "My data": download the learner's export, or erase it after typing ERASE. A missing, expired or revoked token (401/403 even after the page asked for one) is said plainly and forgotten, so the next try asks again.
+async function myDataCall(url, init) {
+  var response = await fetch(url, init);
+  if (response.status === 401 || response.status === 403) {
+    try { sessionStorage.removeItem("prereqaiToken"); } catch (e) { /* nothing was kept */ }
+    showStatus("error", "Your access token was missing, expired or not accepted.", "Nothing was changed. Try again and enter a current token.", "mydataMsg");
+    return null;
+  }
+  return response;
+}
+function closeErase() { $("eraseBox").hidden = true; $("eraseConfirm").value = ""; $("eraseGo").disabled = true; }
+$("exportMine").addEventListener("click", async function () {
+  showStatus("info", "Preparing your data\u2026", null, "mydataMsg");
+  try {
+    var response = await myDataCall("/api/me/export");
+    if (!response) return;
+    if (!response.ok) throw new Error("export failed");
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([await response.text()], { type: "application/json" }));
+    link.download = "prereqai-my-data.json"; document.body.appendChild(link); link.click(); link.remove();
+    showStatus("info", "Your data was downloaded.", null, "mydataMsg");
+  } catch (e) { showStatus("error", "Your data could not be downloaded.", "Try again.", "mydataMsg"); }
+});
+$("eraseStart").addEventListener("click", function () { showStatus("", "", null, "mydataMsg"); $("eraseBox").hidden = false; $("eraseConfirm").focus(); });
+$("eraseCancel").addEventListener("click", function () { closeErase(); showStatus("info", "Nothing was erased.", null, "mydataMsg"); });
+$("eraseConfirm").addEventListener("input", function () { $("eraseGo").disabled = $("eraseConfirm").value.trim() !== "ERASE"; });
+$("eraseGo").addEventListener("click", async function () {
+  if ($("eraseConfirm").value.trim() !== "ERASE") return;
+  try {
+    var response = await myDataCall("/api/me/data?confirm=true", { method: "DELETE" });
+    if (!response) return;
+    if (!response.ok) throw new Error("erase failed");
+  } catch (e) { showStatus("error", "Your data could not be erased.", "Nothing was confirmed as removed; try again.", "mydataMsg"); return; }
+  closeErase();
+  state.sid = null; remember(null); $("results").hidden = true;
+  showStatus("info", "Your data was erased.", null, "mydataMsg");
+  loadHistory();
+});
 loadHistory();
 restore();
 
