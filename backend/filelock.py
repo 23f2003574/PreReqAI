@@ -3,10 +3,10 @@
 `locked(path)` holds an exclusive lock for the file at `path` for the duration of a `with` block: a thread lock (so threads of one process queue, and the same thread may nest the
 block again) and, on top of it, an operating-system lock on a sibling `.<name>.lock` file, so other processes (several server workers, the CLI beside the server) queue too. The
 lock is released when the block ends however it ends (an exception, an interrupt), and by the system if the process dies, so it cannot be left held. Waiting longer than
-`timeout` seconds raises LockTimeout (an OSError) instead of blocking for ever. POSIX uses fcntl.flock; Windows uses msvcrt.locking, which this project's tests have not run
-on (the continuous-integration jobs are Linux). The lock files do not clutter the data directories: they live in a per-user folder of the system temporary directory, named by a hash of the data file's absolute path (empty, safe to delete when nothing is running)."""
+`timeout` seconds raises LockTimeout (an OSError) instead of blocking for ever. POSIX uses fcntl.flock; Windows uses msvcrt.locking, (the continuous-integration jobs run it on Windows and macOS as well). The lock files do not clutter the data directories: they live in a per-user folder of the system temporary directory, named by a hash of the data file's absolute path (empty, safe to delete when nothing is running)."""
 import contextlib
 import hashlib
+import logging
 import os
 import tempfile
 import threading
@@ -27,6 +27,7 @@ except ImportError:  # POSIX
 MSVCRT_LOCK_OFFSET = 1 << 20  # where the Windows byte-range lock is taken (see _try_os_lock)
 PORTABLE_ENV = "PREREQAI_PORTABLE_LOCKS"  # 1 forces the lock-file backend below (a system without flock or msvcrt uses it by itself)
 
+_log = logging.getLogger("prereqai.filelock")
 DEFAULT_TIMEOUT = 30.0
 _POLL = 0.01
 _registry_guard = threading.Lock()
@@ -162,9 +163,9 @@ class Held:
         if self.kind == "excl":
             if _read_pid(self.path) == os.getpid():
                 try:
-                    os.unlink(self.path)
+                    unlink_retrying(self.path)
                 except OSError:
-                    pass
+                    _log.warning("could not remove the lock file %s on release", os.path.basename(self.path))
         else:
             _release_os_lock(self.handle)
 
@@ -181,8 +182,25 @@ def holder_pid(name):
     return _read_pid(f"{name}.excl" if backend() == "excl" else name)
 
 
+def unlink_retrying(path, attempts=60):
+    """os.unlink that survives Windows' refusal while another process has the file open (the pid readers of contenders): retries for about two seconds. FileNotFoundError counts as done; other failures are raised after the last try."""
+    for number in range(attempts):
+        try:
+            os.unlink(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except PermissionError:
+            if os.name != "nt" or number == attempts - 1:
+                raise
+            time.sleep(0.01 + 0.002 * number)
+    return False
+
+
 def _reclaim_stale(path):
-    """Removes the lock file of an owner that is no longer running; True when the file is gone and taking the lock may be tried again. An empty file is a lock being written: left alone unless it is old."""
+    """Removes the lock file of an owner that is no longer running; True when the file is gone and taking the lock may be tried again. An empty file is a lock being written: left alone unless it is old.
+    Reclaims are serialised by a short-lived guard file (created exclusively), and the owner is read again under it: without that, two contenders that both saw a dead owner could remove a lock a third had taken
+    in between (the file renamed aside was then put back, but another process could take the free name meanwhile, and two processes held the lock at once: 9 of 12 concurrent updates were counted on Windows)."""
     owner = _read_pid(path)
     if owner is None:
         try:
@@ -192,20 +210,32 @@ def _reclaim_stale(path):
             return True
     elif owner == os.getpid() or alive(owner):
         return False
-    aside = f"{path}.stale.{os.getpid()}.{threading.get_ident()}"
+    guard = f"{path}.reclaim"
     try:
-        os.rename(path, aside)  # whoever renames it first wins; the others find it gone
-    except OSError:
-        return True
-    if _read_pid(aside) not in (owner, None) and alive(_read_pid(aside) or 0):  # it was replaced by a live owner between the check and the rename: put it back
+        descriptor = open_private(guard, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    except FileExistsError:
         try:
-            os.link(aside, path)
+            if time.time() - os.stat(guard).st_mtime > 10.0:  # a guard is held for microseconds: an old one was left by a process that died inside it
+                os.unlink(guard)
         except OSError:
             pass
-        os.unlink(aside)
         return False
-    os.unlink(aside)
-    return True
+    os.close(descriptor)
+    try:
+        again = _read_pid(path)
+        if again != owner:  # replaced (or removed) since it was judged stale: not ours to remove
+            return not os.path.exists(path)
+        try:
+            unlink_retrying(path)
+        except OSError:
+            _log.warning("could not remove the stale lock file %s", os.path.basename(path))
+            return False
+        return True
+    finally:
+        try:
+            os.unlink(guard)
+        except OSError:
+            pass
 
 
 def _try_excl(name):

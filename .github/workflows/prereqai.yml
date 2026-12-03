@@ -313,6 +313,13 @@ jobs:
         run: python -m backend.cli prerequisites analyze examples/prerequisites/sample-paper.pdf
       - name: Cross-process state (slots, counters, locks)
         run: python -m pytest backend/tests/test_prereqai_portable_state.py backend/tests/test_prereqai_cross_process_locking.py backend/tests/test_prereqai_rate_limit.py -q -rs
+      - name: Lock stress (20 repetitions)
+        # 16 processes x 200 increments under the lock-file backend, 20 times: a lost update or a double owner fails the job (the reclaim race that counted 9 of 12 updates on Windows)
+        shell: bash
+        run: |
+          for run in $(seq 1 20); do
+            python -m pytest backend/tests/test_prereqai_lock_stress.py -q -p no:cacheprovider || exit 1
+          done
       - name: Persistence, isolation, jobs, metrics and private-directory tests
         # the code that touches the file system and other processes (atomic replace, locks, permissions, process ids, path spelling): the part where Windows and macOS differ from Linux. Every test file runs whole; none is skipped or excluded.
         run: >-
