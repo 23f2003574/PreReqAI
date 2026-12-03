@@ -10,6 +10,7 @@ import random
 from math import sqrt
 
 MIN_ITEMS = 30
+MIN_CLUSTERS = 5  # fewer papers than this cannot say how much the questions of one paper resemble each other
 Z95 = 1.959964
 SEED, RESAMPLES, LEVEL = 2026, 2000, 0.95
 
@@ -29,7 +30,7 @@ PROVENANCE = {
     "prerequisite_graph": "structural validation of a curated table; no labels",
     "mastery_simulation": "simulated learners whose answer probabilities are assumptions, not data about real learners",
 }
-VALIDITY = ("No score here is validated on real learners or on papers the rules were not developed against: the floors guard against regressions. An interval covers the sampling noise of the items used, "
+VALIDITY = ("No score here is validated on real learners or on papers the rules were not developed against: the floors guard against regressions. An interval covers the sampling noise of the items used (items of one paper are treated as correlated where the paper is known), "
             "not the quality of their labels.")
 
 
@@ -57,6 +58,38 @@ def wilson_interval(successes, n, z=Z95):
     return max(0.0, (centre - margin) / (1 + z2 / n)), min(1.0, (centre + margin) / (1 + z2 / n))
 
 
+def cluster_stats(clusters):
+    """{"clusters", "n", "rho", "design_effect", "effective_n"} for per-paper (successes, items) pairs: the intra-paper correlation rho by the one-way analysis-of-variance estimator (floored at 0), the design effect
+    1 + (mean size - 1) * rho and the effective sample size n / design effect. Questions of one paper are not independent draws, so n items are worth fewer than n. None for fewer than two non-empty papers: with a single paper
+    the correlation cannot be estimated at all."""
+    clusters = [(float(a), int(b)) for a, b in clusters if b and b > 0]
+    k, n = len(clusters), sum(b for _, b in clusters)
+    if k < 2 or n <= k:
+        return None
+    grand = sum(a for a, _ in clusters) / n
+    between = sum(b * (a / b - grand) ** 2 for a, b in clusters) / (k - 1)
+    within = sum(b * (a / b) * (1 - a / b) for a, b in clusters) / (n - k)
+    size = (n - sum(b * b for _, b in clusters) / n) / (k - 1)  # the ANOVA "average" cluster size
+    rho = max(0.0, (between - within) / (between + (size - 1) * within)) if between + (size - 1) * within > 0 else 0.0
+    mean_size = n / k
+    deff = max(1.0, 1 + (mean_size - 1) * rho)
+    return {"clusters": k, "n": n, "rho": round(rho, 3), "design_effect": round(deff, 3), "effective_n": round(n / deff, 1)}
+
+
+def cluster_bootstrap_interval(clusters, seed=SEED, resamples=RESAMPLES, level=LEVEL):
+    """(low, high) percentile interval of the pooled share when whole papers are resampled with replacement (a paper's questions stay together); None for fewer than two non-empty papers."""
+    clusters = [(float(a), int(b)) for a, b in clusters if b and b > 0]
+    if len(clusters) < 2:
+        return None
+    rng, shares = random.Random(seed), []
+    for _ in range(resamples):
+        drawn = rng.choices(clusters, k=len(clusters))
+        shares.append(sum(a for a, _ in drawn) / sum(b for _, b in drawn))
+    shares.sort()
+    tail = (1 - level) / 2
+    return shares[int(tail * (resamples - 1))], shares[int((1 - tail) * (resamples - 1) + 0.9999)]
+
+
 def interval(value, n, group="", metric="", seed=None):
     """{"n", "bootstrap": [low, high], "wilson": [low, high], "low": the lower of the two, "high": the higher} for a share `value` over `n` items, or {"n": n} with no interval when n is unknown or zero."""
     if not n or n <= 0:
@@ -66,10 +99,10 @@ def interval(value, n, group="", metric="", seed=None):
             "low": round(min(boot[0], wilson[0]), 3), "high": round(max(boot[1], wilson[1]), 3)}
 
 
-def annotate(checks, sizes, notes=None):
+def annotate(checks, sizes, notes=None, clusters=None):
     """Adds `uncertainty` and `provenance` to every check (in place) and returns the metrics that need care. `sizes` maps (group, metric) to the number of items a rate rests on; `notes` maps (group, metric) to why a metric has no
     interval (MRR is a mean of per-question values the report does not keep)."""
-    notes = notes or {}
+    notes, clusters = notes or {}, clusters or {}
     flagged = []
     for check in checks:
         group, metric, value, floor = check["group"], check["metric"], check["value"], check["threshold"]
@@ -83,6 +116,20 @@ def annotate(checks, sizes, notes=None):
             spread = interval(value, n, group, metric)
             entry.update(kind="rate", **spread)
             reasons = []
+            if (group, metric) in clusters:
+                per_paper = clusters[(group, metric)]
+                stats, boot = cluster_stats(per_paper), cluster_bootstrap_interval(per_paper, _seed(group, metric + "|clusters"))
+                if stats and boot:
+                    entry.update(clusters=stats["clusters"], rho=stats["rho"], design_effect=stats["design_effect"], effective_n=stats["effective_n"], cluster_bootstrap=[round(boot[0], 3), round(boot[1], 3)])
+                    spread["low"], spread["high"] = round(min(spread["low"], boot[0]), 3), round(max(spread["high"], boot[1]), 3)
+                    entry["low"], entry["high"] = spread["low"], spread["high"]
+                    if stats["effective_n"] < MIN_ITEMS:
+                        reasons.append(f"{stats['n']} items from {stats['clusters']} papers are worth {stats['effective_n']} independent ones (design effect {stats['design_effect']}; under {MIN_ITEMS})")
+                    if stats["clusters"] < MIN_CLUSTERS:
+                        reasons.append(f"only {stats['clusters']} papers (under {MIN_CLUSTERS}): the paper-level interval is itself uncertain")
+                else:
+                    entry.update(clusters=len([1 for _, b in per_paper if b]), effective_n=None)
+                    reasons.append("one paper only: the correlation between its items cannot be estimated, so the interval counts them as independent")
             if not n:
                 reasons.append("the number of items is not recorded")
             elif n < MIN_ITEMS:
@@ -104,7 +151,8 @@ def render(checks):
     rated = [c for c in checks if c.get("uncertainty", {}).get("low") is not None]
     for check in rated:
         u = check["uncertainty"]
-        lines.append(f"  {check['group']:<24}{check['metric']:<34}n={u['n']:<5}95% interval [{u['low']:.3f}, {u['high']:.3f}]" + ("  LOW-POWER" if u.get("low_power") else ""))
+        extra = f" papers={u['clusters']} n_eff={u['effective_n']}" if u.get("clusters") else ""
+        lines.append(f"  {check['group']:<24}{check['metric']:<34}n={u['n']:<5}95% interval [{u['low']:.3f}, {u['high']:.3f}]{extra}" + ("  LOW-POWER" if u.get("low_power") else ""))
     if flagged:
         lines.append(f"low-power scores ({len(flagged)}): too few items, an unrecorded item count, or a floor inside the noise; read them as descriptive:")
         for check in flagged:

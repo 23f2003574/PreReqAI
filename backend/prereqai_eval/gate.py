@@ -315,7 +315,14 @@ def uncertainty_annotation(checks, retrieval, prerequisites, floors):
                 sizes[("math_real", metric)] = int(check["value"])
         if check["group"] == "math_subtopics" and check["metric"] == "equations":
             sizes[("math_subtopics", "precision")] = sizes[("math_subtopics", "recall")] = int(check["value"])
-    return uncertainty.annotate(checks, sizes, notes)
+    clusters = {}
+    rows = ((retrieval or {}).get("systems") or {}).get("hybrid", {}).get("by_paper", {}).values()
+    if rows:
+        clusters[("retrieval_real", "hybrid_recall_at_k")] = [(round(r["recall_at_k"] * r["questions"]), r["questions"]) for r in rows]
+    if prerequisites and prerequisites.get("papers"):
+        clusters[("prerequisites_real", "precision")] = [(r["tp"], r["tp"] + r["fp"]) for r in prerequisites["papers"].values()]
+        clusters[("prerequisites_real", "recall")] = [(r["tp"], r["tp"] + r["fn"]) for r in prerequisites["papers"].values()]
+    return uncertainty.annotate(checks, sizes, notes, clusters)
 
 
 def retrieval_real_questions():
