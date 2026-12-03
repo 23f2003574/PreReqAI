@@ -169,9 +169,9 @@ def auth_required():
 def auth_state():
     """'enabled' (a token is configured), 'misconfigured' (a token is required or was set, but none usable: PREREQAI_REQUIRE_AUTH without a token, or a token that is only whitespace) or 'disabled' (the local default:
     nothing set, nothing required)."""
-    if named_tokens()[1]:
+    if named_tokens()[1] or _registry_state() == "broken":
         return "misconfigured"
-    if configured_tokens():
+    if configured_tokens() or _registry_state() == "on":
         return "enabled"
     blank = any((os.environ.get(name) or "") and not (os.environ.get(name) or "").strip() for name in (TOKEN_ENV, NEXT_TOKEN_ENV))
     return "misconfigured" if auth_required() or blank else "disabled"
@@ -223,6 +223,35 @@ def configured_tokens():
     return [value for value in ((os.environ.get(name) or "").strip() for name in (TOKEN_ENV, NEXT_TOKEN_ENV)) if value] + [token for _, token in named_tokens()[0]]
 
 
+def _registry_state():
+    from backend import token_registry
+
+    return token_registry.state()
+
+
+def auth_on():
+    """Whether any access token is in force: a legacy or named token in the environment, or a managed token registry with records."""
+    return bool(configured_tokens()) or _registry_state() == "on"
+
+
+def registry_principal(authorization):
+    """The principal id of a valid managed token in the Authorization header value, else None."""
+    from backend import token_registry
+    from backend.principal import principal_id
+
+    scheme, _, credential = (authorization or "").partition(" ")
+    name = token_registry.verify(credential.strip()) if scheme.lower() == "bearer" else None
+    return None if name is None else principal_id(name)
+
+
+def verify(authorization):
+    """None when the header carries a legacy, named or managed token, else the (status, message) of `check`."""
+    refusal = check(authorization, configured_tokens())
+    if refusal is not None and refusal[0] == 403 and registry_principal(authorization) is not None:
+        return None
+    return refusal
+
+
 def check(authorization, token):
     """None when the Authorization header value carries the token; else (status, message): 401 without a Bearer credential, 403 for a wrong token or another scheme."""
     if not authorization:
@@ -251,13 +280,14 @@ class ApiTokenMiddleware:
 
     async def __call__(self, scope, receive, send):
         token = configured_tokens() or None
-        if scope["type"] == "http" and named_tokens()[1] and scope["path"].startswith(PROTECTED_PREFIX) and scope["method"] != "OPTIONS":  # a broken PREREQAI_API_TOKENS serves nothing, whatever else is configured
+        registry = _registry_state() if scope["type"] == "http" else "off"
+        if scope["type"] == "http" and (named_tokens()[1] or registry == "broken") and scope["path"].startswith(PROTECTED_PREFIX) and scope["method"] != "OPTIONS":  # a broken PREREQAI_API_TOKENS serves nothing, whatever else is configured
             _event("auth_misconfigured", level=logging.ERROR)
             body = json.dumps({"status": "failure", "stage": "authentication", "detail": "This server requires authentication but its access-token configuration is not usable.", "hint": f"Fix {NAMED_ENV} (see the server log)."}).encode()
             return await self._send(send, 503, body)
         if scope["type"] != "http" or not scope["path"].startswith(PROTECTED_PREFIX) or scope["method"] == "OPTIONS":
             return await self.app(scope, receive, send)
-        if token is None:
+        if token is None and registry != "on":
             if auth_state() == "misconfigured":  # authentication was asked for (or a token was set) but there is none to check: nothing is served, rather than everything
                 _event("auth_misconfigured", level=logging.ERROR)
                 body = json.dumps({"status": "failure", "stage": "authentication", "detail": "This server requires authentication but no usable access token is configured.",
@@ -272,12 +302,13 @@ class ApiTokenMiddleware:
             _event("auth_throttled", level=logging.WARNING, retry_after_seconds=wait)
             return await self._refuse(send, 429, "Too many invalid access tokens from this address; wait before trying again.", wait)
         authorization = next((value.decode("latin-1") for key, value in scope["headers"] if key.lower() == b"authorization"), "")
-        refusal = check(authorization, token)
-        if refusal is None:
+        refusal = check(authorization, token or [])
+        managed = registry_principal(authorization) if refusal is not None and refusal[0] == 403 else None
+        if refusal is None or managed is not None:
             record_success(client)
             from backend import principal
 
-            marker = principal.set_current(principal_of(authorization))
+            marker = principal.set_current(principal_of(authorization) if managed is None else managed)
             try:
                 return await self.app(scope, receive, send)
             finally:

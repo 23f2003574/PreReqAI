@@ -28,6 +28,7 @@ REGISTRY = (
     S("PREREQAI_API_TOKEN", "str", "unset", "Bearer token every /api/ request must present (unset: no authentication, local use).", "authentication", secret=True),
     S("PREREQAI_API_TOKEN_NEXT", "str", "unset", "A second token accepted while the first is being rotated.", "authentication", secret=True),
     S("PREREQAI_API_TOKENS", "list", "unset", "name:token,name:token: one token per learner; each learner's data is kept apart.", "authentication", secret=True),
+    S("PREREQAI_TOKEN_REGISTRY", "path", "~/.prereqai/tokens.json", "file of managed learner tokens (salted hashes only; manage with python -m backend.token_registry tokens create|list|revoke|rotate); revocation applies without a restart.", "authentication"),
     S("PREREQAI_REQUIRE_AUTH", "bool", "off (the container image sets 1)", "Refuse every /api/ request when no usable token is configured; also turns the default request budgets on.", "authentication"),
     S("PREREQAI_AUTH_MAX_FAILURES", "int", "10", "Wrong tokens one client may send per lockout window before it is throttled.", "authentication", minimum=1),
     S("PREREQAI_AUTH_LOCKOUT_SECONDS", "float", "60", "Length of the wrong-token window.", "authentication", minimum=0),

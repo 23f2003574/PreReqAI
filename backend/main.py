@@ -142,10 +142,9 @@ def _is_operator(request: Request) -> bool:
     """Whether the caller may see the server's configuration: always where no token is configured and none is required (local use), else only with a valid token. A broken token configuration shows nothing to anyone."""
     from backend import api_auth
 
-    tokens = api_auth.configured_tokens()
-    if api_auth.named_tokens()[1] or (not tokens and api_auth.auth_state() == "misconfigured"):
+    if api_auth.named_tokens()[1] or (not api_auth.auth_on() and api_auth.auth_state() == "misconfigured"):
         return False
-    return not tokens or api_auth.check(request.headers.get("authorization", ""), tokens) is None
+    return not api_auth.auth_on() or api_auth.verify(request.headers.get("authorization", "")) is None
 
 
 @app.get("/health", tags=["Service"])
@@ -180,8 +179,7 @@ def ready(request: Request):
     from backend import api_auth, metrics
 
     is_ready, body = metrics.readiness()
-    tokens = api_auth.configured_tokens()
-    if (tokens or api_auth.auth_state() == "misconfigured") and (not tokens or api_auth.check(request.headers.get("authorization", ""), tokens)):
+    if (api_auth.auth_on() or api_auth.auth_state() == "misconfigured") and (not api_auth.auth_on() or api_auth.verify(request.headers.get("authorization", ""))):
         body = {"status": body["status"]}
     return JSONResponse(body, status_code=200 if is_ready else 503)
 
@@ -193,9 +191,8 @@ def metrics_text(request: Request):
 
     from backend import api_auth, metrics
 
-    tokens = api_auth.configured_tokens()
-    if tokens:
-        refusal = api_auth.check(request.headers.get("authorization", ""), tokens)
+    if api_auth.auth_on():
+        refusal = api_auth.verify(request.headers.get("authorization", ""))
         if refusal:
             return PlainTextResponse(refusal[1], status_code=refusal[0], headers={"WWW-Authenticate": "Bearer"} if refusal[0] == 401 else {})
     return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")

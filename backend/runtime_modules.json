@@ -636,6 +636,7 @@
 "backend/storage/atomic_json_file.py",
 "backend/study_calendar.py",
 "backend/study_plan_markdown.py",
+"backend/token_registry.py",
 "backend/tutor/__init__.py",
 "backend/tutor/adaptive_recommendation_engine.py",
 "backend/tutor/analogy_registry.py",
