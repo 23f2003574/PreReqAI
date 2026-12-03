@@ -423,6 +423,24 @@ def quiz_question(session_id: str, concept: str | None = None):
     return _quiz(session_id, lambda session: quiz_session.next_question(session, concept))
 
 
+class QuestionReport(BaseModel):
+    question_id: str
+    kind: str = "wrong_answer"
+    reason: str = ""
+
+
+@router.post("/{session_id}/quiz/report")
+def quiz_report(session_id: str, body: QuestionReport):
+    """Report a practice question whose answer looks wrong, ambiguous or unclear. Bounded per learner (backend/question_flags.py); the report asks a person to look at it, it is no evidence that the question is wrong."""
+    from backend import question_flags
+
+    try:
+        entry = question_flags.flag(body.question_id, body.kind, body.reason)
+    except question_flags.FlagError as error:
+        return failure_response(422, "quiz", str(error), hint="Send a question_id of a served question, a kind (wrong_answer, ambiguous, unclear, other) and a short reason; reports need PREREQAI_PROFILE_DIR.")
+    return success_body("Quiz", "quiz_report", report=entry)
+
+
 @router.get("/{session_id}/diagnostic/question")
 def diagnostic_question(session_id: str, concept: str | None = None):
     """A practice question with four options and no answer, graded by the system when answered (POST /diagnostic/answer)."""

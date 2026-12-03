@@ -1,6 +1,6 @@
 """Human review of the AI-written evaluation labels, with its provenance.
 
-Five label sets were written by an AI assistant and no person has checked them: the prerequisite annotations, the retrieval questions (both files), the claim-grounding cases, the candidate-term labels and the real-equation labels.
+Six label sets were written (the practice bank's answer keys among them) by an AI assistant and no person has checked them: the prerequisite annotations, the retrieval questions (both files), the claim-grounding cases, the candidate-term labels and the real-equation labels.
 This module is the mechanism for that check, not the check: `export_sheet` writes a review sheet (each item with its evidence and the allowed answers; the AI's own label is HIDDEN unless asked for, so a reviewer is blind to it),
 `import_sheet` records a reviewer's decisions with who, what kind of reviewer and when, and `summarize` says where every item stands:
 * ai_written_unreviewed: no human decided it; * human_single: one human decided it (not enough); * human_reviewed: at least MIN_HUMANS independent humans (distinct names) gave the same label, which becomes the consensus label;
@@ -56,7 +56,23 @@ def _equations():
                "ai_label": "equation" if item["is_equation"] else "not_equation"}
 
 
-LABEL_SETS = {"prerequisites": _prerequisites, "retrieval": _retrieval, "claims": _claims, "candidates": _candidates, "equations": _equations}
+def _quiz():
+    """The practice bank's answer keys: for each question the reviewer sees the stem and its options and says whether the keyed answer is the correct one (the AI's label is that it is). Questions that learners reported are flagged in the context."""
+    from backend.tutor import diagnostic
+    from backend.tutor.quiz_session import ASKABLE
+
+    for concept in sorted(ASKABLE):
+        for number, item in enumerate(ASKABLE[concept], 1):
+            identifier = f"{concept}:{number}"
+            try:
+                options = diagnostic.options_for(identifier)
+            except Exception:
+                options = []
+            yield {"id": identifier, "context": {"concept": concept, "question": item["question"], "options": options, "keyed_answer": item["answer"], "ask": "Is the keyed answer the single correct one?"},
+                   "choices": ["key_correct", "key_wrong", "ambiguous"], "ai_label": "key_correct"}
+
+
+LABEL_SETS = {"quiz": _quiz, "prerequisites": _prerequisites, "retrieval": _retrieval, "claims": _claims, "candidates": _candidates, "equations": _equations}
 
 
 class ReviewError(ValueError):

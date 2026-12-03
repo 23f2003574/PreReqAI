@@ -8,11 +8,12 @@ from backend.session import session_manager
 
 EXPORT_MAX_BYTES = 8 * 1024 * 1024
 FORMAT = "prereqai-learner-export"
+STORE_NAMES = ("custom_concepts", "question_flags")
 STORE_NAME = "custom_concepts"  # custom_concepts.json lives in the profile folder and has a valid profile name, but it is the custom-concept store, not a profile
 
 
 def _profile_names(directory):
-    return [name for name in learner_profile.profile_names(directory) if name != STORE_NAME]
+    return [name for name in learner_profile.profile_names(directory) if name not in STORE_NAMES]
 
 
 def _size(value):
@@ -44,6 +45,9 @@ def export_data():
     take("sessions", session_manager.summaries())
     concepts, _problem = custom_concepts.load()
     take("custom_concepts", concepts)
+    from backend import question_flags
+
+    take("question_flags", question_flags.load())
     out["truncated"] = sorted(set(truncated))
     return out
 
@@ -76,6 +80,11 @@ def erase_data():
     path = custom_concepts.store_path()
     if path is not None and path.is_file():
         counts["custom_concepts"] = _unlink_all([path])
+    from backend import question_flags
+
+    flags = question_flags.store_path()
+    if flags:
+        _unlink_all([flags])
     counts["jobs"] = analysis_jobs.jobs.erase_current()
     cache = analysis_cache.AnalysisCache.directory()
     if cache is not None and Path(cache).is_dir():

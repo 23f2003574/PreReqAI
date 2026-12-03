@@ -13,6 +13,8 @@ PREFIX = "paper~"
 BLANK = "_____"
 _HYPHEN_RESIDUE = re.compile(r"[A-Za-z]- [a-z]")  # "mod- els": a word split at a line end, which the quotation keeps exactly but a question should not show
 
+from backend.tutor import provenance  # noqa: E402
+
 
 def question_id(passage_id):
     return f"{PREFIX}{passage_id}:1"
@@ -55,7 +57,7 @@ def build(session):
 def public(question, number, total):
     """The question as served: without its answer or quotation."""
     return {"question_id": question["question_id"], "concept": question["concept"], "prompt": question["prompt"], "number": number, "of": total,
-            "page_number": question["page_number"], "section": question["section"], "kind": "paper" if question.get("kind", "cloze") == "cloze" else question["kind"]}
+            "page_number": question["page_number"], "section": question["section"], "kind": "paper" if question.get("kind", "cloze") == "cloze" else question["kind"], "provenance": provenance.paper()}
 
 
 def _aliases(concept):

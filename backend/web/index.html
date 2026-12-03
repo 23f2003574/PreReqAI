@@ -758,6 +758,9 @@ function renderCard() {
     card.appendChild(el("p", c.concept + " (" + c.difficulty + ")" + (state.round && state.round.concept === c.concept && !state.round.finished
       ? " - " + state.round.count + " of " + state.round.total + " answered in this round" : ""), "meta"));
     card.appendChild(el("p", c.question));
+    var origin = el("p", (c.provenance && c.provenance.note) || "AI-written, not yet human-reviewed.", "meta"); origin.id = "quizProvenance"; card.appendChild(origin);
+    var report = el("button", "Report this question", "small"); report.type = "button"; report.id = "quizReport"; report.disabled = state.quizBusy;
+    report.addEventListener("click", function () { reportQuestion(c); }); card.appendChild(report); card.appendChild(document.createTextNode(" "));
     if (c.answer === null) {
       var show = el("button", "Show answer", "small"); show.type = "button"; show.disabled = state.quizBusy;
       show.addEventListener("click", reveal); card.appendChild(show);
@@ -801,10 +804,16 @@ function nextQuestion() {
   var concept = $("quizConcept").value;
   quizCall("Getting a question", function () { return fetch(quizUrl("question") + (concept ? "?concept=" + encodeURIComponent(concept) : "")); },
     function (body) {
-      state.card = { id: body.question_id, concept: body.concept, difficulty: body.difficulty, question: body.question, answer: null };
+      state.card = { id: body.question_id, concept: body.concept, difficulty: body.difficulty, question: body.question, answer: null, provenance: body.provenance || null };
       if (!concept) state.round = null;  // "choose for me" moves between topics: mastery only
       else if (!state.round || state.round.concept !== body.concept || state.round.finished) state.round = { concept: body.concept, total: body.of, done: {}, count: 0, knew: 0, finished: false };
     });
+}
+
+function reportQuestion(card) {
+  quizCall("Reporting the question", function () {
+    return fetch(quizUrl("report"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question_id: card.id, kind: "wrong_answer", reason: "reported from the page" }) });
+  }, function () { showStatus("info", "Thank you: the question is queued for a person to review. It stays as it is until then.", null, "quizMsg"); });
 }
 
 function reveal() {

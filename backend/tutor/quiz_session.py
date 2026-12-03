@@ -4,6 +4,8 @@ text-based quiz of the tutor ("Quiz me on Softmax") is separate and unchanged.""
 
 import re
 
+from backend.tutor import provenance
+
 from .math_quiz import MATH_QUIZ
 from .quiz_bank import QUIZ_BANK, QUIZ_EXPLANATIONS, SUBJECT_QUIZ_BANK
 
@@ -153,7 +155,7 @@ def next_question(session, concept=None):
     session.quiz_pending[identifier] = session.quiz_pending.get(identifier) or {"revealed": False}
     item = ASKABLE[chosen][number - 1]
     return {"question_id": identifier, "concept": chosen, "difficulty": item["difficulty"], "question": item["question"],
-            "number": number, "of": len(ASKABLE[chosen])}  # which of the concept's questions this is, and how many it has
+            "number": number, "of": len(ASKABLE[chosen]), "provenance": provenance.bank()}  # which of the concept's questions this is, and how many it has
 
 
 def reveal(session, identifier):
