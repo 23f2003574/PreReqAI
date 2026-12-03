@@ -12,12 +12,12 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "prereqai.yml").read_text()
 
 def job(name):
     start = WORKFLOW.index(f"\n  {name}:")
-    following = [WORKFLOW.find(f"\n  {other}:", start + 1) for other in ("prereqai", "backend-suite", "browser", "ocr", "regression-gate", "dependencies", "container", "lint", "frontend", "platforms")]
+    following = [WORKFLOW.find(f"\n  {other}:", start + 1) for other in ("prereqai", "backend-suite", "browser", "ocr", "regression-gate", "dependencies", "container", "lint", "mypy", "frontend", "platforms")]
     return WORKFLOW[start:min([i for i in following if i > 0] or [len(WORKFLOW)])]
 
 
 def test_the_python_matrix_covers_every_supported_minor_version_in_both_suites():
-    assert WORKFLOW.count('python-version: ["3.10", "3.11", "3.12", "3.13"]') == 2 and "3.10" in (ROOT / "README.md").read_text()
+    assert WORKFLOW.count('python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]') == 2 and "3.10" in (ROOT / "README.md").read_text()
 
 
 def test_the_frontend_tests_run_and_a_skip_fails_the_job():
