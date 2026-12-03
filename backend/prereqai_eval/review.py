@@ -88,15 +88,71 @@ def items(label_set):
     return found
 
 
-def export_sheet(label_set, reveal_ai=False):
-    """The review sheet of a label set. Blind by default: the AI label is absent, and `blind` says so."""
-    rows = []
-    for item in items(label_set):
+def export_sheet(label_set, reveal_ai=False, priority=None, folder=None, flags=None):
+    """The review sheet of a label set. Blind by default: the AI label is absent, and `blind` says so. With `priority` N only the N items `priority_order` ranks first are exported, in that order, each with its rank and
+    reasons (a priority for a reviewer's time, not a correctness score)."""
+    rows, chosen = [], items(label_set)
+    ranking = {}
+    if priority is not None:
+        if isinstance(priority, bool) or not isinstance(priority, int) or priority < 1:
+            raise ReviewError("--priority must be a whole number of at least 1")
+        order = priority_order(label_set, folder, flags)[:priority]
+        ranking = {r["id"]: (rank, r) for rank, r in enumerate(order, 1)}
+        chosen = sorted((i for i in chosen if i["id"] in ranking), key=lambda i: ranking[i["id"]][0])
+    for item in chosen:
         row = {"id": item["id"], "context": item["context"], "choices": item["choices"], "decision": None}
+        if item["id"] in ranking:
+            row["priority"] = {"rank": ranking[item["id"]][0], "reasons": ranking[item["id"]][1]["reasons"], "note": "review priority, not a correctness score"}
         if reveal_ai:
             row["ai_label"] = item["ai_label"]
         rows.append(row)
-    return {"format": SHEET, "label_set": label_set, "blind": not reveal_ai, "reviewer": {"name": "", "kind": "human"}, "reviewed_on": "", "items": rows}
+    return {"format": SHEET, "label_set": label_set, "blind": not reveal_ai, **({"prioritised": priority} if priority is not None else {}), "reviewer": {"name": "", "kind": "human"}, "reviewed_on": "", "items": rows}
+
+
+W_SENSITIVITY, W_CONTESTED, W_REPORTED = 0.4, 0.3, 0.3  # how much each reason weighs in a priority score (they sum to 1)
+
+
+def _unit(item):
+    context = item["context"]
+    return str(context.get("paper") or context.get("concept") or "all")
+
+
+def priority_order(label_set, folder=None, flags=None):
+    """[{id, score, reasons}] of the items still to be settled by people, most worth a reviewer's time first. A PRIORITY, never a measure of whether the AI's label is right: it says where one more human label would
+    matter most, from facts that do not reveal which label the AI gave:
+    * sensitivity: the items of a small unit (paper, or concept for the quiz) move that unit's score most when they change (1 / the unit's size, scaled to the largest);
+    * contested: the people or the AI reviewers already disagree (a dispute), or only one person has looked (a second agreeing person makes it human-reviewed);
+    * reported: learners reported the question (`flags`: {question id: reports}) or, for the quiz, an item analysis flagged it.
+    Items two or more independent humans agree on are left out. The ranking is deterministic: score, then id."""
+    found = items(label_set)
+    sizes = {}
+    for item in found:
+        sizes[_unit(item)] = sizes.get(_unit(item), 0) + 1
+    biggest = max((1 / n for n in sizes.values()), default=1)
+    store = load_store(label_set, folder)["items"]
+    flags = flags or {}
+    ranked = []
+    for item in found:
+        entry = store.get(item["id"])
+        status = _status(entry)[0] if entry else "ai_written_unreviewed"
+        if status == "human_reviewed":
+            continue
+        sensitivity = (1 / sizes[_unit(item)]) / biggest
+        contested = 1.0 if status == "disputed" else 0.5 if status == "human_single" else 0.0
+        if entry and any(r["kind"] == "ai" and r["label"] != entry["ai_label"] for r in entry["reviews"]):
+            contested = max(contested, 0.75)
+        reported = min(1.0, flags.get(item["id"], 0) / 3)
+        reasons = [f"its {_unit(item)} unit has {sizes[_unit(item)]} items, so each moves that score by 1/{sizes[_unit(item)]}"]
+        if status == "disputed":
+            reasons.append("reviewers disagree and it needs an adjudication")
+        elif status == "human_single":
+            reasons.append("one person has labelled it; a second independent label settles it")
+        if contested == 0.75:
+            reasons.append("an AI reviewer's decision differs from the original label")
+        if reported:
+            reasons.append(f"reported {flags[item['id']]} time(s) as possibly wrong")
+        ranked.append({"id": item["id"], "score": round(W_SENSITIVITY * sensitivity + W_CONTESTED * contested + W_REPORTED * reported, 4), "reasons": reasons})
+    return sorted(ranked, key=lambda r: (-r["score"], r["id"]))
 
 
 def _path(label_set, folder):

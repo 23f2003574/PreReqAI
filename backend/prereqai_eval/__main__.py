@@ -19,6 +19,8 @@ def main(argv=None):
     parser.add_argument("--reviewer", default=None, help="the name of the person approving the annotation")
     parser.add_argument("--reviewer-kind", choices=("human", "ai"), default="human", help="who is approving (default human): an AI's approval is recorded as such and keeps the scores provisional")
     parser.add_argument("--review-export", metavar="LABEL_SET", default=None, help="write a blind review sheet of a label set (prerequisites, retrieval, claims, candidates, equations) to --review-out")
+    parser.add_argument("--priority", type=int, default=None, metavar="N", help="with --review-export: only the N items whose label a person should settle first (a review priority, not a correctness score)")
+    parser.add_argument("--flags", action="append", default=[], help="with --priority: a learner's question_flags.json whose reports raise a quiz question's priority, repeatable")
     parser.add_argument("--review-out", default=None, help="the file --review-export writes (default: stdout)")
     parser.add_argument("--reveal-ai", action="store_true", help="with --review-export: include the AI's label (the sheet is then not blind)")
     parser.add_argument("--review-import", metavar="SHEET", default=None, help="record the decisions of a filled-in review sheet (its reviewer block names who and what kind)")
@@ -58,7 +60,11 @@ def main(argv=None):
 
         try:
             if args.review_export:
-                text = json.dumps(review.export_sheet(args.review_export, reveal_ai=args.reveal_ai), indent=1)
+                flags = {}
+                for path in args.flags:
+                    for entry in json.loads(Path(path).read_text(encoding="utf-8")).get("flags", []):
+                        flags[entry.get("question_id")] = flags.get(entry.get("question_id"), 0) + 1
+                text = json.dumps(review.export_sheet(args.review_export, reveal_ai=args.reveal_ai, priority=args.priority, flags=flags), indent=1)
                 if args.review_out:
                     Path(args.review_out).write_text(text + "\n", encoding="utf-8")
                 else:
