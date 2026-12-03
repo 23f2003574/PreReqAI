@@ -6,6 +6,7 @@ learner sees the same options on every request and the system can check the choi
 with high confidence is counted (an overconfident learner is not rated mastered, see learner_profile.mastery) and the response tells the learner when their confidence and accuracy disagree.
 Self-grading stays available (quiz/outcome) as a supplementary signal; it never establishes mastery."""
 import hashlib
+import time
 
 from backend import spaced_review
 from . import misconceptions, quiz_session
@@ -111,6 +112,7 @@ def serve(session, concept=None):
     pending = session.quiz_pending[question["question_id"]]
     if not pending.get("options"):  # a question that is served again before it is answered (a reload, a retry) keeps the order it was first shown in
         pending["options"] = order_for_attempt(question["question_id"], _times_served(session, question["question_id"]))
+    pending.setdefault("served_at", time.time())  # the time of the first request: the answer's response time is measured from it
     return {**question, "options": list(pending["options"]), "weak_distractors": weak_distractors(question["question_id"]), "confidence_levels": list(CONFIDENCE), "graded": True}
 
 
@@ -129,6 +131,11 @@ def option_origin(text, concept):
     return None
 
 
+def choice_code(text, correct):
+    """The profile's code of an answer: "k" for the keyed answer, else the first eight hex digits of a hash of the normalised text (a wrong answer's text is not stored in the profile)."""
+    return "k" if correct else hashlib.sha256(_norm(text).encode("utf-8")).hexdigest()[:8]
+
+
 def grade(session, identifier, choice, confidence):
     """Check `choice` (the index into the question's options) against the answer, record the attempt, and return the verdict with the correct answer and the explanation.
     QuizError for an unknown question, a question that was not served, a choice outside the options or an unknown confidence."""
@@ -142,10 +149,11 @@ def grade(session, identifier, choice, confidence):
         raise QuizError("outcome", f"choice must be a number from 0 to {len(options) - 1}, the position of the option picked.", "Send the index of one of the served options.")
     if identifier not in session.quiz_pending:
         raise QuizError("state", f"Question {identifier!r} has not been asked in this session (or its answer is already recorded).", "Request a question with GET /diagnostic/question first.")
-    session.quiz_pending.pop(identifier)
+    served_at = session.quiz_pending.pop(identifier).get("served_at")
     correct = options[choice] == item["answer"]
+    seconds = round(min(max(time.time() - served_at, 0.0), 3600.0), 1) if isinstance(served_at, (int, float)) else None
     session.quiz_attempts.append({"question_id": identifier, "concept": concept, "outcome": "knew" if correct else "missed", "revealed": False, "graded": True, "correct": correct,
-                                  "confidence": confidence, "chosen": options[choice], "at": spaced_review.stamp(spaced_review.now()),
+                                  "confidence": confidence, "chosen": options[choice], "choice_code": choice_code(options[choice], correct), **({"seconds": seconds} if seconds is not None else {}), "at": spaced_review.stamp(spaced_review.now()),
                                   **({"confused_with": origin} if not correct and (origin := option_origin(options[choice], concept)) else {})})  # the time the answer was given: the spacing rule needs it (an attempt of an older session has none)
     from .quiz_bank import QUIZ_EXPLANATIONS
 

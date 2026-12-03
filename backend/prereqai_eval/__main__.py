@@ -35,9 +35,16 @@ def main(argv=None):
         parser.add_argument(f"--{flag}", default=None, help=f"the paper's {flag.replace('-', ' ')}, for an id the manifest does not list yet (with --register)")
     parser.add_argument("--author", action="append", default=[], help="an author, repeatable (with --register, for a new id)")
     parser.add_argument("--calibration", action="store_true", help="how well the mastery estimate predicts answers: replays the exported profiles named with --profile (default: simulated learners, which checks the harness only)")
+    parser.add_argument("--item-analysis", action="store_true", help="difficulty, discrimination, unchosen options and possible miskeys of the practice questions from the exported profiles named with --profile")
     parser.add_argument("--profile", action="append", default=[], help="an exported learner profile (JSON) for --calibration, repeatable")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     args = parser.parse_args(argv)
+    if args.item_analysis:
+        from . import item_analysis
+
+        report = item_analysis.analyse(item_analysis.load(args.profile))
+        print(json.dumps(report, indent=2) if args.json else item_analysis.render(report))
+        return 0
     if args.calibration:
         from . import calibration
 

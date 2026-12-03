@@ -117,6 +117,17 @@ def _quiz_entries(value):
                     or not all(isinstance(k, str) and 0 < len(k) <= MAX_NAME_CHARS and isinstance(v, int) and not isinstance(v, bool) and 0 < v <= 10**6 for k, v in found.items())):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
             graded = {**graded, "confusions": dict(found)}
+        if "choices" in entry:  # {answer code: times picked}, an optional field (no version bump); see spaced_review._choices
+            found = entry["choices"]
+            if (not isinstance(found, dict) or len(found) > spaced_review.MAX_CHOICES + 1
+                    or not all(isinstance(k, str) and re.fullmatch(r"k|other|[0-9a-f]{8}", k) and isinstance(v, int) and not isinstance(v, bool) and 0 < v <= 10**6 for k, v in found.items())):
+                raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
+            graded = {**graded, "choices": dict(found)}
+        if "timed_answers" in entry or "timed_seconds" in entry:  # the response times of assessed answers: a count and a total of seconds
+            pair = [entry.get("timed_answers"), entry.get("timed_seconds")]
+            if not all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 10**8 for n in pair) or pair[1] > pair[0] * spaced_review.MAX_SECONDS or pair[0] > graded.get("graded_attempts", 0):
+                raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
+            graded = {**graded, "timed_answers": pair[0], "timed_seconds": pair[1]}
         if "ease" in entry or "last_grade" in entry:  # present only on entries reviewed with a grade (again, hard, good, easy)
             if (isinstance(entry.get("ease"), bool) or not isinstance(entry.get("ease"), (int, float)) or not 1.3 <= entry["ease"] <= 3.5 or entry.get("last_grade") not in spaced_review.GRADES):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")

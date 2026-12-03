@@ -38,6 +38,8 @@ def interval(streak, knew, missed):
 
 
 MAX_CONFUSIONS = 8  # the other concepts one question's wrong answers are most often taken for
+MAX_CHOICES, MAX_SECONDS = 8, 3600  # distinct answer codes kept per question (the rest count as "other"), and the longest time that is taken as one answer
+TIMING_FIELDS = ("timed_answers", "timed_seconds")
 GRADED_FIELDS = ("graded_attempts", "graded_correct", "graded_streak", "high_confidence_right", "high_confidence_wrong")
 
 
@@ -53,10 +55,30 @@ def _confusions(entry, graded):
     return dict(sorted(found.items(), key=lambda item: (-item[1], item[0]))[:MAX_CONFUSIONS])
 
 
+def _choices(entry, graded):
+    """{code: times} of the answers picked for this question: "k" the keyed answer, eight hex digits for a wrong answer's text (a short hash: the question's own options decide what it means), "other" past MAX_CHOICES kinds. An assessed answer
+    adds its `choice_code`; a self-reported one only carries the counts over."""
+    found = {k: v for k, v in (entry.get("choices") or {}).items() if isinstance(k, str) and isinstance(v, int) and v > 0}
+    code = graded.get("choice_code") if graded else None
+    if code:
+        key = code if code in found or len(found) < MAX_CHOICES else "other"
+        found[key] = found.get(key, 0) + 1
+    return dict(sorted(found.items(), key=lambda item: (-item[1], item[0])))
+
+
+def _timing(entry, graded):
+    """{timed_answers, timed_seconds}: how many assessed answers had a response time and their total, each answer counted at most MAX_SECONDS. Carried over when this answer has none."""
+    answers, seconds = entry.get("timed_answers", 0), entry.get("timed_seconds", 0)
+    taken = graded.get("seconds") if graded else None
+    if isinstance(taken, (int, float)) and not isinstance(taken, bool) and 0 <= taken:
+        answers, seconds = answers + 1, seconds + int(min(taken, MAX_SECONDS))
+    return {"timed_answers": answers, "timed_seconds": seconds} if answers else {}
+
+
 def _graded(entry, graded, moment=None):
     result = _graded_counters(entry, graded, moment)
-    confusions = _confusions(entry, graded)
-    return {**result, **({"confusions": confusions} if confusions else {})}
+    confusions, choices = _confusions(entry, graded), _choices(entry, graded)
+    return {**result, **({"confusions": confusions} if confusions else {}), **({"choices": choices} if choices else {}), **_timing(entry, graded)}
 
 
 def _graded_counters(entry, graded, moment=None):
