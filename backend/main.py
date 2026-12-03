@@ -268,6 +268,21 @@ def _openapi_schema():
     if first_build:  # FastAPI caches the schema it returns, so it is trimmed once
         for path, method in _NO_SESSION_ROUTES:
             schema["paths"][path][method]["responses"].pop("404", None)
+        from backend.api.schemas import SUCCESS_MODELS
+
+        components = schema.setdefault("components", {}).setdefault("schemas", {})
+        for (method, path), model in SUCCESS_MODELS.items():  # documentation only: the typed success body of each endpoint (backend/api/schemas.py)
+            body = model.model_json_schema(ref_template="#/components/schemas/{model}")
+            components.update(body.pop("$defs", {}))
+            components[model.__name__] = body
+            schema["paths"][path][method]["responses"]["200"]["content"] = {"application/json": {"schema": {"$ref": f"#/components/schemas/{model.__name__}"}}}
+        for item in schema["paths"].values():  # a malformed request is answered with the failure envelope (invalid_request below), never FastAPI's validation list
+            for operation in item.values():
+                response = operation.get("responses", {}).get("422") if isinstance(operation, dict) else None
+                if response and "HTTPValidationError" in str(response):
+                    response["description"] = "Invalid request"
+                    response["content"] = {"application/json": {"schema": {"$ref": "#/components/schemas/FailureEnvelope"}}}
+        components.pop("HTTPValidationError", None), components.pop("ValidationError", None)
     return schema
 
 

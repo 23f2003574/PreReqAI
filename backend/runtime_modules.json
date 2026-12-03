@@ -261,6 +261,7 @@
 "backend/api/profile_routes.py",
 "backend/api/recovery_decision_routes.py",
 "backend/api/review_routes.py",
+"backend/api/schemas.py",
 "backend/api/session_routes.py",
 "backend/api/web_routes.py",
 "backend/api/workflow_result.py",
