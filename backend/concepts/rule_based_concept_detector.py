@@ -11,7 +11,7 @@ from backend.models import (
 
 from .concept_coverage import concept_detection_coverage
 from .concept_registry import ConceptRegistry
-from .unrecognised_term_diagnostics import find_unrecognised_terms
+from .unrecognised_term_diagnostics import find_unrecognised_terms, local_acronyms
 
 
 # A bibliography lists titles of other papers ("Graph attention networks", "Policy gradient methods"):
@@ -226,6 +226,7 @@ class RuleBasedConceptDetector:
         original_text = body_text(paper)
         paper.unrecognised_terms = find_unrecognised_terms(original_text, self.registry)
         full_text = normalise_text(original_text)
+        own_acronyms = local_acronyms(original_text, self.registry)  # the paper's abbreviations of registry concepts ("Bradley-Terry (BT)")
 
         concepts = self.registry.all()
 
@@ -272,6 +273,7 @@ class RuleBasedConceptDetector:
 
         def mentions(concept):
             total = count(concept.name, True) + sum(count(alias, True) for alias in _aliases(concept))
+            total += sum(max(0, len(re.findall(rf"(?<![A-Za-z0-9]){re.escape(acronym)}s?(?![A-Za-z0-9])", original_text)) - 1) for acronym, owner in own_acronyms.items() if owner == concept.name)  # the definition itself is not a use
             # Two of a concept's own terms (its name or an alias) can overlap ("graph convolutional" inside "graph
             # convolutional network", "monte carlo" inside "Monte Carlo Method"): one mention is counted once, as the longer term.
             terms = [concept.name.lower(), *(alias.lower() for alias in _aliases(concept))]
