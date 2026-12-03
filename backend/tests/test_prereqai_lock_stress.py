@@ -65,3 +65,28 @@ def test_a_stale_reclaim_guard_is_cleared_and_a_fresh_one_is_respected(tmp_path,
     held = filelock.try_lock(name)  # ... and the next one reclaims the dead owner's lock
     assert held is not None
     held.release()
+
+
+def test_a_delete_pending_lock_name_is_busy_on_windows_not_an_error(tmp_path, monkeypatch):
+    """Windows answers `access denied` (not `file exists`) to an exclusive create of a name whose deletion is pending; that was the crash that failed 5 of 16 stress processes."""
+    from backend import filelock
+
+    monkeypatch.setenv(filelock.PORTABLE_ENV, "1")
+    real, refusals = filelock.open_private, [2]
+
+    def flaky(path, flags, *args, **kwargs):
+        if refusals[0] and str(path).endswith(".excl") and flags & os.O_EXCL:
+            refusals[0] -= 1
+            raise PermissionError(13, "Permission denied")
+        return real(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(filelock, "open_private", flaky)
+    monkeypatch.setattr(filelock, "_denied_means_busy", lambda: True)
+    target = tmp_path / "data.json"
+    with filelock.locked(target):  # two refusals are retried, then the lock is taken
+        assert refusals[0] == 0
+    refusals[0] = 1
+    monkeypatch.setattr(filelock, "_denied_means_busy", lambda: False)
+    with pytest.raises(PermissionError):  # elsewhere a refusal is a real error, not silently retried
+        with filelock.locked(target, timeout=2):
+            pass

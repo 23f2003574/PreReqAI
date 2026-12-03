@@ -213,6 +213,10 @@ def _reclaim_stale(path):
     guard = f"{path}.reclaim"
     try:
         descriptor = open_private(guard, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    except PermissionError:
+        if not _denied_means_busy():
+            raise
+        return False  # another contender is removing the guard: try again
     except FileExistsError:
         try:
             if time.time() - os.stat(guard).st_mtime > 10.0:  # a guard is held for microseconds: an old one was left by a process that died inside it
@@ -238,11 +242,20 @@ def _reclaim_stale(path):
             pass
 
 
+def _denied_means_busy():
+    """Whether a refused exclusive create (PermissionError) means "busy, try again" rather than a real permission problem: true on Windows, where a lock file that was just unlinked stays as a delete-pending name until its last handle closes."""
+    return os.name == "nt"
+
+
 def _try_excl(name):
     path = f"{name}.excl"
     for _ in range(3):
         try:
             descriptor = open_private(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        except PermissionError:
+            if not _denied_means_busy():
+                raise
+            return None  # Windows answers "access denied" for a name whose deletion is still pending: the lock is being released or reclaimed, so it is busy for now
         except FileExistsError:
             if _reclaim_stale(path):
                 continue
