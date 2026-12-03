@@ -35,7 +35,8 @@ MIN_ENTRIES = 5
 
 def author_year_entries(content: str) -> list:
     """[(number, text)] for the entries of an unnumbered author-year bibliography, numbered in order; [] when the text does not look like one (fewer than MIN_ENTRIES entries)."""
-    entries, current = [], []
+    entries: list = []
+    current: list = []
     for line in (raw.strip() for raw in content.splitlines()):
         if not line:
             continue

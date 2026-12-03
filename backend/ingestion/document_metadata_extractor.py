@@ -116,7 +116,7 @@ class DocumentMetadataExtractor:
         if not len(pdf):
             return ""
         lines = [line.strip() for line in clean_pdf_text(pdf[0].get_text()).splitlines() if line.strip()]
-        authors = []
+        authors: list = []
         for line in lines[1:12]:
             cleaned = re.sub(r"[*†‡§¶∗]", "", line).strip()
             names = [n.strip() for n in re.split(r",|\band\b|;", cleaned) if n.strip()]

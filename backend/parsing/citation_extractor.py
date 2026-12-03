@@ -46,7 +46,8 @@ def _surname(author: str) -> str:
 
 def author_year_index(paper: Paper) -> dict:
     """{(first author's surname, year): [(reference number, second author's surname or "")]} for the paper's bibliography entries that give authors and a year."""
-    index, parser = {}, ReferenceMetadataParser()
+    index: dict = {}
+    parser = ReferenceMetadataParser()
     for reference in paper.references:
         data = parser.parse(reference.raw_text)
         if data["authors"] and data["year"]:

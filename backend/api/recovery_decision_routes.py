@@ -132,7 +132,7 @@ def diagnose_recovery_decision(task_id: str):
 
 
 @router.get("/recovery-decision/readiness")
-def recovery_decision_readiness(task_id: str = None):
+def recovery_decision_readiness(task_id: str | None = None):
     """Deploy/CI readiness gate (#13): composes configuration validation
     (#12), dependency diagnostics (#7), and -- when task_id is given --
     that task's lifecycle health (#6) into one ready/blocked verdict.

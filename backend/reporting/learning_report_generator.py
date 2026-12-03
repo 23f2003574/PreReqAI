@@ -157,7 +157,7 @@ class LearningReportGenerator:
             content = sections.get(equation.section, "")
             expression = equation.expression.lower()
             at = content.find(expression)
-            if at < 0 and getattr(equation, "anchor", ""):  # an equation rebuilt from the layout: its first piece is where the section's text has it
+            if at < 0 and (getattr(equation, "anchor", None) or ""):  # an equation rebuilt from the layout: its first piece is where the section's text has it
                 def plain(text):  # the layout has the real minus sign where the text layer has a hyphen
                     return " ".join(text.lower().replace("\u2212", "-").split())
 

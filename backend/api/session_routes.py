@@ -290,7 +290,7 @@ def study_calendar_ics(session_id: str, deadline: str | None = None, hours_per_d
     if not isinstance(found, tuple):
         return found
     try:
-        text = study_calendar.to_ics(found[1], title=f"Study plan: {session_manager.get(session_id).paper_title}", timezone_name=found[2], start_at=found[3])
+        text = study_calendar.to_ics(found[1], title=f"Study plan: {getattr(session_manager.get(session_id), 'paper_title', session_id)}", timezone_name=found[2], start_at=found[3])
     except study_calendar.CalendarError as error:
         return failure_response(422, "calendar", str(error), hint="Use an IANA time zone name such as UTC or Europe/Berlin.")
     return CalendarMarkdown(text, headers={"Content-Disposition": 'attachment; filename="study-plan.ics"'})

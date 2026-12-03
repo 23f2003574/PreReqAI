@@ -216,7 +216,7 @@ class RuleBasedConceptDetector:
     def detect(
         self,
         paper: Paper,
-        context_text: str = None,
+        context_text: str | None = None,
     ) -> Paper:
 
         paper.concepts.clear()
@@ -358,7 +358,7 @@ def section_mentions(paper):
     return found
 
 
-_SECTION_CACHE = {}
+_SECTION_CACHE: dict = {}
 
 
 def _section_mentions(paper):

@@ -15,7 +15,7 @@ BASE_SUBJECTS = frozenset({"Linear Algebra", "Probability", "Calculus", "Informa
 # Prerequisites the planner has curated study hours for; a concept-to-concept edge may point at any registry concept (the plan gives it a stated estimate, see prerequisite_learning_planner).
 HOURS_SUBJECTS = BASE_SUBJECTS | {"Attention", "Transformer", "Markov Decision Process"}
 MAINTAINERS = "curated by maintainers"
-_cache = {}
+_cache: dict = {}
 
 
 class GraphError(ValueError):

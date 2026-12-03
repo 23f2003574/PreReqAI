@@ -9,7 +9,7 @@ Failure: HTTP error status with {"status": "failure", "stage", "detail", "error"
 unaffected; the lower-level pipeline return types are not changed.
 """
 
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -80,7 +80,7 @@ def success_body(feature: str, stage: str, warnings=(), **output) -> dict:
     return {"status": SUCCESS, "feature": feature, "stage": stage, "warnings": list(warnings), **output}
 
 
-def failure_body(stage: str, message: str, error=None, hint: str = None) -> dict:
+def failure_body(stage: str, message: str, error=None, hint: str | None = None) -> dict:
     """A failure in the public envelope. `stage` is the stage that failed;
     `error` is the underlying exception, if there is one."""
     return Outcome({
@@ -108,12 +108,12 @@ def _category(error):
     return categorise(error)
 
 
-def cancelled_body(stage: str, message: str, hint: str = None) -> dict:
+def cancelled_body(stage: str, message: str, hint: str | None = None) -> dict:
     """The envelope of a run that was cancelled before it finished."""
     return {"status": CANCELLED, "stage": stage, "detail": message, "error": None, "hint": hint, "warnings": []}
 
 
-def limit_exceeded_body(stage: str, message: str, hint: str = None) -> dict:
+def limit_exceeded_body(stage: str, message: str, hint: str | None = None) -> dict:
     """The envelope of a run stopped because it hit a configured resource limit."""
     return {
         "status": LIMIT_EXCEEDED, "stage": stage, "detail": message,
@@ -121,7 +121,7 @@ def limit_exceeded_body(stage: str, message: str, hint: str = None) -> dict:
     }
 
 
-def timeout_body(stage: str, message: str, error=None, hint: str = None) -> dict:
+def timeout_body(stage: str, message: str, error=None, hint: str | None = None) -> dict:
     """The envelope of a run stopped because an operation timed out."""
     return Outcome({
         "status": TIMEOUT, "stage": stage, "detail": message,
@@ -131,7 +131,7 @@ def timeout_body(stage: str, message: str, error=None, hint: str = None) -> dict
     }, "timeout")
 
 
-def failure_response(status_code: int, stage: str, message: str, error=None, hint: str = None) -> JSONResponse:
+def failure_response(status_code: int, stage: str, message: str, error=None, hint: str | None = None) -> JSONResponse:
     """failure_body() as an HTTP error response."""
     return JSONResponse(status_code=status_code, content=failure_body(stage, message, error, hint))
 
@@ -149,11 +149,11 @@ class FailureEnvelope(BaseModel):
 
 # REQUEST_FAILURES (on the routers) and ANALYSIS_FAILURES (on analyze) are declared so /openapi.json describes the error bodies the endpoints really return (not FastAPI's default
 # validation-error shape for 422).
-REQUEST_FAILURES = {
+REQUEST_FAILURES: dict[int | str, dict[str, Any]] = {
     404: {"model": FailureEnvelope, "description": "Unknown session"},
     422: {"model": FailureEnvelope, "description": "Invalid request"},
 }
-ANALYSIS_FAILURES = {
+ANALYSIS_FAILURES: dict[int | str, dict[str, Any]] = {
     400: {"model": FailureEnvelope, "description": "The paper could not be read, downloaded or analysed"},
     409: {"model": FailureEnvelope, "description": "The analysis was cancelled"},
     413: {"model": FailureEnvelope, "description": "A size or time limit was exceeded (status limit_exceeded)"},

@@ -65,7 +65,7 @@ class PrerequisiteDetector:
 
         # A prerequisite needed by several concepts is listed once, and its reason names every concept that
         # needs it (not only the first one found), so the learner sees how much of the paper depends on it.
-        needed_by = {}
+        needed_by: dict = {}
         subject_driven = set()  # prerequisites some rule that is not a concept-to-concept edge asks for
         cited_only = self._cited_only(paper)  # concepts that appear only where the paper discusses other work: they are named, not used, so they do not make anything a prerequisite
         from backend.prerequisites import concept_roles
@@ -133,7 +133,7 @@ class PrerequisiteDetector:
         total = sum(1 for concept in paper.concepts if rules.get(concept.name) and concept.name not in cited_only)
 
         # Where each dependent concept is discussed: its sections, and the instructional ones among them (from the paper's own paragraphs).
-        where = {}
+        where: dict = {}
         if paper.concepts and getattr(paper, "paragraphs", None):
             from backend.concepts.rule_based_concept_detector import section_mentions
             from backend.prerequisites.missing_prerequisite_analyzer import section_role, section_roles
@@ -164,8 +164,8 @@ class PrerequisiteDetector:
                                            item["concept"] in ambiguous, item["relation"] == "indirect")
                 graded.append((grade, item["relation"] == "direct"))
                 reasons.append(f"{item['concept']}: {why}")
-            direct = occurrences[prerequisite] if prerequisite in occurrences else direct_subject_mentions(paper, prerequisite)
-            strength, direct_reason = grade_with_direct_mentions(grade_prerequisite(graded), direct, prerequisite)
+            direct_count = occurrences[prerequisite] if prerequisite in occurrences else direct_subject_mentions(paper, prerequisite)
+            strength, direct_reason = grade_with_direct_mentions(grade_prerequisite(graded), direct_count, prerequisite)
             reasons.append(direct_reason)
 
             paper.prerequisites.append(

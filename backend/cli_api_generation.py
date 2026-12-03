@@ -2,6 +2,7 @@
 FastAPI project) and `check` (health of a generated project). The recovery-decision
 commands live in backend/cli.py, which registers and dispatches these."""
 
+from typing import Any, cast
 import json
 import sys
 
@@ -168,7 +169,7 @@ def run_api_generation_generate(args) -> int:
         _cli_stage("preflight", progress, _preflight, config)
         draft = _cli_stage("input", progress, _load_draft, args.draft)
         application = generate_application(
-            _LoadedDraftSource(draft), draft, config=config, dry_run=args.dry_run,
+            cast(Any, _LoadedDraftSource(draft)), draft, config=config, dry_run=args.dry_run,
             progress=lambda stage, status: progress(stage, status) if stage not in ("configuration", "preflight") else None,
         )
     except Exception as error:  # never leak a composed service's internals as a stack trace by default

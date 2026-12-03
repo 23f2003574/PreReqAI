@@ -23,8 +23,8 @@ METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
 ERROR_CATEGORIES = ("timeout", "input_limit", "resource_limit", "worker_failure", "invalid_input", "cancelled", "dependency", "internal", "none")
 ROUTE_CLASSES = ("analyze", "question", "import", "diagnostic", "quiz_answer", "review_grade", "plan_start")
 _lock = threading.Lock()
-_counters = {}  # (metric, ((label, value), ...)) -> number
-_histograms = {}  # metric -> [bucket counts..., +Inf count, sum]
+_counters: dict = {}  # (metric, ((label, value), ...)) -> number
+_histograms: dict = {}  # metric -> [bucket counts..., +Inf count, sum]
 
 
 DIR_ENV, FLUSH_SECONDS, FORMAT = "PREREQAI_METRICS_DIR", 0.5, "prereqai-metrics-v1"

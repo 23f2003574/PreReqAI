@@ -119,7 +119,7 @@ def absolute_retrieval_checks(checks, report, floors):
             _check(checks, "retrieval_real", f"hybrid_recall:{paper_id}", row["recall_at_k"], floor, f"{paper_id}: {row['questions']} questions, recall@{report['k']} {row['recall_at_k']}, MRR {row['mrr']}; {detail}")
 
 
-_PAPERS = {}
+_PAPERS: dict = {}
 
 
 def _real_papers(paper_ids):

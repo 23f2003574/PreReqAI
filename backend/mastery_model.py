@@ -76,7 +76,7 @@ def last_block_start(times):
     return start
 
 
-_LEVELS = {}
+_LEVELS: dict = {}
 
 
 def difficulty_of(question_id, difficulties=None):

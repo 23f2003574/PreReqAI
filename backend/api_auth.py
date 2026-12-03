@@ -29,7 +29,7 @@ _log = logging.getLogger("prereqai.security")
 MAX_FAILURES_ENV, WINDOW_ENV = "PREREQAI_AUTH_MAX_FAILURES", "PREREQAI_AUTH_LOCKOUT_SECONDS"
 DEFAULT_MAX_FAILURES, DEFAULT_WINDOW, MAX_CLIENTS = 10, 60.0, 1024
 DIR_ENV = "PREREQAI_AUTH_DIR"  # where the failure counters shared by the worker processes are kept (default: a per-user prereqai-auth-* folder of the temporary directory)
-_failures = {}  # the counters of this process, used only when the shared file cannot be: key -> (failures in the current window, when the window started)
+_failures: dict = {}  # the counters of this process, used only when the shared file cannot be: key -> (failures in the current window, when the window started)
 _failures_lock = threading.Lock()
 _clock = time.time  # wall-clock seconds: the window must mean the same in every process (replaced in tests)
 
@@ -326,7 +326,7 @@ class ApiTokenMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
-_warned_sockets = set()
+_warned_sockets: set = set()
 
 
 def _warn_exposed_socket(scope):

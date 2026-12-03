@@ -125,7 +125,7 @@ def _slug(name):
 RECORDS = [{"id": f"{_slug(concept)}-{number}", "concept": concept, "text": text, "remediation": remediation, "provenance": PROVENANCE, "reviewed": False}
            for concept, rows in _SOURCE.items() for number, (text, remediation) in enumerate(rows, 1)]
 BY_ID = {record["id"]: record for record in RECORDS}
-BY_CONCEPT = {}
+BY_CONCEPT: dict = {}
 for _record in RECORDS:
     BY_CONCEPT.setdefault(_record["concept"], []).append(_record)
 

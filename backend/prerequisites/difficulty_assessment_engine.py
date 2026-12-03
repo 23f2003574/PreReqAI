@@ -36,7 +36,7 @@ def prerequisite_effort(paper) -> list:
     the planner's table; a concept without a valid curated estimate counts at the planner's fallback (curated is False), never as 0.
     Largest contributors first: essential before supporting, then more hours, then name."""
     importance = {p.concept: p.importance for p in getattr(paper, "prerequisites", [])}
-    todo = {}
+    todo: dict = {}
     for item in paper.missing_prerequisites:
         if not item.satisfied:
             hours = PrerequisiteLearningPlanner.STUDY_TIME.get(item.concept)

@@ -19,7 +19,7 @@ from .base_source_resolver import (
 # Set by the analysis pipeline for the duration of a run: a callable that raises when the run was cancelled or ran out of time.
 # The download retry loop calls it before each retry, so a time limit (--max-seconds) is not outlasted by the retry delays
 # and repeated 60-second attempts of a download that is failing.
-RETRY_CHECKPOINT = contextvars.ContextVar("prereqai_retry_checkpoint", default=None)
+RETRY_CHECKPOINT: contextvars.ContextVar = contextvars.ContextVar("prereqai_retry_checkpoint", default=None)
 
 # Set by the platform for the duration of a run: a dict whose "download_retries" counts the transient download failures that
 # were retried (arXiv and DOI), so a flaky source shows up in --diagnose instead of only as a slow stage. Counts only.

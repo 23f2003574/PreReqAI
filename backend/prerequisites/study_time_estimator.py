@@ -51,7 +51,9 @@ def schedule_order(steps, importance) -> list:
 
     rules, planned = PrerequisiteDetector.PREREQUISITE_RULES, {step.concept for step in steps}
     needs = {step.concept: _needs(step.concept, rules) & planned for step in steps}
-    remaining, done, ordered = list(steps), set(), []
+    remaining = list(steps)
+    done: set = set()
+    ordered: list = []
     while remaining:
         ready = [step for step in remaining if needs[step.concept] <= done] or remaining[:1]
         pick = next((step for step in ready if importance.get(step.concept) == "essential"), ready[0])
@@ -64,7 +66,9 @@ def schedule_order(steps, importance) -> list:
 def build_schedule(steps, hours_per_day, importance=None) -> list:
     """[{day, hours, items: [{concept, hours}]}]: the steps' own estimated hours filled into days of `hours_per_day`; a step that
     does not fit the rest of a day continues on the next one."""
-    days, items, room = [], [], hours_per_day
+    days: list = []
+    items: list = []
+    room = hours_per_day
     for step in schedule_order(steps, importance or {}):
         left = step.estimated_hours
         while left > 1e-9:

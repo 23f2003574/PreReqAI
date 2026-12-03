@@ -18,7 +18,7 @@ class TableExtractor:
         paper: Paper,
     ) -> Paper:
 
-        tables = []
+        tables: list = []
 
         drawn_pages = self._pages_with_table_edges(pdf_path)
 

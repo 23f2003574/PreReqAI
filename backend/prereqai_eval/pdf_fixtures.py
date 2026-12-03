@@ -94,7 +94,8 @@ def build_pdf(fixture, path):
     """Write one fixture as a PDF at `path`: running header and page number on every page, text laid out in one or two columns."""
     import pymupdf  # imported here so the module can be read without PyMuPDF; the caller reports a missing library
 
-    document, width, height = pymupdf.open(), *PAGE
+    document = pymupdf.open()
+    width, height = PAGE
     columns, cursor = fixture["columns"], {"page": None, "column": 0, "y": TOP}
     left = [50] if columns == 1 else [50, 315]
     chars = 92 if columns == 1 else 40

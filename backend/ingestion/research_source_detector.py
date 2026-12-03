@@ -116,11 +116,11 @@ class ResearchSourceDetector:
 
         id_match = ARXIV_ID_PATTERN.fullmatch(source)
 
-        if arxiv_match or id_match:
+        if match := (arxiv_match or id_match):
 
             return ResearchSource(
                 source_type="arxiv",
-                identifier=(arxiv_match or id_match).group(1),
+                identifier=match.group(1),
                 original_input=source,
             )
 

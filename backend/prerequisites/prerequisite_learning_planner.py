@@ -130,7 +130,8 @@ class PrerequisiteLearningPlanner:
         plan_names = {p.concept for p in missing}
         closure = {name: self._closure(name, needs) & plan_names - {name} for name in plan_names}
         key = {name: (self.STUDY_ORDER.get(name, 12 + self._depth(name, needs)), name) for name in plan_names}
-        ordered, placed = [], set()
+        ordered: list = []
+        placed: set = set()
         while len(ordered) < len(plan_names):  # a topological order: a step comes after every step of this plan it builds on; the curated order (then the depth in the graph, then the name) breaks ties
             ready = [name for name in plan_names - placed if closure[name] <= placed]
             name = min(ready or plan_names - placed, key=lambda n: key[n])  # a dependency cycle cannot happen in a validated graph; if one did, the plan still completes

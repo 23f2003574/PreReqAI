@@ -286,4 +286,4 @@ def _openapi_schema():
     return schema
 
 
-app.openapi = _openapi_schema
+app.openapi = _openapi_schema  # type: ignore[method-assign]  # FastAPI's documented way to customise the schema

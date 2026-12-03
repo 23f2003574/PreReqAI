@@ -57,7 +57,7 @@ class ParagraphSegmenter:
 
         for section in paper.sections:
 
-            chunks = []
+            chunks: list = []
             for chunk in PARAGRAPH_SPLIT_PATTERN.split(section.content.strip()):
                 if not chunk.strip():
                     continue

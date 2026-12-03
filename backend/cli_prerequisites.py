@@ -3,6 +3,7 @@ workflow as POST /api/prerequisites/analyze by calling the same platform
 method (PreReqAIPlatform.analyze), so the CLI and the API cannot diverge.
 The platform is imported when the command runs, keeping other commands fast."""
 
+from typing import Any, cast
 import argparse
 import json
 import math
@@ -564,7 +565,11 @@ def run_prerequisites_analyze(args, platform=None) -> int:
     limits = _limits_from(args)
     cancelled = threading.Event()
     try:  # Ctrl-C asks the analysis to stop before its next stage; a second Ctrl-C interrupts immediately
-        previous = signal.signal(signal.SIGINT, lambda *_: (cancelled.set(), signal.signal(signal.SIGINT, signal.default_int_handler)))
+        def _on_interrupt(*_):
+            cancelled.set()
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+
+        previous = signal.signal(signal.SIGINT, _on_interrupt)
     except ValueError:  # not the main thread: no handler, cancellation is only available to library callers
         previous = None
     try:
@@ -778,7 +783,7 @@ def run_prerequisites_ask(args, platform=None) -> int:
         return _ask_failed(args, EXIT_USAGE, lambda failure_body: failure_body("input", f"Unknown topic: {args.topic!r}", hint=problem),
                            f"error: unknown topic: {args.topic!r}", f"  hint: {problem}")
     try:
-        result = platform.learning.answer(session=session, paper=session.paper, question=args.question,
+        result = platform.learning.answer(session=session, paper=cast(Any, session).paper, question=args.question,
                                           mode=TutorMode.INTUITION, topic=topic)
     except Exception as exc:  # same envelope idea as the API: one readable line, never a traceback
         return _ask_failed(args, EXIT_FAILURE, lambda failure_body, exc=exc: failure_body("question", f"Failed to answer the question: {exc}", error=exc),

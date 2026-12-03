@@ -49,7 +49,7 @@ def _query(paper, question):
     return query
 
 
-_INDEXES = {}  # id(paper) -> (weak reference to the paper, index); a paper is not hashable, so it is keyed by identity and the entry goes when the paper does
+_INDEXES: dict = {}  # id(paper) -> (weak reference to the paper, index); a paper is not hashable, so it is keyed by identity and the entry goes when the paper does
 
 
 def _index(paper):

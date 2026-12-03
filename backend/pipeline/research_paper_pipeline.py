@@ -366,10 +366,10 @@ class ResearchPaperPipeline:
         except Exception as exc:
 
             # What finished before the failure, for diagnostics; the exception itself is unchanged.
-            exc.stage_timings = dict(timer.stages)
+            setattr(exc, "stage_timings", dict(timer.stages))
 
             # The stage that was running when it failed (None: between stages, e.g. cancelled).
-            exc.failed_stage = timer.current
+            setattr(exc, "failed_stage", timer.current)
 
             raise
 
@@ -385,7 +385,7 @@ class ResearchPaperPipeline:
         isolated=None,
     ) -> PipelineResult:
 
-        context = {"file_path": file_path}
+        context: dict = {"file_path": file_path}
 
         for stage, component, method, inputs, output in _STAGES:
 
@@ -414,7 +414,7 @@ class ResearchPaperPipeline:
             context[output] = value
 
             # a downloaded paper (arXiv/DOI) only exists after this stage: the file size limit applies to it too
-            if stage == "source_resolver" and max_file_bytes is not None and os.path.isfile(value) \
+            if stage == "source_resolver" and max_file_bytes is not None and isinstance(value, str) and os.path.isfile(value) \
                     and os.path.getsize(value) > max_file_bytes:
 
                 raise PaperTooLarge(f"The paper is larger than the limit of {max_file_bytes} bytes.")

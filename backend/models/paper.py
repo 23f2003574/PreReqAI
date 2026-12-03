@@ -239,6 +239,7 @@ class Paper:
     experiments: list[Experiment] = field(default_factory=list)
 
     related_papers: list[RelatedPaper] = field(default_factory=list)
+    domain_abstained = False  # set by the concept detector for a document it judges not to be machine learning (a plain attribute, not a dataclass field: it is not saved)
 
     paragraphs: list[Paragraph] = field(default_factory=list)
 

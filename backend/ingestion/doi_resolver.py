@@ -19,6 +19,11 @@ ARXIV_DOI_PATTERN = re.compile(
 )
 
 
+def _is_global(address) -> bool:
+    """Whether one resolved address (a text such as "2001:db8::1%eth0", or an integer) is a public one."""
+    return ipaddress.ip_address(address if isinstance(address, int) else address.split("%")[0]).is_global
+
+
 def is_public_https_url(url: str) -> bool:
     """Whether `url` is an https URL whose host resolves only to public addresses. The PDF link comes from
     third-party metadata (and a DOI can arrive over HTTP), so the server must not be steered to loopback,
@@ -38,7 +43,7 @@ def is_public_https_url(url: str) -> bool:
 
         return False
 
-    return bool(addresses) and all(ipaddress.ip_address(address.split("%")[0]).is_global for address in addresses)
+    return bool(addresses) and all(_is_global(address) for address in addresses)
 
 
 class DoiResolver(ArxivResolver):

@@ -18,7 +18,7 @@ from backend.private_dir import private_dir
 SLOTS_ENV, DIR_ENV = "PREREQAI_MAX_CONCURRENT_ANALYSES", "PREREQAI_SLOTS_DIR"
 RETRY_AFTER_SECONDS = 5
 _lock = threading.Lock()
-_held = []  # open slot files this process holds, one per running analysis
+_held: list = []  # open slot files this process holds, one per running analysis
 
 
 def limit():

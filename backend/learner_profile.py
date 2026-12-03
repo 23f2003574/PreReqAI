@@ -164,7 +164,7 @@ def parse_full(raw):
 
 
 _CACHE_LIMIT = 32
-_cache = {}  # resolved path -> (file signature, parsed profile)
+_cache: dict = {}  # resolved path -> (file signature, parsed profile)
 _cache_lock = threading.Lock()
 cache_stats = {"hits": 0, "parses": 0}
 

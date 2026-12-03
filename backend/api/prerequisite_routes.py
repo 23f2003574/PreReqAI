@@ -2,6 +2,7 @@ import json
 import math
 import os
 import tempfile
+from typing import Any, cast
 from pathlib import Path
 
 from fastapi import (
@@ -158,8 +159,8 @@ def _analyze_upload(paper: UploadFile, known: list[str], studied: list[str], dia
                 labels=HTTP_FIELD_LABELS,
                 **({'limits': limits} if (limits := _server_limits()) else {}),
                 **({'diagnostics': True} if diagnostics else {}),
-                **({'known': known} if known else {}),
-                **({'studied': studied} if studied else {}),
+                **cast(Any, {'known': known} if known else {}),
+                **cast(Any, {'studied': studied} if studied else {}),
                 **({'hours_per_day': hours_per_day} if hours_per_day is not None else {}),
             )
         finally:
@@ -199,8 +200,8 @@ def _analyze_source(source: str, known: list[str], studied: list[str], diagnosti
         labels=HTTP_FIELD_LABELS,
         **({'limits': limits} if (limits := _server_limits()) else {}),
         **({'diagnostics': True} if diagnostics else {}),
-        **({'known': known} if known else {}),
-        **({'studied': studied} if studied else {}),
+        **cast(Any, {'known': known} if known else {}),
+        **cast(Any, {'studied': studied} if studied else {}),
             **({'hours_per_day': hours_per_day} if hours_per_day is not None else {}),
     )
 

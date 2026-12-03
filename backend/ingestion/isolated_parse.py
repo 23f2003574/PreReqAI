@@ -20,7 +20,7 @@ from .pdf_guard import EXIT_MEMORY, ROOT, PdfGuardError, _kill, _setting, limits
 
 ISOLATED = ContextVar("prereqai_isolated_parse", default=False)  # set by the upload route for the request's analysis
 DEFAULT_PIXELS, DEFAULT_SECONDS, DEFAULT_OUTPUT_MB = 200_000_000, 600.0, 256
-_REPAIRED = {}
+_REPAIRED: dict = {}
 
 
 def enabled():
@@ -112,16 +112,16 @@ def _run_worker(path, ocr_seconds=None, command=None, seconds=None):
     if process.returncode == 0 and result.get("ok"):
         return {"document": session_codec.decode(result["document"]), "figures": session_codec.decode(result["figures"]), "tables": session_codec.decode(result["tables"]),
                 "repaired": bool(result.get("repaired")), "limits_applied": result.get("limits_applied", {})}
-    error = result.get("error")
-    if error in ("too_many_pages", "page_too_large"):
-        raise PdfGuardError(error, result.get("message", "this PDF is over a limit"))
-    if process.returncode == EXIT_MEMORY or error == "memory":
+    failure = result.get("error")
+    if failure in ("too_many_pages", "page_too_large"):
+        raise PdfGuardError(failure, result.get("message", "this PDF is over a limit"))
+    if process.returncode == EXIT_MEMORY or failure == "memory":
         raise PdfGuardError("resource_exhausted", f"reading this PDF needed more than {memory} MB of memory and was stopped")
-    if error == "output_too_large":
+    if failure == "output_too_large":
         raise PdfGuardError("resource_exhausted", "the text and structure of this PDF are larger than the limit and it was stopped")
-    if error == "password_protected":
+    if failure == "password_protected":
         raise PdfGuardError("worker_failed", "this PDF is password-protected, so it cannot be read (remove the password, for example by printing it to a new PDF, and upload that)", category="invalid_input")
-    if error == "unreadable":
+    if failure == "unreadable":
         raise PdfGuardError("worker_failed", f"this file could not be read as a PDF ({result.get('detail', 'unreadable')})", category="invalid_input")
     detail = f"exit status {process.returncode}" if process.returncode >= 0 else f"killed by signal {-process.returncode}"
     raise PdfGuardError("worker_failed", f"the PDF worker stopped unexpectedly ({detail}); the file may be damaged or hostile")

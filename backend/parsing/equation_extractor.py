@@ -84,7 +84,7 @@ class EquationExtractor:
 
     def extract(self, paper: Paper) -> Paper:
 
-        equations = []
+        equations: list = []
 
         equation_counter = 1
 

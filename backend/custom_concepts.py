@@ -18,7 +18,7 @@ MAX_PREREQUISITES = 20
 ENV = "PREREQAI_CUSTOM_CONCEPTS"
 MAX_CONCEPTS, MAX_NAME = 500, 80
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9 \-/']{2,79}")
-_cache = {}
+_cache: dict = {}
 _guard = threading.Lock()
 
 

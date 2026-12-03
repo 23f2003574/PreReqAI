@@ -66,11 +66,12 @@ class KnowledgeGraph:
     def _prerequisite_route(self, start: str, goal: str) -> list[str] | None:
         """The nodes from `start` to `goal` (both included) along existing "depends_on" edges, or None when there is no route."""
 
-        parents, pending = {start: None}, [start]
+        parents: dict[str, str | None] = {start: None}
+        pending = [start]
 
         while pending:
 
-            node = pending.pop()
+            node: str | None = pending.pop()
 
             if node == goal:
 

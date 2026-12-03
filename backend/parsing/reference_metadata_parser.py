@@ -76,6 +76,7 @@ class ReferenceMetadataParser:
 
         raw_text = _LABEL.sub("", _LINE_BREAK_HYPHEN.sub("-", " ".join(raw_text.split())))
 
+        year: int | None
         styled = _AUTHOR_YEAR.match(raw_text)
         if styled and len(styled.group("authors")) < 400 and not re.search(r"\bIn\b|Proceedings", styled.group("authors")) and not _sentence_break(styled.group("authors")):
             # "Authors. 2019. Title. Venue." : the year closes the author list, the title is the first sentence after it
@@ -119,7 +120,7 @@ class ReferenceMetadataParser:
 
         segment = re.sub(r"\bet al\.?", "", segment.replace(" and ", ", "))
 
-        authors = []
+        authors: list = []
         for author in (part.strip() for part in segment.split(",")):
             if not author:
                 continue

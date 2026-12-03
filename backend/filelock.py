@@ -18,11 +18,11 @@ from backend.private_dir import open_private, private_dir
 try:
     import fcntl
 except ImportError:  # Windows
-    fcntl = None
+    fcntl = None  # type: ignore[assignment]
 try:
     import msvcrt
 except ImportError:  # POSIX
-    msvcrt = None
+    msvcrt = None  # type: ignore[assignment]
 
 MSVCRT_LOCK_OFFSET = 1 << 20  # where the Windows byte-range lock is taken (see _try_os_lock)
 PORTABLE_ENV = "PREREQAI_PORTABLE_LOCKS"  # 1 forces the lock-file backend below (a system without flock or msvcrt uses it by itself)
@@ -31,7 +31,7 @@ _log = logging.getLogger("prereqai.filelock")
 DEFAULT_TIMEOUT = 30.0
 _POLL = 0.01
 _registry_guard = threading.Lock()
-_thread_locks = {}  # lock file path -> [RLock, depth owned by the current holder, open file or None]
+_thread_locks: dict = {}  # lock file path -> [RLock, depth owned by the current holder, open file or None]
 
 
 class LockTimeout(OSError):
@@ -80,7 +80,7 @@ try:  # imported here, not inside the probe: the tests replace os.name, and ctyp
     import ctypes
     from ctypes import wintypes
 except ImportError:  # a Python built without ctypes: the Windows probe is then unavailable and every process counts as alive
-    ctypes = wintypes = None
+    ctypes = wintypes = None  # type: ignore[assignment]
 
 def replace_file(source, target, attempts=60):
     """os.replace that survives Windows' refusal (PermissionError, 'access denied') while another process has the target open for reading: it retries for about two seconds, then raises. On POSIX it is os.replace."""
