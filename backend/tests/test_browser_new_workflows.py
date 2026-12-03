@@ -431,11 +431,12 @@ def test_my_data_says_so_when_the_token_is_not_accepted_and_works_with_a_good_on
     process, url = _launch(tmp_path / "sessions", PREREQAI_API_TOKEN="mine-token-1")
     try:
         context, page = open_page(browser, url)
-        answers = iter(["wrong-token", "mine-token-1"])
-        page.on("dialog", lambda dialog: dialog.accept(next(answers, "mine-token-1")))
+        good = []  # the page also asks for a token when it lists the history on load: every prompt gets the wrong one until the panel has said so
+        page.on("dialog", lambda dialog: dialog.accept("mine-token-1" if good else "wrong-token"))
         page.click("#exportMine")
         page.wait_for_function("document.querySelector('#mydataMsg').innerText.includes('not accepted')")
         assert page.evaluate("sessionStorage.getItem('prereqaiToken')") is None
+        good.append(True)
         with page.expect_download():
             page.click("#exportMine")
         assert page.evaluate("sessionStorage.getItem('prereqaiToken')") == "mine-token-1"
