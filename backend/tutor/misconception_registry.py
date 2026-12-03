@@ -1,32 +1,4 @@
-COMMON_MISCONCEPTIONS = {
+"""The misconception texts the tutor and the diagnostic know for each concept, derived from the structured records of `misconceptions.py` (id, remediation, provenance: AI-written, not human-reviewed)."""
+from .misconceptions import BY_CONCEPT
 
-    "Attention": [
-
-        "Attention stores long-term memory.",
-
-        "Attention replaces every neural network layer.",
-
-        "Attention is the same as self-attention.",
-    ],
-
-    "Transformer": [
-
-        "Transformers do not use sequential information.",
-
-        "Transformers completely eliminate positional information.",
-    ],
-
-    "Softmax": [
-
-        "Softmax always chooses the correct class.",
-
-        "Softmax is a loss function.",
-    ],
-
-    "Graph Neural Network": [
-
-        "Every graph requires a Graph Neural Network.",
-
-        "GNNs ignore edge information.",
-    ],
-}
+COMMON_MISCONCEPTIONS = {concept: [record["text"] for record in records] for concept, records in BY_CONCEPT.items()}

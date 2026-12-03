@@ -17,6 +17,9 @@ REMEDIATE_P = 0.5  # low lifetime accuracy asks for more time only while the mas
 REFRESH_FACTOR = 0.5  # a lapsed concept was once demonstrated, so a refresh takes half the original study time (a stated heuristic)
 
 
+REPEATED_MISCONCEPTION = 2  # the same misconception chosen this many times changes the plan
+
+
 def evidence_from_attempts(attempts):
     """{concept: {graded, correct, distinct_correct, high_confidence_wrong, missed: [question ids]}} from the assessed attempts only."""
     found, per_concept = {}, {}
@@ -24,7 +27,7 @@ def evidence_from_attempts(attempts):
         if not attempt.get("graded"):
             continue
         per_concept.setdefault(attempt["concept"], []).append(attempt)
-        entry = found.setdefault(attempt["concept"], {"graded": 0, "correct": 0, "correct_questions": set(), "high_confidence_wrong": 0, "missed": []})
+        entry = found.setdefault(attempt["concept"], {"graded": 0, "correct": 0, "correct_questions": set(), "high_confidence_wrong": 0, "missed": [], "misconceptions": {}})
         entry["graded"] += 1
         if attempt["correct"]:
             entry["correct"] += 1
@@ -32,6 +35,8 @@ def evidence_from_attempts(attempts):
         else:
             entry["missed"].append(attempt["question_id"])
             entry["high_confidence_wrong"] += attempt.get("confidence") == "high"
+            if attempt.get("misconception"):
+                entry["misconceptions"][attempt["misconception"]] = entry["misconceptions"].get(attempt["misconception"], 0) + 1
     for entry in found.values():
         entry["distinct_correct"] = len(entry.pop("correct_questions"))
         entry["missed"] = list(dict.fromkeys(entry["missed"]))
@@ -81,7 +86,15 @@ def profile_quiz(session):
     return None if problem else profile["quiz"]
 
 
-def _remediation(question_ids):
+def repeated_misconceptions(evidence):
+    """[(record, times)] for the misconceptions the learner chose at least REPEATED_MISCONCEPTION times (most often first): the same wrong belief, not scattered slips."""
+    from backend.tutor import misconceptions
+
+    found = [(misconceptions.BY_ID[i], n) for i, n in ((evidence or {}).get("misconceptions") or {}).items() if n >= REPEATED_MISCONCEPTION and i in misconceptions.BY_ID]
+    return sorted(found, key=lambda pair: (-pair[1], pair[0]["id"]))
+
+
+def _remediation(question_ids, evidence=None):
     from backend.tutor.quiz_bank import QUIZ_EXPLANATIONS
     from backend.tutor.quiz_session import QuizError, _lookup
 
@@ -92,6 +105,8 @@ def _remediation(question_ids):
         except QuizError:
             continue
         items.append({"question_id": identifier, "question": item["question"], "answer": item["answer"], "explanation": QUIZ_EXPLANATIONS.get((concept, item["question"]), "")})
+    for record, times in repeated_misconceptions(evidence):  # the correction of a belief chosen again and again comes first
+        items.insert(0, {"misconception_id": record["id"], "misconception": record["text"], "times_chosen": times, "correction": record["remediation"], "provenance": record["provenance"], "reviewed": record["reviewed"]})
     return items
 
 
@@ -106,6 +121,10 @@ def decide(concept, hours, evidence):
         return "keep", 1.0, "No assessed answers yet: the plan is unchanged. Answer a few diagnostic questions to adapt it."
     graded, correct, accuracy = evidence["graded"], evidence["correct"], evidence["correct"] / evidence["graded"]
     summary = f"{correct} of {graded} assessed answers correct" + (" in your learner profile (earlier sessions)" if evidence.get("source") == "profile" else "")
+    repeated = repeated_misconceptions(evidence)
+    if repeated:
+        record, times = repeated[0]
+        return "remediate", REMEDIATE_FACTOR, f"{summary}; you chose the same wrong idea {times} times (\"{record['text']}\"; {record['remediation']}): more time is planned and its correction is listed first (a hypothesis from your choices, written by an AI and not human-reviewed)."
     if evidence["high_confidence_wrong"] >= 2 or (graded >= 2 and accuracy <= REMEDIATE_ACCURACY and evidence.get("p_mastery", 0.0) < REMEDIATE_P):
         why = f"{summary}" + (f", {evidence['high_confidence_wrong']} of the misses with high confidence" if evidence["high_confidence_wrong"] else "")
         return "remediate", REMEDIATE_FACTOR, f"{why}: more time is planned and the questions you missed are listed to review."
@@ -145,7 +164,7 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
         if overridden:
             adjusted = original
         if action == "remediate" and not overridden:
-            remediation[step.concept] = _remediation(evidence[step.concept]["missed"])
+            remediation[step.concept] = _remediation(evidence[step.concept]["missed"], evidence[step.concept])
         if action != "keep" or step.concept in evidence:
             adjustments.append({"concept": step.concept, "action": action, "original_hours": original, "adjusted_hours": adjusted, "reason": reason, "overridden": overridden,
                                 "evidence": {k: v for k, v in evidence.get(step.concept, {}).items()}, "can_override": action != "keep"})
@@ -159,7 +178,7 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
         hours = _known_hours(concept)
         overridden = overrides.get(concept) == "reject"
         adjusted = 0.0 if overridden else hours
-        remediation[concept] = [] if overridden else _remediation(evidence[concept]["missed"])
+        remediation[concept] = [] if overridden else _remediation(evidence[concept]["missed"], evidence[concept])
         adjustments.append({"concept": concept, "action": "reinstate", "original_hours": 0.0, "adjusted_hours": adjusted, "reason": f"you said you know this, but {reason}".replace("more time is planned", "it is planned again"),
                             "overridden": overridden, "evidence": dict(evidence[concept]), "can_override": True})
         plan.append({"concept": concept, "hours": adjusted, "original_hours": 0.0, "adapted": adjusted != 0.0, "importance": None, "reinstated": True})

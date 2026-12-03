@@ -8,7 +8,7 @@ Self-grading stays available (quiz/outcome) as a supplementary signal; it never 
 import hashlib
 
 from backend import spaced_review
-from . import quiz_session
+from . import misconceptions, quiz_session
 from .quiz_session import ASKABLE, QuizError, question_id
 
 CONFIDENCE = ("low", "medium", "high")
@@ -149,9 +149,14 @@ def grade(session, identifier, choice, confidence):
                                   **({"confused_with": origin} if not correct and (origin := option_origin(options[choice], concept)) else {})})  # the time the answer was given: the spacing rule needs it (an attempt of an older session has none)
     from .quiz_bank import QUIZ_EXPLANATIONS
 
+    record = None if correct else misconceptions.identify(concept, options[choice])
+    if record:
+        session.quiz_attempts[-1]["misconception"] = record["id"]  # a hypothesis about the learner, from the text they chose: it is not a diagnosis (the record is AI-written and unreviewed)
     verdict = {"question_id": identifier, "correct": correct, "confidence": confidence, "answer": item["answer"], "calibration": calibration_note(correct, confidence)}
     if (concept, item["question"]) in QUIZ_EXPLANATIONS:
         verdict["explanation"] = QUIZ_EXPLANATIONS[(concept, item["question"])]
+    if record:
+        verdict["misconception"] = {"id": record["id"], "text": record["text"], "remediation": record["remediation"], "provenance": record["provenance"], "reviewed": record["reviewed"]}
     return verdict
 
 

@@ -647,6 +647,7 @@
 "backend/tutor/math_quiz.py",
 "backend/tutor/math_quiz_depth.py",
 "backend/tutor/misconception_registry.py",
+"backend/tutor/misconceptions.py",
 "backend/tutor/paper_quiz.py",
 "backend/tutor/provenance.py",
 "backend/tutor/provider_tutor.py",
