@@ -33,5 +33,6 @@ def test_near_the_top_the_lower_end_is_not_a_symmetric_normal_one():
 
 
 def test_estimate_reports_that_interval():
-    result = m.estimate([(True, "high", f"q{i}") for i in range(6)])
-    assert (result["low"], result["high"]) == m.credible_interval(result["p"], 6)
+    result = m.estimate([(True, "medium", "q1"), (False, "medium", "q2"), (True, "medium", "q3"), (True, "medium", "q4")])
+    expected = m.credible_interval(result["p"], 4)  # the result's own p is rounded, so compare to the rounding of the interval's ends
+    assert 0 < result["low"] < result["p"] < result["high"] <= 1 and result["low"] == pytest.approx(expected[0], abs=2e-3) and result["high"] == pytest.approx(expected[1], abs=2e-3)
