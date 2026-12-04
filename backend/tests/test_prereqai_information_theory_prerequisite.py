@@ -28,14 +28,14 @@ def test_diffusion_paper_plans_information_theory_after_probability(tmp_path):
     resource = next(r for r in report["learning_resources"] if r["concept"] == "Information Theory")
     assert resource["url"] == "https://www.inference.org.uk/mackay/itila/"
     reason = next(j for j in report["prerequisite_justifications"] if j["concept"] == "Information Theory")
-    assert "KL divergence" in reason["justification"]
+    assert reason["basis"] == "paper_evidence" and "diffusion model" in reason["justification"] and "KL divergence" in reason["generic_explanation"]
 
 
 def test_tutor_defines_it_and_known_skips_it(tmp_path):
     client, body = _session(tmp_path, DIFFUSION)
     answer = client.post(f"/api/session/{body['session_id']}/question", json={"question": "Why do I need information theory?"}).json()["responses"][0]["answer"]
     assert answer.startswith("Information Theory: The mathematics of information: entropy and KL divergence")
-    assert "Why it is needed here: Diffusion training objectives" in answer
+    assert "Why it is needed here: Information Theory is needed here. The paper says" in answer and "diffusion model" in answer
     _, known = _session(tmp_path, DIFFUSION, {"known": "information theory"})
     assert [s["concept"] for s in known["report"]["learning_plan"]] == ["Probability", "Calculus", "Stochastic Processes", "Neural Networks"]
     assert known["warnings"] == []

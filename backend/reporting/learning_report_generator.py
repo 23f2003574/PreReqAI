@@ -511,6 +511,9 @@ class LearningReportGenerator:
                 {
                     "concept": item.concept,
                     "justification": item.justification,
+                    "basis": getattr(item, "basis", "registry_rule"),
+                    "evidence": list(getattr(item, "evidence", [])),
+                    "generic_explanation": getattr(item, "generic_explanation", ""),
                 }
 
                 for item

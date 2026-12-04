@@ -36,7 +36,7 @@ def test_a_word_containing_a_concept_name_does_not_trigger_its_answer(tmp_path, 
 @pytest.mark.parametrize("question", ["What are graphs?", "Why do I need GRAPHS", "graphs, please"])
 def test_the_concept_name_as_a_word_still_answers_including_plurals_and_case(tmp_path, question):
     client, sid = _session(tmp_path, GRAPH)
-    assert any("adjacency" in a for a in _answers(client, sid, question))
+    assert any("nodes connected by edges" in a for a in _answers(client, sid, question))
 
 
 def test_a_compound_name_answers_for_itself_not_for_the_name_inside_it(tmp_path):

@@ -21,7 +21,7 @@ def test_policy_gradient_paper_plans_calculus_with_resource_and_justification(tm
     assert "Calculus" in plan
     assert "Calculus" in [r["concept"] for r in report["study_roadmap"]]
     just = {j["concept"]: j["justification"] for j in report["prerequisite_justifications"]}
-    assert "derivative" in just["Calculus"].lower()
+    assert "policy gradient" in just["Calculus"].lower()  # the paper's own sentence about the concept that needs Calculus
 
 
 def test_known_calculus_is_left_out_of_the_plan(tmp_path, capsys):

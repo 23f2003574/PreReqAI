@@ -214,6 +214,9 @@ class PaperReadiness:
 class PrerequisiteJustification:
     concept: str
     justification: str
+    basis: str = "registry_rule"  # "paper_evidence": the justification quotes the paper; "registry_rule": it says the prerequisite is implied by a rule and not discussed in this paper
+    evidence: list = field(default_factory=list)  # [{passage_id, sentence, page_number, section, about, relation}] exact quotations, at most two
+    generic_explanation: str = ""  # background knowledge about the prerequisite, NOT evidence from this paper
 
 
 @dataclass
