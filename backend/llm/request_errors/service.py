@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timezone
 
 from ..audit import LLMRequestAudit
@@ -72,7 +73,7 @@ class LLMRequestErrorService:
         except KeyError:
             raise UnknownRequestErrorMetricError(request_id)
 
-    def records(self, scope: str = None) -> tuple:
+    def records(self, scope: Optional[str] = None) -> tuple:
         """Every recorded error, or just scope's if it names one request_id.
 
         Unlike get(), a scope with nothing recorded yields an empty tuple
@@ -83,7 +84,7 @@ class LLMRequestErrorService:
         metric = self._errors.get(scope)
         return (metric,) if metric is not None else ()
 
-    def purge_before(self, cutoff, scope: str = None) -> int:
+    def purge_before(self, cutoff, scope: Optional[str] = None) -> int:
         """Remove error metrics recorded before cutoff, narrowed to scope if given.
 
         Returns how many were removed.
@@ -108,7 +109,7 @@ class LLMRequestErrorService:
             if metric.provider == provider and metric.model == model
         ]
 
-        error_type_counts = {}
+        error_type_counts: dict[str, int] = {}
         for metric in matches:
             error_type_counts[metric.error_type] = error_type_counts.get(metric.error_type, 0) + 1
 

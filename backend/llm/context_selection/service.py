@@ -88,7 +88,7 @@ class LLMContextSelectionService:
         across time) without stale duplicates competing for budget alongside
         their own newer selves.
         """
-        newest_by_id = {}
+        newest_by_id: dict[None, None] = {}
         for context in contexts:
             current = newest_by_id.get(context.context_id)
             if current is None or context.updated_at > current.updated_at:

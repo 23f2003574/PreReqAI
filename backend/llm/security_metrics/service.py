@@ -1,3 +1,4 @@
+from typing import Any, Optional
 from ..secret_redaction import LLMSecretRedactionService
 from ..security_audit import INPUT, OUTPUT, LLMSecurityAuditService
 from ..security_policy import ALLOW, BLOCK, REDACT
@@ -40,7 +41,7 @@ class LLMSecurityMetricsService:
     def __init__(
         self,
         audit_service: LLMSecurityAuditService,
-        secret_redaction_service: LLMSecretRedactionService = None,
+        secret_redaction_service: Optional[LLMSecretRedactionService] = None,
     ):
         self._audit_service = audit_service
         self._secret_redaction = secret_redaction_service or LLMSecretRedactionService()
@@ -111,7 +112,7 @@ class LLMSecurityMetricsService:
         whenever none applied) contributes to no group here -- there is
         nothing to attribute it to.
         """
-        groups = {}
+        groups: dict[str, dict[str, Any]] = {}
         for audit in self._records(scope, period):
             for policy_id in audit.policy_ids:
                 groups.setdefault(policy_id, self._empty_bucket())
@@ -124,7 +125,7 @@ class LLMSecurityMetricsService:
         Always reports all three of ALLOW/REDACT/BLOCK, zero-valued when
         a decision has no matching record.
         """
-        groups = {decision: {"count": 0, "findings": {}} for decision in (ALLOW, REDACT, BLOCK)}
+        groups: dict[str, dict[str, Any]] = {decision: {"count": 0, "findings": {}} for decision in (ALLOW, REDACT, BLOCK)}
         for audit in self._records(scope, period):
             group = groups[audit.decision]
             group["count"] += 1

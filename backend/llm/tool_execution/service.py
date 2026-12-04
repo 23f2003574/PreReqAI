@@ -1,3 +1,4 @@
+from typing import Any, Callable, Optional
 import re
 from datetime import datetime, timezone
 
@@ -90,13 +91,13 @@ class LLMToolExecutionService:
         self,
         registry: LLMToolRegistryService,
         permission_service: LLMToolPermissionService,
-        validation_service: LLMToolValidationService = None,
+        validation_service: Optional[LLMToolValidationService] = None,
     ):
         self._registry = registry
         self._permission_service = permission_service
         self._validation_service = validation_service or LLMToolValidationService(registry)
-        self._handlers = {}
-        self._executions = {}
+        self._handlers: dict[str, Callable[..., Any]] = {}
+        self._executions: dict[str, LLMToolExecution] = {}
         self._execution_counter = 0
 
     def bind(self, tool_name: str, handler):
@@ -253,7 +254,7 @@ class LLMToolExecutionService:
             )
         return execution.result
 
-    def executions(self, status: str = None) -> list:
+    def executions(self, status: Optional[str] = None) -> list:
         recorded = list(self._executions.values())
         if status is not None:
             recorded = [execution for execution in recorded if execution.status == status]

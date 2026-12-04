@@ -1,3 +1,4 @@
+from typing import Any
 from datetime import datetime, timezone
 
 from ..evaluation_cases import LLMEvaluationCaseService
@@ -33,12 +34,12 @@ class LLMEvaluationMatrixService:
         self._case_service = case_service
         self._criteria_service = criteria_service
         self._scoring_service = scoring_service
-        self._matrices = {}
+        self._matrices: dict[str, LLMEvaluationMatrix] = {}
         self._matrix_counter = 0
 
     @staticmethod
     def _aggregate(succeeded: list, excluded: list, key_fn) -> dict:
-        groups = {}
+        groups: dict[Any, dict[str, list[Any]]] = {}
         for entry in succeeded:
             group = groups.setdefault(key_fn(entry), {"overalls": [], "run_ids": [], "excluded_run_ids": []})
             group["overalls"].append(entry["overall"])

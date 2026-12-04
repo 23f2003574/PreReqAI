@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timezone
 
 from ..audit import LLMRequestAudit
@@ -54,7 +55,7 @@ class LLMRequestLatencyService:
         except KeyError:
             raise UnknownRequestLatencyError(request_id)
 
-    def records(self, scope: str = None) -> tuple:
+    def records(self, scope: Optional[str] = None) -> tuple:
         """Every recorded latency, or just scope's if it names one request_id.
 
         Unlike get(), a scope with nothing recorded yields an empty tuple
@@ -65,7 +66,7 @@ class LLMRequestLatencyService:
         latency = self._latencies.get(scope)
         return (latency,) if latency is not None else ()
 
-    def purge_before(self, cutoff, scope: str = None) -> int:
+    def purge_before(self, cutoff, scope: Optional[str] = None) -> int:
         """Remove latencies recorded before cutoff, narrowed to scope if given.
 
         Returns how many were removed.
@@ -91,7 +92,7 @@ class LLMRequestLatencyService:
             if latency.provider == provider and latency.model == model
         ]
 
-        status_counts = {}
+        status_counts: dict[str, int] = {}
         for latency in matches:
             status_counts[latency.status] = status_counts.get(latency.status, 0) + 1
 

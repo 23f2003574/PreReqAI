@@ -1,3 +1,4 @@
+from typing import Any, Optional
 from ..budget import BudgetExceededError, LLMBudgetService
 from ..routing import LLMModelRoutingService, NoEligibleModelError
 from .models import LLMFallbackPolicy
@@ -24,13 +25,13 @@ class LLMFallbackRoutingService:
     def __init__(
         self,
         routing_service: LLMModelRoutingService,
-        budget_service: LLMBudgetService = None,
+        budget_service: Optional[LLMBudgetService] = None,
     ):
         self._routing_service = routing_service
         self._budget_service = budget_service
-        self._policies = {}
-        self._history = {}
-        self._failed_providers = {}
+        self._policies: dict[str, LLMFallbackPolicy] = {}
+        self._history: dict[str, list[dict[str, Any]]] = {}
+        self._failed_providers: dict[str, set] = {}
 
     def configure(self, policy: LLMFallbackPolicy) -> LLMFallbackPolicy:
         policy.validate()
@@ -115,7 +116,7 @@ class LLMFallbackRoutingService:
         self,
         request,
         request_id: str,
-        budget_scope_id: str = None,
+        budget_scope_id: Optional[str] = None,
         estimated_tokens: int = 0,
         estimated_cost: float = 0.0,
     ):
@@ -131,7 +132,7 @@ class LLMFallbackRoutingService:
         request,
         request_id: str,
         failed_provider: str,
-        budget_scope_id: str = None,
+        budget_scope_id: Optional[str] = None,
         estimated_tokens: int = 0,
         estimated_cost: float = 0.0,
     ):

@@ -1,3 +1,4 @@
+from typing import Optional
 import dataclasses
 
 from ..input_security import LLMInputSecurityService
@@ -64,10 +65,10 @@ class LLMSecurityPolicyService:
 
     def __init__(
         self,
-        input_security_service: LLMInputSecurityService = None,
-        output_security_service: LLMOutputSecurityService = None,
-        sensitive_data_policy_service: LLMSensitiveDataPolicyService = None,
-        secret_redaction_service: LLMSecretRedactionService = None,
+        input_security_service: Optional[LLMInputSecurityService] = None,
+        output_security_service: Optional[LLMOutputSecurityService] = None,
+        sensitive_data_policy_service: Optional[LLMSensitiveDataPolicyService] = None,
+        secret_redaction_service: Optional[LLMSecretRedactionService] = None,
     ):
         self._secret_redaction = secret_redaction_service or LLMSecretRedactionService()
         self._input_security = input_security_service or LLMInputSecurityService(self._secret_redaction)

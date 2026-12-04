@@ -1,3 +1,4 @@
+from typing import Any, List
 import dataclasses
 from datetime import datetime, timezone
 
@@ -29,9 +30,9 @@ class LLMUsageAnomalyAlertService:
 
     def __init__(self, anomaly_service: LLMUsageAnomalyService):
         self._anomaly_service = anomaly_service
-        self._alerts = {}
-        self._by_scope = {}
-        self._unresolved_by_anomaly = {}
+        self._alerts: dict[str, LLMUsageAnomalyAlert] = {}
+        self._by_scope: dict[Any, list[str]] = {}
+        self._unresolved_by_anomaly: dict[str, str] = {}
         self._counter = 0
 
     @staticmethod
@@ -98,6 +99,6 @@ class LLMUsageAnomalyAlertService:
         """Every alert ever created for scope, resolved or not, in creation order."""
         return [self._alerts[alert_id] for alert_id in self._by_scope.get(scope, [])]
 
-    def unresolved(self, scope) -> list:
+    def unresolved(self, scope) -> List[Any]:
         """The still-open alerts for scope."""
         return [alert for alert in self.list(scope) if alert.status == OPEN]

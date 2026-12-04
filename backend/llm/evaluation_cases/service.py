@@ -1,3 +1,4 @@
+from typing import Optional
 from .models import InvalidEvaluationCaseError, LLMEvaluationCase
 
 
@@ -48,7 +49,7 @@ class LLMEvaluationCaseService:
         except KeyError:
             raise UnknownEvaluationCaseError(case_id)
 
-    def list(self, task_type: str = None) -> list:
+    def list(self, task_type: Optional[str] = None) -> list:
         """Enabled cases, optionally narrowed to one task_type.
 
         Disabled cases are never returned here -- this is the query an

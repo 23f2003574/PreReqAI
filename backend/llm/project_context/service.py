@@ -1,3 +1,4 @@
+from typing import Optional
 import json
 import re
 
@@ -60,11 +61,11 @@ class LLMProjectContextService:
     read back across many notebook/API workflows sharing a scope_id.
     """
 
-    def __init__(self, store: LLMProjectContextStore = None):
+    def __init__(self, store: Optional[LLMProjectContextStore] = None):
         self.store = store if store is not None else InMemoryLLMProjectContextStore()
 
     def create(
-        self, scope_id: str, context_type: str, content, metadata: dict = None
+        self, scope_id: str, context_type: str, content, metadata: Optional[dict] = None
     ) -> LLMProjectContext:
         self._validate_scope_id(scope_id)
         self._validate_context_type(context_type)
@@ -94,7 +95,7 @@ class LLMProjectContextService:
     def delete(self, context_id: str) -> bool:
         return self.store.delete(context_id)
 
-    def list(self, scope_id: str, context_type: str = None) -> list:
+    def list(self, scope_id: str, context_type: Optional[str] = None) -> list:
         self._validate_scope_id(scope_id)
         if context_type is not None:
             self._validate_context_type(context_type)

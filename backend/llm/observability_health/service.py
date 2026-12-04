@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timezone
 
 from ..budget import UnknownBudgetError
@@ -33,7 +34,7 @@ class LLMObservabilityHealthService:
     def __init__(
         self,
         dashboard_service: LLMObservabilityDashboardService,
-        budget_analytics: LLMBudgetAnalyticsService = None,
+        budget_analytics: Optional[LLMBudgetAnalyticsService] = None,
         degraded_failure_rate: float = DEFAULT_DEGRADED_FAILURE_RATE,
         critical_failure_rate: float = DEFAULT_CRITICAL_FAILURE_RATE,
     ):
@@ -128,7 +129,7 @@ class LLMObservabilityHealthService:
             return DEGRADED
         return HEALTHY
 
-    def assess(self, scope, period, summary: dict = None) -> dict:
+    def assess(self, scope, period, summary: Optional[dict] = None) -> dict:
         """The full assessment for scope over period: status, findings, timestamp.
 
         Pass summary (Commit #9's own summary(scope, period) result) when a

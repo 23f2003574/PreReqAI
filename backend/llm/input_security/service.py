@@ -1,3 +1,4 @@
+from typing import Optional
 import re
 
 from ..models import LLMRequest
@@ -83,7 +84,7 @@ class LLMInputSecurityService:
     in the input.
     """
 
-    def __init__(self, secret_redaction_service: LLMSecretRedactionService = None):
+    def __init__(self, secret_redaction_service: Optional[LLMSecretRedactionService] = None):
         self._secret_redaction = secret_redaction_service or LLMSecretRedactionService()
 
     def _findings_for_message(self, role: str, content: str) -> list:

@@ -48,8 +48,8 @@ class LLMEvaluationBaselineService:
         self._scoring_service = scoring_service
         self._threshold_service = threshold_service
         self._regression_service = regression_service
-        self._baselines = {}
-        self._active_by_dataset = {}
+        self._baselines: dict[str, LLMEvaluationBaseline] = {}
+        self._active_by_dataset: dict[str, str] = {}
         self._counter = 0
 
     def _completed_case_runs(self, dataset_run) -> list:

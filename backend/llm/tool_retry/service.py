@@ -1,3 +1,4 @@
+from typing import Optional
 import time
 from threading import RLock
 
@@ -50,7 +51,7 @@ class LLMToolRetryService:
         self,
         control_service=None,
         execution_service=None,
-        policy: LLMToolRetryPolicy = None,
+        policy: Optional[LLMToolRetryPolicy] = None,
         audit_service=None,
         sleeper=time.sleep,
         idempotency_service=None,
@@ -82,8 +83,8 @@ class LLMToolRetryService:
         self._policy = policy or DEFAULT_POLICY
         self._audit_service = audit_service
         self._sleep = sleeper
-        self._attempts = {}
-        self._delays = {}
+        self._attempts: dict[str, int] = {}
+        self._delays: dict[str, list[float]] = {}
         self._lock = RLock()
 
     @property
@@ -190,8 +191,8 @@ class LLMToolRetryService:
         retry_policy = self._policy.as_retry_policy()
 
         seen_ids = []
-        delays = []
-        record = None
+        delays: list[float] = []
+        record: Optional[LLMToolExecution] = None
 
         for attempt in range(1, limit + 1):
             record = self._run_once(plan, subject, timeout)
@@ -225,4 +226,5 @@ class LLMToolRetryService:
             if delay:
                 self._sleep(delay)
 
+        assert record is not None  # the loop runs at least once: attempt_limit is at least 1
         return record

@@ -1,3 +1,4 @@
+from typing import Optional, cast
 import re
 
 from ..context_version import LLMContextVersionService, UnknownContextVersionError
@@ -59,7 +60,7 @@ class LLMContextProvenanceService:
     def __init__(
         self,
         context_service: LLMProjectContextService,
-        version_service: LLMContextVersionService = None,
+        version_service: Optional[LLMContextVersionService] = None,
         artifact_store=None,
     ):
         self.context_service = context_service
@@ -79,9 +80,9 @@ class LLMContextProvenanceService:
 
         provenance = LLMContextProvenance(
             context_id=context_id,
-            source_type=source.get("source_type"),
-            source_id=source.get("source_id"),
-            excerpt=source.get("excerpt"),
+            source_type=cast(str, source.get("source_type")),
+            source_id=cast(str, source.get("source_id")),
+            excerpt=cast(str, source.get("excerpt")),
             source_version=source.get("source_version"),
         )
         self.validate(provenance)

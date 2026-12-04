@@ -117,6 +117,7 @@ class LLMContextRefreshExecutionService:
             )
 
         previous_version_number = self._previous_versions[execution_id]
+        assert self.version_service is not None  # execute() refused to run without one
 
         for context_id in execution.refreshed_context_ids:
             previous_version = self.version_service.get(context_id, previous_version_number)
@@ -142,6 +143,7 @@ class LLMContextRefreshExecutionService:
             # existing context is left exactly as it was
             return False
 
+        assert self.version_service is not None  # checked before the refresh began
         new_version = self.version_service.snapshot(context_id)
 
         # A context_version source that IS this same context (refreshing a

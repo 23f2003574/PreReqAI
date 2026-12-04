@@ -24,7 +24,7 @@ class LLMEvaluationThresholdService:
     ):
         self._criteria_service = criteria_service
         self._scoring_service = scoring_service
-        self._thresholds = {}
+        self._thresholds: dict[str, LLMEvaluationThreshold] = {}
 
     def set(self, criterion_id: str, minimum_score: float) -> LLMEvaluationThreshold:
         """Create or replace the threshold for criterion_id. The criterion must exist."""

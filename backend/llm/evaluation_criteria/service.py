@@ -1,3 +1,4 @@
+from typing import Optional
 from .models import InvalidEvaluationCriterionError, LLMEvaluationCriterion
 
 
@@ -59,7 +60,7 @@ class LLMEvaluationCriteriaService:
         except KeyError:
             raise UnknownEvaluationCriterionError(criterion_id)
 
-    def list(self, task_type: str = None) -> list:
+    def list(self, task_type: Optional[str] = None) -> list:
         """Enabled criteria, optionally narrowed to one task_type.
 
         Disabled criteria are never returned here, the same way a disabled

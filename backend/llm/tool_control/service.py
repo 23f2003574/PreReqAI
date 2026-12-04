@@ -90,8 +90,8 @@ class LLMToolExecutionControlService:
         self._idempotency_service = idempotency_service
         self._audit_service = audit_service
         self._pool = ThreadPoolExecutor(max_workers=max_workers)
-        self._records = {}
-        self._orphaned = []
+        self._records: dict[str, LLMToolExecution] = {}
+        self._orphaned: list[LLMToolExecution] = []
         self._counter = 0
         self._lock = RLock()
 
@@ -194,7 +194,7 @@ class LLMToolExecutionControlService:
                 result=None,
                 error=(
                     f"tool {current.tool_name!r} did not return before its deadline "
-                    f"({current.timeout_at.isoformat()})"
+                    f"({current.timeout_at.isoformat() if current.timeout_at else 'no deadline'})"
                 ),
                 completed_at=datetime.now(timezone.utc),
             )

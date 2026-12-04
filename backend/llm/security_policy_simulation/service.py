@@ -1,3 +1,4 @@
+from typing import Optional
 from ..models import LLMRequest, LLMResponse
 from ..secret_redaction import LLMSecretRedactionService
 from ..security_policy import BLOCK, LLMSecurityPolicyService
@@ -33,8 +34,8 @@ class LLMSecurityPolicySimulationService:
 
     def __init__(
         self,
-        security_policy_service: LLMSecurityPolicyService = None,
-        secret_redaction_service: LLMSecretRedactionService = None,
+        security_policy_service: Optional[LLMSecurityPolicyService] = None,
+        secret_redaction_service: Optional[LLMSecretRedactionService] = None,
     ):
         self._secret_redaction = secret_redaction_service or LLMSecretRedactionService()
         self._security_policy = security_policy_service or LLMSecurityPolicyService(

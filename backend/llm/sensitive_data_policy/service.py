@@ -1,3 +1,4 @@
+from typing import Optional
 from threading import RLock
 
 from ..models import LLMRequest, LLMResponse
@@ -48,9 +49,9 @@ class LLMSensitiveDataPolicyService:
     a match never carries the matched text).
     """
 
-    def __init__(self, secret_redaction_service: LLMSecretRedactionService = None):
+    def __init__(self, secret_redaction_service: Optional[LLMSecretRedactionService] = None):
         self._secret_redaction = secret_redaction_service or LLMSecretRedactionService()
-        self._policies_by_data_type = {}
+        self._policies_by_data_type: dict[str, LLMSensitiveDataPolicy] = {}
         self._lock = RLock()
 
     def register(self, policy: LLMSensitiveDataPolicy) -> LLMSensitiveDataPolicy:

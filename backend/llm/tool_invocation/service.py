@@ -1,3 +1,4 @@
+from typing import Optional
 import copy
 import json
 
@@ -102,11 +103,11 @@ class LLMToolInvocationService:
     def __init__(
         self,
         registry: LLMToolRegistryService,
-        validation_service: LLMToolValidationService = None,
+        validation_service: Optional[LLMToolValidationService] = None,
     ):
         self._registry = registry
         self._validation_service = validation_service or LLMToolValidationService(registry)
-        self._plans = {}
+        self._plans: dict[str, LLMToolInvocationPlan] = {}
         self._plan_counter = 0
 
     def _rationale(self, tool_call: dict, tool_name: str, errors: list) -> str:
@@ -232,7 +233,7 @@ class LLMToolInvocationService:
         lines.append(f"  -- {plan.rationale}")
         return lines
 
-    def plans(self, status: str = None) -> list:
+    def plans(self, status: Optional[str] = None) -> list:
         recorded = list(self._plans.values())
         if status is not None:
             recorded = [plan for plan in recorded if plan.status == status]

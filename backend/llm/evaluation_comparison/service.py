@@ -28,7 +28,7 @@ class LLMEvaluationComparisonService:
         self._run_service = run_service
         self._case_service = case_service
         self._scoring_service = scoring_service
-        self._comparisons = {}
+        self._comparisons: dict[str, LLMEvaluationComparison] = {}
         self._comparison_counter = 0
 
     def _task_type(self, run_id: str) -> str:

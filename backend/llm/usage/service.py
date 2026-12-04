@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timezone
 
 from ..models import LLMResponse
@@ -90,7 +91,7 @@ class LLMUsageService:
             raise UnknownRequestError(request_id)
         return tuple(records)
 
-    def records(self, scope_id: str = None) -> tuple:
+    def records(self, scope_id: Optional[str] = None) -> tuple:
         """Every normalized record for scope_id, or all of them if omitted.
 
         Unlike get(), an unrecognized scope_id yields an empty tuple rather
@@ -99,7 +100,7 @@ class LLMUsageService:
         """
         return tuple(self._scoped_records(scope_id))
 
-    def purge_before(self, cutoff, scope_id: str = None) -> int:
+    def purge_before(self, cutoff, scope_id: Optional[str] = None) -> int:
         """Remove records recorded before cutoff, narrowed to scope_id if given.
 
         Returns how many records were removed. Deterministic and explicit --
@@ -132,13 +133,13 @@ class LLMUsageService:
             return list(self._records)
         return list(self._by_request.get(scope_id, []))
 
-    def total(self, scope_id: str = None) -> int:
+    def total(self, scope_id: Optional[str] = None) -> int:
         """Sum of total_tokens for a request_id, or across everything if omitted."""
         return sum(record.total_tokens for record in self._scoped_records(scope_id))
 
-    def by_model(self, scope_id: str = None) -> dict:
+    def by_model(self, scope_id: Optional[str] = None) -> dict:
         """Token totals grouped by model, for a request_id or across everything."""
-        totals = {}
+        totals: dict[str, int] = {}
         for record in self._scoped_records(scope_id):
             totals[record.model] = totals.get(record.model, 0) + record.total_tokens
         return totals

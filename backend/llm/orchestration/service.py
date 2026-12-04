@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timezone
 
 from ..audit import LLMRequestAuditService
@@ -35,13 +36,13 @@ class LLMRequestOrchestrationService:
         context_service: LLMContextService,
         routing_service: LLMModelRoutingService,
         providers: dict,
-        budget_service: LLMBudgetService = None,
-        cache_service: LLMResponseCacheService = None,
-        retry_service: LLMRetryService = None,
-        fallback_service: LLMFallbackRoutingService = None,
-        usage_service: LLMUsageService = None,
-        cost_service: LLMCostService = None,
-        audit_service: LLMRequestAuditService = None,
+        budget_service: Optional[LLMBudgetService] = None,
+        cache_service: Optional[LLMResponseCacheService] = None,
+        retry_service: Optional[LLMRetryService] = None,
+        fallback_service: Optional[LLMFallbackRoutingService] = None,
+        usage_service: Optional[LLMUsageService] = None,
+        cost_service: Optional[LLMCostService] = None,
+        audit_service: Optional[LLMRequestAuditService] = None,
     ):
         self._context_service = context_service
         self._routing_service = routing_service
@@ -53,7 +54,7 @@ class LLMRequestOrchestrationService:
         self._usage_service = usage_service
         self._cost_service = cost_service
         self._audit_service = audit_service
-        self._decisions = {}
+        self._decisions: dict[str, LLMRequestDecision] = {}
         self._decision_counter = 0
 
     def prepare(self, context_id: str) -> dict:
@@ -64,7 +65,7 @@ class LLMRequestOrchestrationService:
         self,
         route_request,
         request_id: str,
-        budget_scope_id: str = None,
+        budget_scope_id: Optional[str] = None,
         estimated_tokens: int = 0,
         estimated_cost: float = 0.0,
     ):
@@ -97,11 +98,11 @@ class LLMRequestOrchestrationService:
         route_request,
         request_id: str,
         context_id: str,
-        budget_scope_id: str = None,
+        budget_scope_id: Optional[str] = None,
         estimated_tokens: int = 0,
         estimated_cost: float = 0.0,
         temperature: float = 0.0,
-        max_tokens: int = None,
+        max_tokens: Optional[int] = None,
     ):
         """Run the full pipeline; returns (response_or_None, LLMRequestDecision)."""
         built = self.prepare(context_id)

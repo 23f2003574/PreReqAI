@@ -1,3 +1,4 @@
+from typing import Optional
 import dataclasses
 from datetime import datetime, timezone
 from threading import RLock
@@ -63,7 +64,7 @@ class LLMToolCallingOrchestrationService:
         invocation_service,
         permission_service,
         execution_service=None,
-        result_service: LLMToolResultService = None,
+        result_service: Optional[LLMToolResultService] = None,
         idempotency_service=None,
         control_service=None,
         retry_service=None,
@@ -92,7 +93,7 @@ class LLMToolCallingOrchestrationService:
         self._metrics_service = metrics_service
         self._default_timeout = default_timeout
 
-        self._decisions = {}
+        self._decisions: dict[str, LLMToolCallDecision] = {}
         self._counter = 0
         self._lock = RLock()
 
@@ -122,7 +123,7 @@ class LLMToolCallingOrchestrationService:
 
     def decisions(self) -> list:
         with self._lock:
-            unique = {}
+            unique: dict[str, LLMToolCallDecision] = {}
             for decision in self._decisions.values():
                 unique.setdefault(decision.decision_id, decision)
             return list(unique.values())
@@ -161,7 +162,7 @@ class LLMToolCallingOrchestrationService:
             return 1
         return self._retry_service.attempts(execution.execution_id) or 1
 
-    def execute(self, tool_call, subject, request_id: str = None, timeout=None):
+    def execute(self, tool_call, subject, request_id: Optional[str] = None, timeout=None):
         """Run one tool call end to end and return its single final decision.
 
         Accepts a raw tool call (dict or JSON text) or an already-planned

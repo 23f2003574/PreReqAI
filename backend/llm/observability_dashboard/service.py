@@ -1,3 +1,4 @@
+from typing import Optional
 import re
 from datetime import timedelta
 
@@ -70,7 +71,7 @@ class LLMObservabilityDashboardService:
         cost_analytics: LLMCostAnalyticsService,
         latency_service: LLMRequestLatencyService,
         anomaly_service: LLMUsageAnomalyService,
-        error_service: LLMRequestErrorService = None,
+        error_service: Optional[LLMRequestErrorService] = None,
     ):
         self._usage_analytics = usage_analytics
         self._cost_analytics = cost_analytics

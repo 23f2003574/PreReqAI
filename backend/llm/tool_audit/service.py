@@ -1,3 +1,4 @@
+from typing import Optional
 import dataclasses
 import re
 from datetime import datetime, timezone
@@ -71,7 +72,7 @@ class LLMToolAuditService:
     # -- helpers -----------------------------------------------------------
 
     @staticmethod
-    def _normalize_subject(subject) -> str:
+    def _normalize_subject(subject) -> Optional[str]:
         """A subject as one redacted string, however the caller expressed it.
 
         Commit #4 accepts a single identity or a collection of scopes; both

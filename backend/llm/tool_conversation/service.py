@@ -1,3 +1,4 @@
+from typing import Any, Optional
 from ..context import LLMContextItem, LLMContextService
 from ..routing import LLMRouteRequest
 from ..tool_invocation import READY, LLMToolInvocationService, MalformedToolCallError
@@ -52,8 +53,8 @@ class LLMToolConversationService:
         context_service: LLMContextService,
         invocation_service: LLMToolInvocationService,
         permission_service: LLMToolPermissionService,
-        result_service: LLMToolResultService = None,
-        route_request: LLMRouteRequest = None,
+        result_service: Optional[LLMToolResultService] = None,
+        route_request: Optional[LLMRouteRequest] = None,
     ):
         self._orchestration_service = orchestration_service
         self._context_service = context_service
@@ -63,7 +64,7 @@ class LLMToolConversationService:
         self._route_request = route_request or LLMRouteRequest(
             task="tool_calling_conversation", required_capabilities=["chat"]
         )
-        self._state = {}
+        self._state: dict[str, dict[str, Any]] = {}
 
     # -- conversation state ------------------------------------------------
 

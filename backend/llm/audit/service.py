@@ -1,3 +1,4 @@
+from typing import Any, Optional
 import dataclasses
 from datetime import datetime, timezone
 
@@ -26,10 +27,10 @@ class LLMRequestAuditService:
     calling a Commit #1 provider and recording usage as normal).
     """
 
-    def __init__(self, usage_service: LLMUsageService, cost_service: LLMCostService = None):
+    def __init__(self, usage_service: LLMUsageService, cost_service: Optional[LLMCostService] = None):
         self._usage_service = usage_service
         self._cost_service = cost_service
-        self._trails = {}
+        self._trails: dict[str, list[Any]] = {}
 
     def _totals(self, request_id: str):
         total_tokens = self._usage_service.total(request_id)

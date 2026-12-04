@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timezone
 from threading import RLock
 
@@ -140,14 +141,14 @@ class LLMToolMetricsService:
             except KeyError:
                 raise UnknownToolMetricError(execution_id)
 
-    def all(self, tool_name: str = None) -> tuple:
+    def all(self, tool_name: Optional[str] = None) -> tuple:
         """Every measurement, for one tool or across all of them, in order."""
         with self._lock:
             if tool_name is None:
                 return tuple(self._records)
             return tuple(self._by_tool.get(tool_name, []))
 
-    def aggregate(self, tool_name: str = None) -> dict:
+    def aggregate(self, tool_name: Optional[str] = None) -> dict:
         """Summary statistics for one tool, or across every tool if omitted.
 
         Returns zeroed totals rather than raising for a tool with nothing
@@ -173,7 +174,7 @@ class LLMToolMetricsService:
         durations = [sample.duration for sample in samples]
         attempts = [sample.attempts for sample in samples]
 
-        by_status = {}
+        by_status: dict[str, int] = {}
         for sample in samples:
             by_status[sample.status] = by_status.get(sample.status, 0) + 1
 

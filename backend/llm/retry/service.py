@@ -1,3 +1,4 @@
+from typing import Optional
 import time
 
 from ..budget import LLMBudgetService
@@ -36,14 +37,14 @@ class LLMRetryService:
 
     def __init__(
         self,
-        cache_service: LLMResponseCacheService = None,
-        budget_service: LLMBudgetService = None,
+        cache_service: Optional[LLMResponseCacheService] = None,
+        budget_service: Optional[LLMBudgetService] = None,
     ):
         self._cache_service = cache_service
         self._budget_service = budget_service
-        self._policies = {}
-        self._attempts = {}
-        self._next_retry_delays = {}
+        self._policies: dict[str, LLMRetryPolicy] = {}
+        self._attempts: dict[str, int] = {}
+        self._next_retry_delays: dict[str, float] = {}
 
     def configure(self, scope_id, policy: LLMRetryPolicy) -> LLMRetryPolicy:
         if not scope_id or not isinstance(scope_id, str):
@@ -70,8 +71,8 @@ class LLMRetryService:
         request,
         request_id: str,
         provider,
-        scope_id: str = None,
-        budget_scope_id: str = None,
+        scope_id: Optional[str] = None,
+        budget_scope_id: Optional[str] = None,
         estimated_tokens: int = 0,
         estimated_cost: float = 0.0,
     ):
@@ -89,7 +90,7 @@ class LLMRetryService:
                 estimated_cost=estimated_cost,
             )
 
-        policy = self._policies.get(scope_id, DEFAULT_POLICY)
+        policy = self._policies.get(scope_id, DEFAULT_POLICY) if scope_id is not None else DEFAULT_POLICY
         max_attempts = policy.max_attempts if policy.enabled else 1
 
         self._attempts[request_id] = 0

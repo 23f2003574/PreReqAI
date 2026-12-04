@@ -1,3 +1,4 @@
+from typing import Optional
 import dataclasses
 import json
 from datetime import datetime, timezone
@@ -52,7 +53,7 @@ class LLMObservabilityReportService:
         payload["detected_at"] = anomaly.detected_at.isoformat()
         return payload
 
-    def generate(self, scope, period, summary: dict = None) -> dict:
+    def generate(self, scope, period, summary: Optional[dict] = None) -> dict:
         """A JSON-safe report dict for scope over period; reuses Commit #9 verbatim.
 
         Pass summary when a caller already fetched it (e.g. an

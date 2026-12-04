@@ -1,3 +1,4 @@
+from typing import Optional
 from ..budget import LLMBudgetService
 from ..cost_analytics import LLMCostAnalyticsService
 from ..usage_aggregation import LLMUsageAggregationService
@@ -74,14 +75,14 @@ class LLMBudgetAnalyticsService:
             or (cost_utilization is not None and cost_utilization > 1.0),
         }
 
-    def by_provider(self, scope: str = None) -> dict:
+    def by_provider(self, scope: Optional[str] = None) -> dict:
         """Usage/cost breakdown by provider, reusing Commit #9/#10's own grouping."""
         return {
             "usage": self._usage_analytics.by_provider(scope),
             "cost": self._cost_analytics.by_provider(scope),
         }
 
-    def by_model(self, scope: str = None) -> dict:
+    def by_model(self, scope: Optional[str] = None) -> dict:
         """Usage/cost breakdown by model, reusing Commit #9/#10's own grouping."""
         return {
             "usage": self._usage_analytics.by_model(scope),

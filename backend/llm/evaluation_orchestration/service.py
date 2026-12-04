@@ -45,7 +45,7 @@ class LLMEvaluationOrchestrationService:
         self._gate_service = gate_service
         self._baseline_service = baseline_service
         self._regression_service = regression_service
-        self._decisions = {}
+        self._decisions: dict[str, LLMEvaluationDecision] = {}
         self._counter = 0
 
     def _aggregate_score(self, case_runs: list):

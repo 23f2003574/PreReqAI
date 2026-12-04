@@ -31,8 +31,8 @@ class LLMEvaluationDatasetService:
 
     def __init__(self, case_service: LLMEvaluationCaseService):
         self._case_service = case_service
-        self._datasets = {}
-        self._used_versions = {}
+        self._datasets: dict[str, LLMEvaluationDataset] = {}
+        self._used_versions: dict[str, int] = {}
         self._counter = 0
 
     def _require_case(self, case_id: str, task_type: str):

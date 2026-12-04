@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timezone
 from threading import RLock
 
@@ -122,7 +123,7 @@ class LLMSecurityAuditService:
             except KeyError:
                 raise UnknownAuditError(scope)
 
-    def records(self, scope: str = None) -> tuple:
+    def records(self, scope: Optional[str] = None) -> tuple:
         """Every snapshot for `scope` (a request_id), or every snapshot ever
         recorded if omitted -- Commit #9's own bulk read for aggregation.
 

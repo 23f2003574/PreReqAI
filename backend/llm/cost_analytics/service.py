@@ -1,5 +1,6 @@
+from ..usage_aggregation.service import UsageSource
+from typing import Any, Optional
 from ..cost import LLMCostService, UnknownPricingError
-from ..usage import LLMUsageService
 
 
 class LLMCostAnalyticsService:
@@ -14,7 +15,7 @@ class LLMCostAnalyticsService:
     instead of aborting everything else that could be priced.
     """
 
-    def __init__(self, usage_service: LLMUsageService, cost_service: LLMCostService):
+    def __init__(self, usage_service: UsageSource, cost_service: LLMCostService):
         self._usage_service = usage_service
         self._cost_service = cost_service
 
@@ -29,7 +30,7 @@ class LLMCostAnalyticsService:
         return pricing.currency, amount
 
     def _summarize(self, records) -> dict:
-        by_currency = {}
+        by_currency: dict[str, float] = {}
         priced_count = 0
         unpriced = set()
 
@@ -50,21 +51,21 @@ class LLMCostAnalyticsService:
             "unpriced": sorted(unpriced),
         }
 
-    def total(self, scope: str = None) -> dict:
+    def total(self, scope: Optional[str] = None) -> dict:
         """Cost summary for scope, or everything if omitted."""
         return self._summarize(self._usage_service.records(scope))
 
     def _group_by(self, scope, key) -> dict:
-        groups = {}
+        groups: dict[Any, list[Any]] = {}
         for record in self._usage_service.records(scope):
             groups.setdefault(key(record), []).append(record)
         return {group_key: self._summarize(records) for group_key, records in groups.items()}
 
-    def by_provider(self, scope: str = None) -> dict:
+    def by_provider(self, scope: Optional[str] = None) -> dict:
         """Cost summaries grouped by provider, preserving provider identity."""
         return self._group_by(scope, key=lambda record: record.provider)
 
-    def by_model(self, scope: str = None) -> dict:
+    def by_model(self, scope: Optional[str] = None) -> dict:
         """Cost summaries grouped by model, preserving model identity."""
         return self._group_by(scope, key=lambda record: record.model)
 

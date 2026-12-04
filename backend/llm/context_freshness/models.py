@@ -1,3 +1,4 @@
+from typing import Optional
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -21,7 +22,7 @@ class LLMContextFreshness:
     compared against.
     """
 
-    subject_id: str
+    subject_id: Optional[str]
     status: str
     reason: str
     checked_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))

@@ -49,7 +49,7 @@ class LLMToolExecution:
     result: Any
     error: Optional[str]
     started_at: datetime
-    completed_at: datetime
+    completed_at: Optional[datetime]
     # Set only by Commit #10's LLMToolExecutionControlService; None for an
     # execution run without a deadline, and for one never cancelled.
     timeout_at: Optional[datetime] = None

@@ -36,7 +36,7 @@ class LLMEvaluationGateService:
         self._threshold_service = threshold_service
         self._regression_service = regression_service
         self._baseline_service = baseline_service
-        self._gates = {}
+        self._gates: dict[str, LLMEvaluationGate] = {}
         self._counter = 0
 
     @staticmethod

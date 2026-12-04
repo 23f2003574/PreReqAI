@@ -23,7 +23,7 @@ class LLMCostService:
 
     def __init__(self, usage_service: LLMUsageService):
         self._usage_service = usage_service
-        self._pricing = {}
+        self._pricing: dict[tuple[str, str], LLMModelPricing] = {}
 
     def register_pricing(self, pricing: LLMModelPricing) -> LLMModelPricing:
         pricing.validate()

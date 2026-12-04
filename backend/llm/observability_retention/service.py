@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timedelta, timezone
 
 from ..cost import LLMCostService
@@ -29,7 +30,7 @@ class _BeforeFilteredUsage:
         self._usage_service = usage_service
         self._cutoff = cutoff
 
-    def records(self, scope_id: str = None) -> tuple:
+    def records(self, scope_id: Optional[str] = None) -> tuple:
         return tuple(
             record
             for record in self._usage_service.records(scope_id)
@@ -57,7 +58,7 @@ class LLMObservabilityRetentionService:
         usage_service: LLMUsageService,
         cost_service: LLMCostService,
         latency_service: LLMRequestLatencyService,
-        error_service: LLMRequestErrorService = None,
+        error_service: Optional[LLMRequestErrorService] = None,
         default_retention: timedelta = DEFAULT_RETENTION,
     ):
         self._usage_service = usage_service
@@ -65,7 +66,7 @@ class LLMObservabilityRetentionService:
         self._latency_service = latency_service
         self._error_service = error_service
         self._default_retention = default_retention
-        self._overrides = {}
+        self._overrides: dict[str, timedelta] = {}
 
     def configure(self, scope, retention_period: timedelta):
         if retention_period.total_seconds() <= 0:

@@ -1,3 +1,4 @@
+from typing import Optional
 from ..models import LLMRequest, LLMResponse
 from ..provider import LLMProvider
 
@@ -16,7 +17,7 @@ SUPPORTED_MODELS = [
 class OpenAIProvider(LLMProvider):
     """Adapter over the OpenAI chat completions API."""
 
-    def __init__(self, api_key: str = None, client=None):
+    def __init__(self, api_key: Optional[str] = None, client=None):
         if client is not None:
             self._client = client
             return

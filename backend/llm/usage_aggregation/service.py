@@ -1,8 +1,14 @@
+from typing import Any, Optional, Protocol
 from datetime import datetime
 
-from ..usage import LLMUsageService
 
 _EMPTY_TOTALS = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "count": 0}
+
+
+class UsageSource(Protocol):
+    """What the aggregation reads: LLMUsageService, or an adapter that narrows its records."""
+
+    def records(self, scope_id: Optional[str] = None) -> tuple: ...
 
 
 class LLMUsageAggregationService:
@@ -14,7 +20,7 @@ class LLMUsageAggregationService:
     writes back, so a usage record is never mutated by being aggregated.
     """
 
-    def __init__(self, usage_service: LLMUsageService):
+    def __init__(self, usage_service: UsageSource):
         self._usage_service = usage_service
 
     def _records(self, scope) -> tuple:
@@ -31,21 +37,21 @@ class LLMUsageAggregationService:
             "count": len(records),
         }
 
-    def totals(self, scope: str = None) -> dict:
+    def totals(self, scope: Optional[str] = None) -> dict:
         """Input/output/total token sums for scope, or everything if omitted."""
         return self._totals_from(self._records(scope))
 
     def _group_by(self, scope, key) -> dict:
-        groups = {}
+        groups: dict[Any, list[Any]] = {}
         for record in self._records(scope):
             groups.setdefault(key(record), []).append(record)
         return {group_key: self._totals_from(records) for group_key, records in groups.items()}
 
-    def by_provider(self, scope: str = None) -> dict:
+    def by_provider(self, scope: Optional[str] = None) -> dict:
         """Token totals grouped by provider, preserving provider identity."""
         return self._group_by(scope, key=lambda record: record.provider)
 
-    def by_model(self, scope: str = None) -> dict:
+    def by_model(self, scope: Optional[str] = None) -> dict:
         """Token totals grouped by model, preserving model identity."""
         return self._group_by(scope, key=lambda record: record.model)
 
@@ -59,7 +65,7 @@ class LLMUsageAggregationService:
         ]
         return self._totals_from(matching)
 
-    def aggregate(self, scope: str = None) -> dict:
+    def aggregate(self, scope: Optional[str] = None) -> dict:
         """The full breakdown for scope: overall totals plus by-provider/by-model."""
         return {
             "totals": self.totals(scope),

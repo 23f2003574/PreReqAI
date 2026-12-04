@@ -57,8 +57,8 @@ class LLMToolIdempotencyService:
         self._execution_service = execution_service
         self._permission_service = permission_service
         self._audit_service = audit_service
-        self._executions_by_key = {}
-        self._reuse_counts = {}
+        self._executions_by_key: dict[str, LLMToolExecution] = {}
+        self._reuse_counts: dict[str, int] = {}
         self._lock = RLock()
 
     # -- keys --------------------------------------------------------------

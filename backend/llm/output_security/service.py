@@ -1,3 +1,4 @@
+from typing import Optional
 import dataclasses
 import re
 
@@ -83,7 +84,7 @@ class LLMOutputSecurityService:
     the redacted secret unchanged.
     """
 
-    def __init__(self, secret_redaction_service: LLMSecretRedactionService = None):
+    def __init__(self, secret_redaction_service: Optional[LLMSecretRedactionService] = None):
         self._secret_redaction = secret_redaction_service or LLMSecretRedactionService()
 
     @staticmethod

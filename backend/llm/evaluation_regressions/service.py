@@ -40,8 +40,8 @@ class LLMEvaluationRegressionService:
     ):
         self._comparison_service = comparison_service
         self._threshold_service = threshold_service
-        self._regressions = {}
-        self._by_candidate = {}
+        self._regressions: dict[str, LLMEvaluationRegression] = {}
+        self._by_candidate: dict[str, list[str]] = {}
         self._counter = 0
 
     def _classify(self, criterion_id: str, candidate_score, delta):

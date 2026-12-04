@@ -1,3 +1,4 @@
+from typing import Optional
 import json
 import re
 from datetime import datetime, timezone
@@ -65,11 +66,11 @@ class LLMEvaluationRunService:
         self._context_service = context_service
         self._case_service = case_service
         self._required_capabilities = list(required_capabilities)
-        self._runs = {}
-        self._history = {}
+        self._runs: dict[str, LLMEvaluationRun] = {}
+        self._history: dict[str, list[str]] = {}
         self._run_counter = 0
 
-    def run(self, case_id: str, preferred_provider: str = None) -> LLMEvaluationRun:
+    def run(self, case_id: str, preferred_provider: Optional[str] = None) -> LLMEvaluationRun:
         case = self._case_service.get(case_id)
         if not case.enabled:
             raise DisabledEvaluationCaseError(f"case {case_id!r} is disabled")

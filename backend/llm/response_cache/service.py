@@ -1,3 +1,4 @@
+from typing import Optional
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -73,7 +74,7 @@ class LLMResponseCacheService:
     def invalidate(self, request: LLMRequest) -> bool:
         return self._entries.pop(self.compute_key(request), None) is not None
 
-    def clear(self, scope_id: str = None) -> int:
+    def clear(self, scope_id: Optional[str] = None) -> int:
         """Remove cached entries for one model (`scope_id`), or all if omitted."""
         if scope_id is None:
             count = len(self._entries)

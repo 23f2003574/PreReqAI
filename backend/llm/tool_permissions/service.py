@@ -70,8 +70,8 @@ class LLMToolPermissionService:
         """
         self._registry = registry
         self._invocation_service = invocation_service
-        self._policies_by_id = {}
-        self._order = []
+        self._policies_by_id: dict[str, LLMToolPermissionPolicy] = {}
+        self._order: list[str] = []
         self._lock = RLock()
 
     def register(self, policy: LLMToolPermissionPolicy) -> LLMToolPermissionPolicy:

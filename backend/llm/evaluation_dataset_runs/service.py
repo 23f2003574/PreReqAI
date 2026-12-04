@@ -31,7 +31,7 @@ class LLMEvaluationDatasetRunService:
     ):
         self._dataset_service = dataset_service
         self._run_service = run_service
-        self._dataset_runs = {}
+        self._dataset_runs: dict[str, LLMEvaluationDatasetRun] = {}
         self._counter = 0
 
     def run(self, dataset_id: str, provider: str, model: str) -> LLMEvaluationDatasetRun:

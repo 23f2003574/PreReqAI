@@ -16,7 +16,7 @@ class LLMModelRoutingService:
 
     def __init__(self, config_service: LLMProviderConfigService):
         self._config_service = config_service
-        self._capability_profiles = {}
+        self._capability_profiles: dict[str, ProviderCapabilityProfile] = {}
 
     def register_capability_profile(self, provider: str, profile: ProviderCapabilityProfile):
         self._capability_profiles[provider] = profile

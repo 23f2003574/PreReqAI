@@ -1,3 +1,4 @@
+from typing import Any
 import json
 from datetime import datetime, timezone
 
@@ -37,7 +38,7 @@ class LLMEvaluationScoringService:
         self._run_service = run_service
         self._case_service = case_service
         self._criteria_service = criteria_service
-        self._scores = {}
+        self._scores: dict[str, LLMEvaluationScore] = {}
         self._score_counter = 0
 
     @staticmethod
@@ -56,7 +57,8 @@ class LLMEvaluationScoringService:
         except (TypeError, ValueError):
             parsed = None
 
-        matched, missing = [], []
+        matched: list[Any] = []
+        missing: list[Any] = []
         for key, expected_value in expected_properties.items():
             actual = parsed.get(key) if isinstance(parsed, dict) else None
 

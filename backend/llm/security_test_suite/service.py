@@ -1,3 +1,4 @@
+from typing import Optional
 from ..models import LLMRequest, LLMResponse
 from ..security_audit import INPUT, OUTPUT
 from ..security_policy_simulation import LLMSecurityPolicySimulationService
@@ -33,7 +34,7 @@ class LLMSecurityTestSuite:
     custom, REDACT-configured ones the same way.
     """
 
-    def __init__(self, simulation_service: LLMSecurityPolicySimulationService = None):
+    def __init__(self, simulation_service: Optional[LLMSecurityPolicySimulationService] = None):
         self._simulation = simulation_service or LLMSecurityPolicySimulationService()
 
     def run_input_cases(self, cases) -> list:
@@ -77,7 +78,7 @@ class LLMSecurityTestSuite:
         """
         results = list(results)
 
-        by_decision = {}
+        by_decision: dict[str, int] = {}
         for result in results:
             by_decision[result.actual_decision] = by_decision.get(result.actual_decision, 0) + 1
 

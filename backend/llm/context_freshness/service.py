@@ -101,7 +101,9 @@ class LLMContextFreshnessService:
         provenance = self.provenance_service.get(context_id)
 
         if provenance.source_type == "context_version":
-            latest = self.provenance_service.version_service.latest(provenance.source_id)
+            version_service = self.provenance_service.version_service
+            assert version_service is not None, "a context_version source needs the provenance service's version_service"
+            latest = version_service.latest(provenance.source_id)
             return [
                 {
                     "source_type": "context_version",

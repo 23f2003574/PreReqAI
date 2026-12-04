@@ -1,3 +1,4 @@
+from typing import Optional
 from copy import deepcopy
 
 from ..project_context import LLMProjectContextService
@@ -25,7 +26,7 @@ class LLMContextVersionService:
     def __init__(
         self,
         context_service: LLMProjectContextService,
-        store: LLMContextVersionStore = None,
+        store: Optional[LLMContextVersionStore] = None,
     ):
         self.context_service = context_service
         self.store = store if store is not None else InMemoryLLMContextVersionStore()

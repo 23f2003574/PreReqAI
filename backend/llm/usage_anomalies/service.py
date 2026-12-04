@@ -1,3 +1,4 @@
+from typing import Any
 from datetime import datetime, timezone
 
 from ..cost_analytics import LLMCostAnalyticsService
@@ -49,8 +50,8 @@ class LLMUsageAnomalyService:
         self._history_periods = history_periods
         self._moderate_threshold = moderate_threshold
         self._critical_threshold = critical_threshold
-        self._anomalies = {}
-        self._by_scope_metric = {}
+        self._anomalies: dict[str, LLMUsageAnomaly] = {}
+        self._by_scope_metric: dict[tuple[Any, Any], list[str]] = {}
         self._counter = 0
 
     def _latency_window(self, scope, start, end) -> list:
@@ -108,13 +109,15 @@ class LLMUsageAnomalyService:
     def _detect_one(self, scope, metric: str, start, end) -> LLMUsageAnomaly:
         observed, _ = self._metric_value(metric, scope, start, end)
 
-        baseline_values = []
+        collected: list[float] = []
+        complete = True
         for window_start, window_end in self._history_windows(start, end):
             value, has_data = self._metric_value(metric, scope, window_start, window_end)
             if not has_data:
-                baseline_values = None
+                complete = False
                 break
-            baseline_values.append(value)
+            collected.append(value)
+        baseline_values = collected if complete else None
 
         if not baseline_values:
             baseline, deviation, severity = None, None, UNKNOWN

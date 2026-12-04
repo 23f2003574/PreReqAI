@@ -1,7 +1,13 @@
+from typing import Any, Optional, Protocol
 from ..request_errors import LLMRequestErrorService, UnknownRequestErrorMetricError
-from ..request_latency import LLMRequestLatencyService
 
 SUCCEEDED = "succeeded"
+
+
+class LatencySource(Protocol):
+    """What reliability reads: LLMRequestLatencyService, or an adapter that narrows its records."""
+
+    def records(self, scope: Optional[str] = None) -> tuple: ...
 
 
 class LLMProviderReliabilityService:
@@ -17,13 +23,13 @@ class LLMProviderReliabilityService:
 
     def __init__(
         self,
-        latency_service: LLMRequestLatencyService,
-        error_service: LLMRequestErrorService = None,
+        latency_service: LatencySource,
+        error_service: Optional[LLMRequestErrorService] = None,
     ):
         self._latency_service = latency_service
         self._error_service = error_service
 
-    def _records(self, scope: str = None) -> tuple:
+    def _records(self, scope: Optional[str] = None) -> tuple:
         return self._latency_service.records(scope)
 
     @staticmethod
@@ -37,7 +43,7 @@ class LLMProviderReliabilityService:
 
     @staticmethod
     def _status_counts(records) -> dict:
-        counts = {}
+        counts: dict[str, int] = {}
         for latency in records:
             counts[latency.status] = counts.get(latency.status, 0) + 1
         return counts
@@ -46,7 +52,7 @@ class LLMProviderReliabilityService:
         if self._error_service is None:
             return {}
 
-        counts = {}
+        counts: dict[str, int] = {}
         for latency in records:
             try:
                 error_metric = self._error_service.get(latency.request_id)
@@ -65,27 +71,27 @@ class LLMProviderReliabilityService:
             "error_type_counts": self._error_type_counts(records),
         }
 
-    def summary(self, scope: str = None) -> dict:
+    def summary(self, scope: Optional[str] = None) -> dict:
         return self._summarize(self._records(scope))
 
     def _group_by(self, scope, key) -> dict:
-        groups = {}
+        groups: dict[Any, list[Any]] = {}
         for latency in self._records(scope):
             groups.setdefault(key(latency), []).append(latency)
         return {group_key: self._summarize(records) for group_key, records in groups.items()}
 
-    def by_provider(self, scope: str = None) -> dict:
+    def by_provider(self, scope: Optional[str] = None) -> dict:
         """Reliability summaries grouped by provider, preserving provider identity."""
         return self._group_by(scope, key=lambda latency: latency.provider)
 
-    def by_model(self, scope: str = None) -> dict:
+    def by_model(self, scope: Optional[str] = None) -> dict:
         """Reliability summaries grouped by model, preserving model identity."""
         return self._group_by(scope, key=lambda latency: latency.model)
 
-    def success_rate(self, scope: str = None) -> float:
+    def success_rate(self, scope: Optional[str] = None) -> float:
         rate, _ = self._rates(self._records(scope))
         return rate
 
-    def failure_rate(self, scope: str = None) -> float:
+    def failure_rate(self, scope: Optional[str] = None) -> float:
         _, rate = self._rates(self._records(scope))
         return rate

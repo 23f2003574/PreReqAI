@@ -52,7 +52,7 @@ class LLMSecurityGateService:
     def __init__(self, health_service: LLMSecurityHealthService, allow_degraded: bool = False):
         self._health_service = health_service
         self._allow_degraded = allow_degraded
-        self._gates_by_key = {}
+        self._gates_by_key: dict[None, LLMSecurityGate] = {}
         self._gate_counter = 0
 
     @staticmethod

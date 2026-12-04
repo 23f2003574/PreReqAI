@@ -1,3 +1,4 @@
+from typing import Optional
 import dataclasses
 
 from ..context_compaction import LLMContextCompactionService
@@ -37,7 +38,7 @@ class LLMContextInjectionService:
         retrieval_service: LLMContextRetrievalService,
         selection_service: LLMContextSelectionService,
         compaction_service: LLMContextCompactionService,
-        provenance_service: LLMContextProvenanceService = None,
+        provenance_service: Optional[LLMContextProvenanceService] = None,
     ):
         self.retrieval_service = retrieval_service
         self.selection_service = selection_service
