@@ -44,8 +44,8 @@ def _file_key(target):
     return (str(target), info.st_ino, info.st_size, info.st_mtime_ns)
 
 
-def _load():
-    """The records, [] when there is no registry yet; RegistryError when it exists but is unusable. The parsed file is cached by its identity: every change replaces the file atomically (a new inode and modification time), so a
+def _load(fresh=False):
+    """The records, [] when there is no registry yet (`fresh`: always read the file, as every change made under the lock does, so it never builds on a cached copy); RegistryError when it exists but is unusable. The parsed file is cached by its identity: every change replaces the file atomically (a new inode and modification time), so a
     revocation by any process is seen on the next call, never a stale authorisation. A cached list is copied, so callers may edit it freely."""
     target = path()
     try:
@@ -54,8 +54,9 @@ def _load():
         return []
     except OSError as error:
         raise RegistryError(f"the token registry cannot be read ({type(error).__name__})") from None
+    cached = not fresh and os.name != "nt"  # Windows reuses file ids and stamps times coarsely, so a replaced file can look unchanged there: it is always read
     with _cache_lock:
-        if _cache["key"] == key:
+        if cached and _cache["key"] == key:
             return copy.deepcopy(_cache["records"])
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
@@ -123,7 +124,7 @@ def create(name, expires_days=None):
     now = _clock()
     record = {"id": identifier, "name": name, "v": VERSION, "salt": salt, "hash": _digest(token, salt), "created": now, "expires": None if expires_days is None else now + expires_days * 86400, "last_used": None, "revoked": None}
     with locked(path()):
-        records = _load()
+        records = _load(fresh=True)
         records.append(record)
         _save(records)
     return token, identifier
@@ -137,7 +138,7 @@ def listing():
 
 def revoke(identifier):
     with locked(path()):
-        records = _load()
+        records = _load(fresh=True)
         found = next((r for r in records if r["id"] == identifier), None)
         if found is None:
             raise RegistryError(f"no token has the id {identifier}")
@@ -150,7 +151,7 @@ def revoke(identifier):
 def rotate(identifier, expires_days=None):
     """Revokes the token and issues a new one for the same learner; returns (new token, new id)."""
     with locked(path()):
-        records = _load()
+        records = _load(fresh=True)
         old = next((r for r in records if r["id"] == identifier), None)
         if old is None:
             raise RegistryError(f"no token has the id {identifier}")
@@ -187,7 +188,7 @@ def _upgrade(identifier, token):
     """Re-hashes a legacy record with the current scheme, under the lock; it never fails a request (the old hash keeps working)."""
     try:
         with locked(path(), timeout=0.5):
-            records = _load()
+            records = _load(fresh=True)
             for record in records:
                 if record["id"] == identifier and record.get("v", 1) == 1 and hmac.compare_digest(_digest(token, record["salt"], 1), record["hash"]):
                     record.update({"v": VERSION, "salt": secrets.token_hex(16)})
@@ -201,7 +202,7 @@ def _touch(identifier):
     now = _clock()
     try:
         with locked(path(), timeout=0.5):
-            records = _load()
+            records = _load(fresh=True)
             for record in records:
                 if record["id"] == identifier and (record.get("last_used") is None or now - record["last_used"] >= LAST_USED_EVERY):
                     record["last_used"] = now

@@ -260,8 +260,11 @@ class RuleBasedTutor(BaseTutor):
 
         text = _normalise(question)
 
+        discussed = {e.concept for e in getattr(paper, "concept_explanations", [])}
         reasons = {
-            j.concept: j.justification
+            # a concept the paper itself explains is answered with its definition and the plain reason; the paper's own sentences are quoted by the grounded path. A prerequisite the paper does not explain is
+            # answered with the justification, which quotes the paper where it can
+            j.concept: (getattr(j, "generic_explanation", "") or j.justification) if j.concept in discussed else j.justification
             for j in getattr(paper, "prerequisite_justifications", [])
         }
 

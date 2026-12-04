@@ -1,5 +1,6 @@
 """Managed learner tokens: hashed at rest, expiring, revocable without a restart, shared by several processes."""
 import json
+import os
 import subprocess
 import sys
 
@@ -34,7 +35,8 @@ def test_the_file_holds_no_token_and_a_token_works_once_created(registry, tmp_pa
     secret = token.split(".")[1]
     assert secret not in text and token not in text and identifier in text and "salt" in text
     assert token_registry.verify(token) == "ada" and token_registry.verify(token + "x") is None and token_registry.verify("prt_" + identifier + ".nope") is None
-    assert (tmp_path / "reg" / "tokens.json").stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no group/other permission bits to check; the private directory is checked by its own tests
+        assert (tmp_path / "reg" / "tokens.json").stat().st_mode & 0o077 == 0
     assert token_registry.state() == "on" and api_auth.auth_state() == "enabled"
 
 
