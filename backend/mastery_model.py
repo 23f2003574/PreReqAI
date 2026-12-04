@@ -10,6 +10,7 @@ MASTERED_LOWER, at least MIN_ANSWERS answers were graded and at least MIN_QUESTI
 not enough: the answer minimum is what stops them. The parameters are fixed, reasoned values, NOT fitted to real learners: the probabilities are an explainable ranking of evidence, not calibrated predictions.
 Forgetting (`apply_decay`, used by learner_profile.mastery): without new graded evidence the probability falls toward PRIOR; 90% of the distance above the prior is assumed kept after each review interval (the question's own `interval_hours`, at least a day), counted from the latest graded answer (its schema 3 time, else last_seen). A concept mastered at its last answer lapses to "needs_refresh" once the decayed probability is below REFRESH_P (0.80) and returns to mastered when new graded answers arrive. These numbers are a reasoned heuristic, NOT a forgetting curve fitted to learners and not a calibrated probability.
 A profile keeps each question's counters and its most recent graded answers in order (`graded_history`); `sequence_from_counters` uses those as given and rebuilds only the older answers, which survive as counters, in a canonical order (earlier correct answers, then the misses)."""
+import re
 from datetime import timedelta
 from math import log, sqrt
 
@@ -35,11 +36,26 @@ ACCURACY_LOWER, ACCURACY_Z = 0.70, 1.645  # sustained accuracy: the one-sided (9
 CONFIDENCE_P = {"low": 0.4, "medium": 0.65, "high": 0.9}  # what each stated confidence claims about being right, for the Brier score
 
 
-def update(p, correct, confidence="medium", difficulty="Medium"):
-    """P(knows) after one graded answer to a question of the given difficulty (Easy, Medium or Hard; anything else counts as Medium)."""
+BINARY_GUESS = 0.50  # a yes/no or "A or B" question is answered right half the time by chance, whatever the learner said about their confidence
+OPEN_GUESS = 0.8  # a "why/how" question asks for an explanation, which is rarely right by luck: its guess probability is scaled down
+_YES_NO = re.compile(r"^\s*(?:is|are|does|do|did|can|could|would|should|will|has|have|was|were)\b", re.IGNORECASE)
+_OPEN = re.compile(r"^\s*(?:why|how)\b", re.IGNORECASE)
+
+
+def form_of(text):
+    """What kind of answer a question's wording asks for: "binary" (a yes/no question with no explanation asked for, so chance alone is right half the time), "open" (why/how: an explanation), or None (anything else, a question of unknown wording included)."""
+    text = (text or "").strip()
+    if _YES_NO.match(text) and not re.search(r"\b(?:why|how|explain|because)\b", text, re.IGNORECASE):
+        return "binary"
+    return "open" if _OPEN.match(text) else None
+
+
+def update(p, correct, confidence="medium", difficulty="Medium", form=None):
+    """P(knows) after one graded answer to a question of the given difficulty (Easy, Medium or Hard; anything else counts as Medium) and answer form (see `form_of`; None leaves the guess probability as the confidence and difficulty set it)."""
     confidence = confidence if confidence in GUESS else "medium"
     p = p + (1 - p) * LEARN
     guess = min(MAX_GUESS, GUESS[confidence] * DIFFICULTY_GUESS.get(difficulty, 1.0))
+    guess = max(guess, BINARY_GUESS) if form == "binary" else guess * OPEN_GUESS if form == "open" else guess
     slip = min(MAX_SLIP, SLIP[confidence] * DIFFICULTY_SLIP.get(difficulty, 1.0))
     if correct:
         return p * (1 - slip) / (p * (1 - slip) + (1 - p) * guess)
@@ -77,6 +93,7 @@ def last_block_start(times):
 
 
 _LEVELS: dict = {}
+_FORMS: dict = {}
 
 
 def difficulty_of(question_id, difficulties=None):
@@ -93,6 +110,16 @@ def difficulty_of(question_id, difficulties=None):
     return _LEVELS.get(question_id)
 
 
+def question_form(question_id):
+    """The answer form (`form_of`) of a quiz-bank question, None for a question that is not in the bank."""
+    difficulty_of(question_id)  # loads the bank
+    if not _FORMS and "_" not in _LEVELS:
+        from backend.tutor.quiz_session import ASKABLE
+
+        _FORMS.update({f"{concept}:{n}": form_of(item["question"]) for concept, items in ASKABLE.items() for n, item in enumerate(items, start=1)})
+    return _FORMS.get(question_id)
+
+
 def estimate(answers, times=None, difficulties=None):
     """{"p", "low", "high", "answers", "questions_correct", "mastered", "reason"} from [(correct, confidence, question_id)] in the order given; None when there are none.
     `times` (one datetime or None per answer, optional) adds the spacing rule: when any answer has a known time, mastery also needs MIN_BLOCKS blocks of evidence (`spaced_blocks`), so answers given in one sitting
@@ -103,9 +130,10 @@ def estimate(answers, times=None, difficulties=None):
     p, seen, per_question = PRIOR, {}, {}
     levels = [difficulty_of(question, difficulties) for _, _, question in answers]
     for (correct, confidence, question), level in zip(answers, levels):
+        form = question_form(question)
         seen[question] = seen.get(question, 0) + 1
         weight = REPEAT_WEIGHT ** (seen[question] - 1)  # evidence of a question already answered counts less (a partial update toward the full one)
-        p, per_question[question] = p + weight * (update(p, correct, confidence, level or "Medium") - p), per_question.get(question, 0.0) + weight
+        p, per_question[question] = p + weight * (update(p, correct, confidence, level or "Medium", form) - p), per_question.get(question, 0.0) + weight
     weight_total = sum(min(QUESTION_CAP, value) for value in per_question.values())
     n = len(answers)
     se = sqrt(p * (1 - p) / (n + 1))
