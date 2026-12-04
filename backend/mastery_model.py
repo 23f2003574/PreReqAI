@@ -12,7 +12,7 @@ Forgetting (`apply_decay`, used by learner_profile.mastery): without new graded 
 A profile keeps each question's counters and its most recent graded answers in order (`graded_history`); `sequence_from_counters` uses those as given and rebuilds only the older answers, which survive as counters, in a canonical order (earlier correct answers, then the misses)."""
 import re
 from datetime import timedelta
-from math import log, sqrt
+from math import exp, lgamma, log, sqrt
 
 RETENTION_AT_INTERVAL, MIN_INTERVAL_DAYS, REFRESH_P = 0.90, 1.0, 0.80
 
@@ -22,6 +22,7 @@ MAX_GUESS, MAX_SLIP = 0.60, 0.40
 RUN_WEIGHT = {"Easy": 0.75, "Medium": 1.0, "Hard": 1.25}
 RUN_CONFIDENCE = {"low": 0.75, "medium": 1.0, "high": 1.75}  # a confident right answer is less likely a guess (GUESS high is 0.15, medium 0.25), so it is worth more of a run
 PRIOR, LEARN = 0.30, 0.15
+CREDIBLE_LEVEL = 0.90  # the credible interval of the mastery probability (the lower end is its 5th percentile, the one-sided 95% bound the normal interval used)
 GUESS = {"low": 0.35, "medium": 0.25, "high": 0.15}
 SLIP = {"low": 0.20, "medium": 0.10, "high": 0.05}
 MASTERED_P, MASTERED_LOWER, MIN_ANSWERS, MIN_QUESTIONS, Z = 0.95, 0.85, 4, 2, 1.645
@@ -48,6 +49,47 @@ def form_of(text):
     if _YES_NO.match(text) and not re.search(r"\b(?:why|how|explain|because)\b", text, re.IGNORECASE):
         return "binary"
     return "open" if _OPEN.match(text) else None
+
+
+def _betacf(a, b, x):
+    """Continued fraction of the regularised incomplete beta function (modified Lentz)."""
+    tiny, c, d = 1e-300, 1.0, 1.0 - (a + b) * x / (a + 1.0)
+    d = 1.0 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 300):
+        for numerator in (m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)), -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))):
+            d = 1.0 + numerator * d
+            d = 1.0 / (d if abs(d) > tiny else tiny)
+            c = 1.0 + numerator / (c if abs(c) > tiny else tiny)
+            h *= d * c
+        if abs(d * c - 1.0) < 1e-12:
+            break
+    return h
+
+
+def beta_cdf(x, a, b):
+    """P(X <= x) for X ~ Beta(a, b)."""
+    if x <= 0:
+        return 0.0
+    if x >= 1:
+        return 1.0
+    front = exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log(1 - x))
+    return front * _betacf(a, b, x) / a if x < (a + 1) / (a + b + 2) else 1 - front * _betacf(b, a, 1 - x) / b
+
+
+def credible_interval(p, evidence, level=CREDIBLE_LEVEL):
+    """The equal-tailed `level` credible interval of a mastery probability whose posterior is Beta(p * k, (1 - p) * k), k = the evidence (answers' worth, at least 1): it stays inside [0, 1], is skewed toward the middle near the ends (where a normal interval is not), and is wider with less evidence. Returns (low, high)."""
+    k = max(evidence, 1.0)
+    p = min(max(p, 1e-6), 1 - 1e-6)
+    a, b, tail = p * k, (1 - p) * k, (1 - level) / 2
+    out = []
+    for target in (tail, 1 - tail):
+        lo, hi = 0.0, 1.0
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if beta_cdf(mid, a, b) < target else (lo, mid)
+        out.append((lo + hi) / 2)
+    return min(out[0], p), max(out[1], p)  # a very skewed posterior (little evidence, p near an end) can put its mean outside the equal-tailed interval: the interval always holds the estimate it belongs to
 
 
 def update(p, correct, confidence="medium", difficulty="Medium", form=None):
@@ -136,8 +178,7 @@ def estimate(answers, times=None, difficulties=None):
         p, per_question[question] = p + weight * (update(p, correct, confidence, level or "Medium", form) - p), per_question.get(question, 0.0) + weight
     weight_total = sum(min(QUESTION_CAP, value) for value in per_question.values())
     n = len(answers)
-    se = sqrt(p * (1 - p) / (n + 1))
-    low, high = max(0.0, p - Z * se), min(1.0, p + Z * se)
+    low, high = credible_interval(p, n)
     questions = len({q for correct, _, q in answers if correct})
     confident_wrong = sum(1 for correct, confidence, _ in answers if not correct and confidence == "high")
     timed = times is not None and any(t is not None for t in times)
