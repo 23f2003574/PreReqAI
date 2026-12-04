@@ -44,12 +44,23 @@ def _file_key(target):
     return (str(target), info.st_ino, info.st_size, info.st_mtime_ns)
 
 
+def _stat_settled(target, settle=False):
+    """`_file_key`, except that on Windows (for a read made under the lock, `settle`) a registry that "does not exist" is asked again for about 0.2 s: right after another writer's atomic replace the name can briefly be missing (delete-pending), and reading that as "no registry" made a create start from an empty list and drop the records already there."""
+    for attempt in range(40 if settle and os.name == "nt" else 1):
+        try:
+            return _file_key(target)
+        except FileNotFoundError:
+            if attempt == (39 if settle and os.name == "nt" else 0):
+                raise
+            time.sleep(0.005)
+
+
 def _load(fresh=False):
     """The records, [] when there is no registry yet (`fresh`: always read the file, as every change made under the lock does, so it never builds on a cached copy); RegistryError when it exists but is unusable. The parsed file is cached by its identity: every change replaces the file atomically (a new inode and modification time), so a
     revocation by any process is seen on the next call, never a stale authorisation. A cached list is copied, so callers may edit it freely."""
     target = path()
     try:
-        key = _file_key(target)
+        key = _stat_settled(target, settle=fresh)
     except FileNotFoundError:
         return []
     except OSError as error:
