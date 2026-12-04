@@ -41,6 +41,9 @@ class PaperFigure:
     image_index: int
     width: int
     height: int
+    label: str = ""  # the caption's own number ("3" for "Figure 3"); empty for a picture no caption names
+    caption: str = ""
+    detected_by: str = "image"  # "image": an embedded picture; "drawing": vector graphics near the caption; "caption_only": the caption exists, no picture or drawing was found
 
 
 @dataclass
@@ -48,6 +51,9 @@ class PaperTable:
     table_id: int
     page_number: int
     rows: list[list[str]]
+    label: str = ""  # the caption's own number ("3" for "Table 3"); empty when the paper has no table captions
+    caption: str = ""
+    detected: bool = True  # False: the caption exists but no ruled grid was found for it, so `rows` is empty (nothing is invented)
 
 
 @dataclass

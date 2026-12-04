@@ -27,20 +27,46 @@ class TableExtractor:
         # No page draws anything: nothing can be found, so the file is not opened a third time (which
         # parses every page object). Otherwise pdfplumber is told which pages it will be asked about.
         if drawn_pages is not None and not drawn_pages:
-            paper.tables = tables
+            paper.tables = self.reconcile(tables, [], self._captions(pdf_path))
             return paper
 
         found = self._tables_of_pages(pdf_path, sorted(drawn_pages) if drawn_pages else None)
 
-        for page_number, table in found:
+        for page_number, table, _ in found:
 
             tables.append(PaperTable(table_id=table_counter, page_number=page_number, rows=table))
 
             table_counter += 1
 
-        paper.tables = tables
+        paper.tables = self.reconcile(tables, found, self._captions(pdf_path))
 
         return paper
+
+    @staticmethod
+    def _captions(pdf_path):
+        from backend.parsing.captions import find_captions
+
+        try:
+            return [c for c in find_captions(pdf_path) if c["kind"] == "table"]
+        except Exception:  # a caption search that fails leaves the raw detections as they were
+            return []
+
+    @staticmethod
+    def reconcile(raw, found, captions):
+        """The tables of the paper, decided by its captions (see backend/parsing/captions.py): grids bound to one caption merge (a table split across a page break or by an inner rule is one table), a grid near
+        no caption is not a table of the paper, and a caption with no grid is kept with empty rows and detected=False. Without captions the raw detections stand."""
+        from backend.parsing.captions import bind
+
+        if not captions:
+            return raw
+        detections = [{"page": page, "bbox": bbox, "rows": rows} for page, rows, bbox in found]
+        bound, _ = bind(detections, captions, "table")
+        tables = []
+        for index, caption in enumerate(captions):
+            grids = sorted(bound.get(index, []), key=lambda item: item["bbox"][1])
+            rows = [row for grid in grids for row in grid["rows"]]
+            tables.append(PaperTable(table_id=len(tables) + 1, page_number=caption["page"], rows=rows, label=caption["label"], caption=caption["caption"], detected=bool(grids)))
+        return tables
 
     PARALLEL_MIN_PAGES, MAX_WORKERS = 6, 4  # at least this many pages are worth a pool; at most this many processes (PREREQAI_TABLE_WORKERS=1 turns it off)
 
@@ -142,14 +168,15 @@ class TableExtractor:
 
 
 def _tables_in(pdf_path, pages):
-    """[(page number, rows)] for the tables pdfplumber's ruled-line detection finds on `pages` (None: every page) of a file, in page order."""
+    """[(page number, rows, bbox)] for the tables pdfplumber's ruled-line detection finds on `pages` (None: every page) of a file, in page order."""
     found = []
     with pdfplumber.open(pdf_path, pages=pages) as pdf:
         from backend import analysis_jobs
 
         for page in pdf.pages:
             analysis_jobs.check_cancelled()
-            for table in page.extract_tables():
+            for located in page.find_tables():
+                table = located.extract()
                 if table:
-                    found.append((page.page_number, table))
+                    found.append((page.page_number, table, tuple(located.bbox)))
     return found

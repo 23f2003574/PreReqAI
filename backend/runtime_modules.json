@@ -559,6 +559,7 @@
 "backend/output_schema/service.py",
 "backend/parsing/__init__.py",
 "backend/parsing/algorithm_extractor.py",
+"backend/parsing/captions.py",
 "backend/parsing/citation_extractor.py",
 "backend/parsing/equation_extractor.py",
 "backend/parsing/equation_links.py",

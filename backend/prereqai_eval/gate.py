@@ -266,6 +266,17 @@ def negative_control_checks(checks, floors):
     return report
 
 
+def caption_checks(checks, floors):
+    """Figures and tables the extractors return must agree with the papers' own captions (caption_eval.py); table_rows is a recorded weakness (borderless tables have no extracted rows), not a quality claim."""
+    from . import caption_eval
+
+    report = caption_eval.evaluate()
+    worst = "; ".join(f"{name}: missed {row['missed']}, phantom {row['phantom']}" for name, row in report["papers"].items() if row["missed"] or row["phantom"])
+    for metric in ("label_agreement", "phantom_free", "figure_located", "table_rows"):
+        _check(checks, "captions", metric, report[metric], floors.get(metric, 1.0), worst or f"{len(report['papers'])} papers")
+    return report
+
+
 def graph_checks(checks, floors):
     """The prerequisite graph: it must validate (no unknown target, cycle, duplicate or target without study hours) and the share of registry concepts with a rule must reach its floor; the concepts
     without a rule are named, because their prerequisites are unknown, not absent."""
@@ -371,6 +382,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     held = heldout_checks(checks, floors.get("heldout_invariants", {}))
     retrieval_checks(checks)
     negative_control_checks(checks, floors.get("negative_controls", {}))
+    caption_checks(checks, floors.get("captions", {}))
     graph_checks(checks, floors.get("prerequisite_graph", {}))
     mastery_sim_checks(checks, floors.get("mastery_simulation", {}))
     claim_grounding_checks(checks, floors.get("claim_grounding", {}))

@@ -23,8 +23,12 @@ def _reference(path):
 
 
 def _extract(path):
+    """The grids the extractor detects (before the captions decide which of them are tables of the paper: tests/test_prereqai_caption_extraction.py), with the ids it numbers a caption-less document's tables by."""
     paper = N(tables=[])
+    raw = TableExtractor._tables_of_pages(path, sorted(TableExtractor._pages_with_table_edges(path)) or None) if TableExtractor._pages_with_table_edges(path) else []
     TableExtractor().extract(path, paper)
+    if any(t.label for t in paper.tables):
+        return [(page, rows) for page, rows, _ in raw], list(range(1, len(raw) + 1))
     return [(t.page_number, t.rows) for t in paper.tables], [t.table_id for t in paper.tables]
 
 
@@ -48,7 +52,7 @@ def test_the_pool_gives_the_serial_result_and_keeps_page_order(monkeypatch):
     monkeypatch.setenv("PREREQAI_TABLE_WORKERS", "4")
     assert TableExtractor._workers(len(pages)) >= 1
     assert TableExtractor._tables_of_pages(COT, pages) == serial == _tables_in(COT, pages)
-    assert [p for p, _ in serial] == sorted(p for p, _ in serial)
+    assert [item[0] for item in serial] == sorted(item[0] for item in serial)
 
 
 def test_the_extractor_stays_in_this_process_when_a_pool_is_not_safe_or_not_worth_it(monkeypatch):

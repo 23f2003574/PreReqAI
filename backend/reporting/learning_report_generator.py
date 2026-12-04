@@ -240,6 +240,7 @@ class LearningReportGenerator:
                 "figures": len(paper.figures),
 
                 "tables": len(paper.tables),
+                "tables_with_rows": sum(1 for table in paper.tables if getattr(table, "detected", True)),
 
                 "references": len(paper.references),
 
