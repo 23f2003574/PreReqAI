@@ -62,3 +62,10 @@ def propose(paper, custom=None, targets=None, confirmed=None):
                 found.append({"concept": concept, "prerequisite": need, "cue": cue.group(0).lower(), "sentence": sentence, "page_number": paragraph.page_number, "section": paragraph.section_title,
                               "confirmed": False})
     return found
+
+
+def propose_for_candidates(paper, candidates, targets=None):
+    """The same quoted proposals for the paper's unconfirmed candidate terms (backend/concepts/candidate_terms.py): "<candidate> builds on / relies on / ... <registry concept or subject>" stated by the paper's own sentence.
+    Each carries `source: candidate_term` and `confirmed: False`: a suggestion with its evidence, never stored, never part of the plan and never written into the prerequisite registry."""
+    custom = [{"name": item["term"], "aliases": list(item.get("variants", []))} for item in candidates]
+    return [{**proposal, "source": "candidate_term"} for proposal in propose(paper, custom=custom, targets=targets, confirmed={})] if custom else []

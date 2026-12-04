@@ -162,4 +162,21 @@ def find(paper, known=None, limit=MAX_CANDIDATES):
         places = len({p.section_title for p, lowered in text if key in lowered})
         ranked.append({"term": entry["term"], "score": round(entry["definition"] * 3 + min(mentions, 10) + places, 2), "reason": "; ".join(entry["reasons"]), "mentions": mentions,
                        "sentence": entry["sentence"], "page_number": entry["page_number"], "section": entry["section"]})
-    return sorted(ranked, key=lambda c: (-c["score"], c["term"]))[:limit]
+    return sorted(merge_variants(ranked), key=lambda c: (-c["score"], c["term"]))[:limit]
+
+
+def merge_variants(ranked):
+    """One candidate per term: spellings that normalise alike (plural and singular, hyphen or space: "reward function", "reward functions") are one term. The merged candidate keeps the best-scored spelling's
+    sentence and page, the highest score and mention count (a singular's count already includes its plural as a substring, so counts are not added), every reason once, and lists the other spellings as `variants`."""
+    groups = {}
+    for item in ranked:
+        groups.setdefault(_norm(item["term"]), []).append(item)
+    merged = []
+    for items in groups.values():
+        items = sorted(items, key=lambda c: (-c["score"], -c["mentions"], c["term"]))
+        best = dict(items[0])
+        if len(items) > 1:
+            reasons = list(dict.fromkeys(r for item in items for r in item["reason"].split("; ") if r))
+            best.update({"reason": "; ".join(reasons), "mentions": max(item["mentions"] for item in items), "variants": [item["term"] for item in items[1:]]})
+        merged.append(best)
+    return merged

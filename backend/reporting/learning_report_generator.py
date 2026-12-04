@@ -111,6 +111,13 @@ class LearningReportGenerator:
         return find(paper, known)
 
     @staticmethod
+    def _candidate_proposals(paper: Paper, candidates: list) -> list:
+        """Prerequisites the paper itself states, with the quoted sentence, for its unconfirmed candidate terms; suggestions only (see backend/concepts/custom_prerequisites.py)."""
+        from backend.concepts.custom_prerequisites import propose_for_candidates
+
+        return propose_for_candidates(paper, candidates)
+
+    @staticmethod
     def _custom_prerequisite_proposals(paper: Paper) -> list:
         """Prerequisites the paper states for the learner's confirmed custom concepts, quoted, for the learner to confirm (see backend/concepts/custom_prerequisites.py); never part of the plan."""
         from backend.concepts.custom_prerequisites import propose
@@ -266,7 +273,8 @@ class LearningReportGenerator:
             "math_subtopics": self._math_subtopics(paper),
             "math_plan": math_plan.build(self._math_subtopics(paper)),  # the same skills as study steps with hours and diagnostics (backend/math_plan.py)
             "custom_prerequisite_proposals": self._custom_prerequisite_proposals(paper),
-            "candidate_concepts": self._candidates(paper),
+            "candidate_concepts": (candidates := self._candidates(paper)),
+            "candidate_prerequisite_proposals": self._candidate_proposals(paper, candidates),
             "extraction_confidence": self._confidence(paper),
 
             "concept_evidence": self._concept_evidence(paper),
