@@ -10,10 +10,19 @@ from pathlib import Path
 SNAPSHOT = Path(__file__).resolve().parent / "openapi_snapshot.json"
 
 
+def _plain(node):
+    """FastAPI releases differ in whether an uploaded file's schema also says `"format": "binary"` next to `"contentMediaType": "application/octet-stream"` (0.165.1 adds it, 0.162 for Python 3.10 does not); the two say the same thing, so the snapshot keeps only the media type and one snapshot holds on every supported version."""
+    if isinstance(node, dict):
+        if node.get("contentMediaType") == "application/octet-stream" and node.get("format") == "binary":
+            node = {key: value for key, value in node.items() if key != "format"}
+        return {key: _plain(value) for key, value in node.items()}
+    return [_plain(item) for item in node] if isinstance(node, list) else node
+
+
 def _document():
     from backend.main import app
 
-    return json.dumps(app.openapi(), indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+    return json.dumps(_plain(app.openapi()), indent=2, sort_keys=True, ensure_ascii=True) + "\n"
 
 
 def render():
