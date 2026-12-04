@@ -88,6 +88,9 @@ if not any(isinstance(h, logging.StreamHandler) for h in _events_log.handlers):
 
 from backend.rate_limit import RateLimitMiddleware  # noqa: E402
 
+from backend.api.response_validation import ResponseValidationMiddleware  # noqa: E402
+
+app.add_middleware(ResponseValidationMiddleware)  # innermost: PREREQAI_VALIDATE_RESPONSES=1 checks modelled 200 bodies against their models (off by default; backend/api/response_validation.py)
 app.add_middleware(RateLimitMiddleware)  # behind the token check: a request with a wrong token is refused before it is counted (see backend/rate_limit.py)
 app.add_middleware(ApiTokenMiddleware)  # PREREQAI_API_TOKEN: bearer token for /api/ (off when unset; see backend/api_auth.py)
 app.add_middleware(RequestIdMiddleware)  # outermost but one: every refusal, including a security or token refusal, carries a request id and is logged

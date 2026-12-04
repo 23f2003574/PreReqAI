@@ -50,13 +50,31 @@
           },
           "overrides": {
             "anyOf": [
-              {},
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
               {
                 "type": "null"
               }
             ],
             "default": null,
             "title": "Overrides"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlanStep"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Plan"
           },
           "session_id": {
             "anyOf": [
@@ -324,6 +342,32 @@
         "title": "CalendarResponse",
         "type": "object"
       },
+      "ConceptEvidence": {
+        "additionalProperties": true,
+        "properties": {
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "occurrences": {
+            "default": 0,
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/PassageRef"
+            },
+            "title": "Passages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "concept"
+        ],
+        "title": "ConceptEvidence",
+        "type": "object"
+      },
       "CurriculumRequest": {
         "properties": {
           "accept_mastered": {
@@ -563,7 +607,11 @@
         "description": "Where the paper supports each concept.",
         "properties": {
           "evidence": {
-            "title": "Evidence"
+            "items": {
+              "$ref": "#/components/schemas/ConceptEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
           },
           "feature": {
             "anyOf": [
@@ -1035,6 +1083,87 @@
         "title": "PaperQuizReveal",
         "type": "object"
       },
+      "PassageRef": {
+        "additionalProperties": true,
+        "properties": {
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page Number"
+          },
+          "passage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Passage Id"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sentence"
+          }
+        },
+        "title": "PassageRef",
+        "type": "object"
+      },
+      "PlanStep": {
+        "additionalProperties": true,
+        "properties": {
+          "adapted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Adapted"
+          },
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Hours"
+          }
+        },
+        "required": [
+          "concept"
+        ],
+        "title": "PlanStep",
+        "type": "object"
+      },
       "ProfileDeletedResponse": {
         "additionalProperties": true,
         "description": "A learner profile was deleted.",
@@ -1093,9 +1222,9 @@
         "title": "ProfileDeletedResponse",
         "type": "object"
       },
-      "ProfileResponse": {
+      "ProfileExportResponse": {
         "additionalProperties": true,
-        "description": "One learner profile: what the learner knows, has studied and answered.",
+        "description": "A learner profile as an importable document (it carries no profile name: the importer chooses one).",
         "properties": {
           "feature": {
             "anyOf": [
@@ -1110,10 +1239,24 @@
             "description": "The feature that answered, e.g. Spaced Review",
             "title": "Feature"
           },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Format"
+          },
           "known": {
             "anyOf": [
               {
-                "items": {},
+                "items": {
+                  "type": "string"
+                },
                 "type": "array"
               },
               {
@@ -1123,9 +1266,17 @@
             "default": null,
             "title": "Known"
           },
-          "name": {
-            "title": "Name",
-            "type": "string"
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Schema Version"
           },
           "stage": {
             "anyOf": [
@@ -1148,7 +1299,101 @@
           "studied": {
             "anyOf": [
               {
-                "items": {},
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Studied"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "title": "ProfileExportResponse",
+        "type": "object"
+      },
+      "ProfileResponse": {
+        "additionalProperties": true,
+        "description": "One learner profile: what the learner knows, has studied and answered.",
+        "properties": {
+          "feature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The feature that answered, e.g. Spaced Review",
+            "title": "Feature"
+          },
+          "known": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Known"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Schema Version"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stage"
+          },
+          "status": {
+            "const": "success",
+            "default": "success",
+            "title": "Status",
+            "type": "string"
+          },
+          "studied": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
                 "type": "array"
               },
               {
@@ -1170,6 +1415,45 @@
           "name"
         ],
         "title": "ProfileResponse",
+        "type": "object"
+      },
+      "ProfileRow": {
+        "additionalProperties": true,
+        "properties": {
+          "due": {
+            "default": 0,
+            "title": "Due",
+            "type": "integer"
+          },
+          "known": {
+            "default": 0,
+            "title": "Known",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "questions": {
+            "default": 0,
+            "title": "Questions",
+            "type": "integer"
+          },
+          "readable": {
+            "title": "Readable",
+            "type": "boolean"
+          },
+          "studied": {
+            "default": 0,
+            "title": "Studied",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "readable"
+        ],
+        "title": "ProfileRow",
         "type": "object"
       },
       "ProfileUpdate": {
@@ -1229,8 +1513,7 @@
           },
           "profiles": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/ProfileRow"
             },
             "title": "Profiles",
             "type": "array"
@@ -1336,6 +1619,25 @@
         "title": "QuizOutcome",
         "type": "object"
       },
+      "QuizProgress": {
+        "additionalProperties": true,
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "concepts": {
+            "items": {},
+            "title": "Concepts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attempts"
+        ],
+        "title": "QuizProgress",
+        "type": "object"
+      },
       "QuizResponse": {
         "additionalProperties": true,
         "description": "A quiz question, its verdict or the learner's progress.",
@@ -1356,15 +1658,13 @@
           "progress": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/QuizProgress"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Progress"
+            "default": null
           },
           "session_id": {
             "anyOf": [
@@ -1420,6 +1720,64 @@
         "title": "QuizReveal",
         "type": "object"
       },
+      "Readiness": {
+        "additionalProperties": true,
+        "properties": {
+          "completed_concepts": {
+            "title": "Completed Concepts",
+            "type": "integer"
+          },
+          "progress_percent": {
+            "title": "Progress Percent",
+            "type": "number"
+          },
+          "ready_to_read": {
+            "title": "Ready To Read",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_concepts": {
+            "title": "Total Concepts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "progress_percent",
+          "ready_to_read",
+          "completed_concepts",
+          "total_concepts",
+          "status"
+        ],
+        "title": "Readiness",
+        "type": "object"
+      },
+      "ReadingItem": {
+        "additionalProperties": true,
+        "properties": {
+          "concept": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Concept"
+          }
+        },
+        "title": "ReadingItem",
+        "type": "object"
+      },
       "ReadingListResponse": {
         "additionalProperties": true,
         "description": "Prerequisite readings for an analysis.",
@@ -1438,7 +1796,11 @@
             "title": "Feature"
           },
           "reading_list": {
-            "title": "Reading List"
+            "items": {
+              "$ref": "#/components/schemas/ReadingItem"
+            },
+            "title": "Reading List",
+            "type": "array"
           },
           "session_id": {
             "title": "Session Id",
@@ -1490,6 +1852,61 @@
           "status"
         ],
         "title": "Ready",
+        "type": "object"
+      },
+      "Resource": {
+        "additionalProperties": true,
+        "properties": {
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "estimated_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Estimated Hours"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          }
+        },
+        "required": [
+          "concept",
+          "title"
+        ],
+        "title": "Resource",
         "type": "object"
       },
       "ReviewAnswer": {
@@ -1560,6 +1977,37 @@
         "title": "ReviewGrade",
         "type": "object"
       },
+      "ReviewItem": {
+        "additionalProperties": true,
+        "properties": {
+          "concept": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Concept"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Question Id"
+          }
+        },
+        "title": "ReviewItem",
+        "type": "object"
+      },
       "ReviewResponse": {
         "additionalProperties": true,
         "description": "Spaced review: the due queue, a question, a graded answer or the schedule.",
@@ -1567,7 +2015,9 @@
           "due": {
             "anyOf": [
               {
-                "items": {},
+                "items": {
+                  "$ref": "#/components/schemas/ReviewItem"
+                },
                 "type": "array"
               },
               {
@@ -1635,6 +2085,21 @@
             "default": "success",
             "title": "Status",
             "type": "string"
+          },
+          "upcoming": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReviewItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Upcoming"
           },
           "warnings": {
             "items": {
@@ -1727,8 +2192,7 @@
           },
           "sessions": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/SessionSummary"
             },
             "title": "Sessions",
             "type": "array"
@@ -1772,9 +2236,77 @@
         "title": "SessionListResponse",
         "type": "object"
       },
+      "SessionSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Created At"
+          },
+          "paper_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Paper Title"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Progress"
+          },
+          "quiz_attempts": {
+            "default": 0,
+            "title": "Quiz Attempts",
+            "type": "integer"
+          },
+          "readiness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Readiness"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "SessionSummary",
+        "type": "object"
+      },
       "SessionViewResponse": {
         "additionalProperties": true,
-        "description": "One saved analysis with its plan, progress and readiness.",
+        "description": "One saved analysis with its plan, progress and readiness. `status` is the saved session's own state, not the envelope's success marker.",
         "properties": {
           "feature": {
             "anyOf": [
@@ -1791,7 +2323,12 @@
           },
           "next_resources": {
             "anyOf": [
-              {},
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Resource"
+                },
+                "type": "array"
+              },
               {
                 "type": "null"
               }
@@ -1825,13 +2362,14 @@
           },
           "readiness": {
             "anyOf": [
-              {},
+              {
+                "$ref": "#/components/schemas/Readiness"
+              },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Readiness"
+            "default": null
           },
           "session_id": {
             "title": "Session Id",
@@ -1850,13 +2388,13 @@
             "title": "Stage"
           },
           "status": {
-            "const": "success",
-            "default": "success",
             "title": "Status",
             "type": "string"
           },
           "study_progress": {
-            "items": {},
+            "items": {
+              "$ref": "#/components/schemas/StudyProgressItem"
+            },
             "title": "Study Progress",
             "type": "array"
           },
@@ -1869,9 +2407,34 @@
           }
         },
         "required": [
+          "status",
           "session_id"
         ],
         "title": "SessionViewResponse",
+        "type": "object"
+      },
+      "StudyProgressItem": {
+        "additionalProperties": true,
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "progress_percent": {
+            "title": "Progress Percent",
+            "type": "number"
+          }
+        },
+        "required": [
+          "concept",
+          "completed",
+          "progress_percent"
+        ],
+        "title": "StudyProgressItem",
         "type": "object"
       },
       "StudyProgressResponse": {
@@ -1914,7 +2477,9 @@
             "type": "string"
           },
           "study_progress": {
-            "items": {},
+            "items": {
+              "$ref": "#/components/schemas/StudyProgressItem"
+            },
             "title": "Study Progress",
             "type": "array"
           },
@@ -1980,7 +2545,9 @@
             "type": "string"
           },
           "suggest_known": {
-            "items": {},
+            "items": {
+              "type": "string"
+            },
             "title": "Suggest Known",
             "type": "array"
           },
@@ -3019,7 +3586,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileResponse"
+                  "$ref": "#/components/schemas/ProfileExportResponse"
                 }
               }
             },

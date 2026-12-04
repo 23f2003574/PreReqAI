@@ -77,6 +77,7 @@ REGISTRY = (
     S("PREREQAI_GEMINI_MODEL", "str", "gemini-2.5-flash", "Gemini model used when the tutor provider is gemini.", "tutor"),
     S("PREREQAI_TUTOR_MAX_OUTPUT_TOKENS", "int", "built-in limit", "Longest tutor answer requested from the provider.", "tutor", minimum=1),
     S("PREREQAI_TUTOR_TIMEOUT_SECONDS", "float", "built-in limit", "Time limit of one provider call.", "tutor", minimum=0),
+    S("PREREQAI_VALIDATE_RESPONSES", "bool", "off", "Check every modelled 200 JSON response against its documented model and answer 500 (stage response_validation, field locations only, never values) on a mismatch; for tests, CI and staging.", "api"),
     S("PREREQAI_ENABLE_RECOVERY_API", "bool", "off", "Mount the agent-task recovery-decision API (imports about 260 more modules).", "api"),
 )
 BY_NAME = {s.name: s for s in REGISTRY}

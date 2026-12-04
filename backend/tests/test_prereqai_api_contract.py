@@ -81,7 +81,7 @@ def test_a_profile_and_a_review_queue_validate_and_a_missing_session_is_the_fail
     assert created.status_code == 200, created.text
     profile = schemas.Profile.model_validate(created.json())
     assert profile.name == "ada" and "Probability" in (profile.known or [])
-    assert schemas.Profiles.model_validate(client.get("/api/profiles").json()).profiles[0]["name"] == "ada"
+    assert schemas.Profiles.model_validate(client.get("/api/profiles").json()).profiles[0].name == "ada"
     queue = client.get("/api/review?profile=ada")
     assert queue.status_code == 200 and schemas.Review.model_validate(queue.json()).profile == "ada"
     missing = client.get("/api/session/no-such-session")

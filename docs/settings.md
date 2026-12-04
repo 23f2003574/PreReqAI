@@ -103,5 +103,6 @@ Generated from `backend/settings.py` (`python -m backend.settings`); a test fail
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
+| `PREREQAI_VALIDATE_RESPONSES` | bool | off | Check every modelled 200 JSON response against its documented model and answer 500 (stage response_validation, field locations only, never values) on a mismatch; for tests, CI and staging. |
 | `PREREQAI_ENABLE_RECOVERY_API` | bool | off | Mount the agent-task recovery-decision API (imports about 260 more modules). |
 

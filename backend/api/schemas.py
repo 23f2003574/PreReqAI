@@ -23,6 +23,85 @@ class _Plain(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+class _Open(BaseModel):
+    """A nested record: the keys named here are checked, any other key is allowed so a response can grow."""
+
+    model_config = ConfigDict(extra="allow")
+
+
+class SessionSummary(_Open):
+    session_id: str
+    paper_title: Optional[str] = None
+    created_at: Optional[float] = None
+    readiness: Optional[str] = None
+    progress: Optional[dict[str, Any]] = None
+    quiz_attempts: int = 0
+
+
+class StudyProgressItem(_Open):
+    concept: str
+    completed: bool
+    progress_percent: float
+
+
+class Readiness(_Open):
+    progress_percent: float
+    ready_to_read: bool
+    completed_concepts: int
+    total_concepts: int
+    status: str
+    reason: str = ""
+
+
+class Resource(_Open):
+    concept: str
+    title: str
+    provider: Optional[str] = None
+    url: Optional[str] = None
+    estimated_hours: Optional[float] = None
+
+
+class ProfileRow(_Open):
+    name: str
+    readable: bool
+    known: int = 0
+    studied: int = 0
+    questions: int = 0
+    due: int = 0
+
+
+class ReviewItem(_Open):
+    concept: Optional[str] = None
+    question_id: Optional[str] = None
+
+
+class QuizProgress(_Open):
+    attempts: int
+    concepts: list[Any] = Field(default_factory=list)
+
+
+class PassageRef(_Open):
+    sentence: Optional[str] = None
+    passage_id: Optional[str] = None
+    page_number: Optional[int] = None
+
+
+class ConceptEvidence(_Open):
+    concept: str
+    occurrences: int = 0
+    passages: list[PassageRef] = Field(default_factory=list)
+
+
+class ReadingItem(_Open):
+    concept: Optional[str] = None
+
+
+class PlanStep(_Open):
+    concept: str
+    hours: Optional[float] = None
+    adapted: Optional[bool] = None
+
+
 def _model(model_name, doc, /, **fields):
     """A SuccessEnvelope subclass `name` with the typed `fields` ({key: (type, default)})."""
     annotations = {key: spec[0] for key, spec in fields.items()}
@@ -30,24 +109,26 @@ def _model(model_name, doc, /, **fields):
     return type(model_name, (SuccessEnvelope,), namespace)
 
 
-SessionList = _model("SessionListResponse", "The analyses this server holds.", sessions=(list[dict], ...), unreadable=(list[str], Field(default_factory=list)))
+SessionList = _model("SessionListResponse", "The analyses this server holds.", sessions=(list[SessionSummary], ...), unreadable=(list[str], Field(default_factory=list)))
 SessionDeleted = _model("SessionDeletedResponse", "An analysis was deleted.", session_id=(str, ...), deleted=(bool, True))
-SessionView = _model("SessionViewResponse", "One saved analysis with its plan, progress and readiness.", session_id=(str, ...), paper_title=(Optional[str], None), plan_start=(Optional[str], None),
-                     study_progress=(list, Field(default_factory=list)), readiness=(Optional[Any], None), next_resources=(Optional[Any], None))
-Progress = _model("StudyProgressResponse", "The study progress of one analysis after a change.", session_id=(str, ...), study_progress=(list, Field(default_factory=list)))
+SessionView = _model("SessionViewResponse", "One saved analysis with its plan, progress and readiness. `status` is the saved session's own state, not the envelope's success marker.", status=(str, ...), session_id=(str, ...), paper_title=(Optional[str], None), plan_start=(Optional[str], None),
+                     study_progress=(list[StudyProgressItem], Field(default_factory=list)), readiness=(Optional[Readiness], None), next_resources=(Optional[list[Resource]], None))
+Progress = _model("StudyProgressResponse", "The study progress of one analysis after a change.", session_id=(str, ...), study_progress=(list[StudyProgressItem], Field(default_factory=list)))
 Job = _model("JobResponse", "An analysis job's state; the finished report is under `result`.", feature=(Optional[str], "analysis"), job_id=(Optional[str], None), state=(Optional[str], None))
 Analysis = _model("AnalysisResponse", "A finished analysis: the report and the session that holds it.", session_id=(Optional[str], None), report=(Optional[dict], None))
-ReadingList = _model("ReadingListResponse", "Prerequisite readings for an analysis.", session_id=(str, ...), reading_list=(Any, ...))
-Evidence = _model("EvidenceResponse", "Where the paper supports each concept.", session_id=(str, ...), evidence=(Any, ...))
+ReadingList = _model("ReadingListResponse", "Prerequisite readings for an analysis.", session_id=(str, ...), reading_list=(list[ReadingItem], ...))
+Evidence = _model("EvidenceResponse", "Where the paper supports each concept.", session_id=(str, ...), evidence=(list[ConceptEvidence], ...))
 Calendar = _model("CalendarResponse", "The study calendar of an analysis.", session_id=(str, ...), plan_start=(Optional[str], None))
-Quiz = _model("QuizResponse", "A quiz question, its verdict or the learner's progress.", session_id=(Optional[str], None), progress=(Optional[dict], None))
-Adaptive = _model("AdaptivePlanResponse", "The adaptive study plan and what it is based on.", session_id=(Optional[str], None), adaptation_confirmed=(Optional[bool], None), overrides=(Optional[Any], None))
-Suggestions = _model("SuggestionsResponse", "Concepts the learner may already know.", session_id=(str, ...), concept=(str, ...), dismissed=(bool, ...), suggest_known=(list, Field(default_factory=list)))
+Quiz = _model("QuizResponse", "A quiz question, its verdict or the learner's progress.", session_id=(Optional[str], None), progress=(Optional[QuizProgress], None))
+Adaptive = _model("AdaptivePlanResponse", "The adaptive study plan and what it is based on.", session_id=(Optional[str], None), adaptation_confirmed=(Optional[bool], None), overrides=(Optional[dict[str, Any]], None), plan=(Optional[list[PlanStep]], None))
+Suggestions = _model("SuggestionsResponse", "Concepts the learner may already know.", session_id=(str, ...), concept=(str, ...), dismissed=(bool, ...), suggest_known=(list[str], Field(default_factory=list)))
 Answer = _model("TutorAnswerResponse", "An answer to a learner's question about the paper.", answer=(Optional[Any], None))
-Profiles = _model("ProfilesResponse", "The learner profiles this server keeps.", profiles=(list[dict], ...))
-Profile = _model("ProfileResponse", "One learner profile: what the learner knows, has studied and answered.", name=(str, ...), known=(Optional[list], None), studied=(Optional[list], None))
+Profiles = _model("ProfilesResponse", "The learner profiles this server keeps.", profiles=(list[ProfileRow], ...))
+Profile = _model("ProfileResponse", "One learner profile: what the learner knows, has studied and answered.", name=(str, ...), known=(Optional[list[str]], None), studied=(Optional[list[str]], None), schema_version=(Optional[int], None))
+ProfileExport = _model("ProfileExportResponse", "A learner profile as an importable document (it carries no profile name: the importer chooses one).", format=(Optional[str], None), schema_version=(Optional[int], None),
+                      known=(Optional[list[str]], None), studied=(Optional[list[str]], None))
 ProfileDeleted = _model("ProfileDeletedResponse", "A learner profile was deleted.", name=(str, ...), deleted=(bool, True))
-Review = _model("ReviewResponse", "Spaced review: the due queue, a question, a graded answer or the schedule.", profile=(str, ...), question_id=(Optional[str], None), due=(Optional[list], None), next_review=(Optional[str], None))
+Review = _model("ReviewResponse", "Spaced review: the due queue, a question, a graded answer or the schedule.", profile=(str, ...), question_id=(Optional[str], None), due=(Optional[list[ReviewItem]], None), upcoming=(Optional[list[ReviewItem]], None), next_review=(Optional[str], None))
 Curriculum = _model("CurriculumResponse", "A combined plan for several analyses.")
 CustomConcepts = _model("CustomConceptsResponse", "The learner's confirmed custom concepts and prerequisites.", concepts=(Optional[list], None), store=(Optional[str], None), removed=(Optional[Any], None))
 MyExport = _model("MyDataExportResponse", "Everything the API can read for the authenticated learner.", format=(Optional[str], None), profiles=(list, Field(default_factory=list)), sessions=(list, Field(default_factory=list)),
@@ -109,7 +190,7 @@ SUCCESS_MODELS = {
     ("get", "/api/profiles/{name}"): Profile,
     ("patch", "/api/profiles/{name}"): Profile,
     ("delete", "/api/profiles/{name}"): ProfileDeleted,
-    ("get", "/api/profiles/{name}/export"): Profile,
+    ("get", "/api/profiles/{name}/export"): ProfileExport,
     ("post", "/api/profiles/{name}/import"): Profile,
     ("get", "/api/review"): Review,
     ("get", "/api/review/question"): Review,
