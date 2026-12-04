@@ -140,9 +140,17 @@ def test_the_command_creates_lists_and_rotates(registry, tmp_path):
 def test_concurrent_creates_do_not_lose_records(registry):
     import threading
 
-    threads = [threading.Thread(target=token_registry.create, args=(f"n{i}",)) for i in range(8)]
+    errors = []
+
+    def make(name):
+        try:
+            token_registry.create(name)
+        except BaseException as error:  # a thread's exception would otherwise vanish and only show as a missing record
+            errors.append(f"{name}: {type(error).__name__}: {error}")
+
+    threads = [threading.Thread(target=make, args=(f"n{i}",)) for i in range(8)]
     [t.start() for t in threads], [t.join() for t in threads]
-    assert len(token_registry.listing()) == 8
+    assert errors == [] and len(token_registry.listing()) == 8
 
 
 def _legacy_record(identifier="aaaabbbbcccc", name="ada", secret="s3cret-value"):
