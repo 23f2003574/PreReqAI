@@ -141,3 +141,75 @@ def test_concurrent_creates_do_not_lose_records(registry):
     threads = [threading.Thread(target=token_registry.create, args=(f"n{i}",)) for i in range(8)]
     [t.start() for t in threads], [t.join() for t in threads]
     assert len(token_registry.listing()) == 8
+
+
+def _legacy_record(identifier="aaaabbbbcccc", name="ada", secret="s3cret-value"):
+    """A registry record as the PBKDF2 version wrote it (no `v`)."""
+    salt = "11" * 16
+    token = f"prt_{identifier}.{secret}"
+    record = {"id": identifier, "name": name, "salt": salt, "hash": token_registry._digest(token, salt, 1), "created": 1.0, "expires": None, "last_used": None, "revoked": None}
+    return token, record
+
+
+def test_new_records_use_the_keyed_digest_and_verify_quickly(registry):
+    import time
+
+    token, _ = token_registry.create("ada")
+    assert token_registry._load()[0]["v"] == token_registry.VERSION == 2
+    token_registry.verify(token)
+    start = time.perf_counter()
+    for _ in range(50):
+        assert token_registry.verify(token) == "ada"
+    assert (time.perf_counter() - start) / 50 < 0.002
+
+
+def test_a_legacy_pbkdf2_record_still_verifies_and_is_upgraded_once(registry, tmp_path):
+    token, record = _legacy_record()
+    token_registry._save([record])
+    assert token_registry.verify(token + "x") is None and "v" not in token_registry._load()[0]  # a failed check upgrades nothing
+    assert token_registry.verify(token) == "ada"
+    upgraded = token_registry._load()[0]
+    assert upgraded["v"] == 2 and upgraded["salt"] != record["salt"] and upgraded["hash"] != record["hash"]
+    assert token_registry.verify(token) == "ada" and token_registry.verify(token + "x") is None
+    assert token not in (tmp_path / "reg" / "tokens.json").read_text()
+
+
+def test_revocation_applies_to_the_very_next_call_despite_the_cache(registry):
+    token, identifier = token_registry.create("ada")
+    assert token_registry.verify(token) == "ada"
+    token_registry.revoke(identifier)
+    assert token_registry.verify(token) is None and token_registry.listing()[0]["status"] == "revoked"
+
+
+def test_a_registry_replaced_by_another_writer_is_seen_even_with_the_same_size(registry, tmp_path):
+    token, identifier = token_registry.create("ada")
+    target = tmp_path / "reg" / "tokens.json"
+    assert token_registry.verify(token) == "ada"
+    text = target.read_text()
+    replacement = target.with_name("other.json")
+    replacement.write_text(text.replace('"revoked": null', '"revoked": 1  '))  # same length, different content, new inode and time
+    import os
+    os.replace(replacement, target)
+    assert token_registry.verify(token) is None
+
+
+def test_an_unknown_id_does_the_same_work_as_a_known_one_and_nothing_secret_is_logged(registry, caplog, monkeypatch):
+    token, identifier = token_registry.create("ada")
+    calls = []
+    real = token_registry._digest
+    monkeypatch.setattr(token_registry, "_digest", lambda *a, **k: calls.append(a[0]) or real(*a, **k))
+    with caplog.at_level("DEBUG"):
+        assert token_registry.verify("prt_000000000000.guess") is None and token_registry.verify(token) == "ada"
+    assert len(calls) == 2 and "guess" not in caplog.text and token not in caplog.text
+    assert all(r["hash"] not in caplog.text for r in token_registry._load())
+
+
+def test_a_legacy_upgrade_racing_with_creates_loses_no_record(registry):
+    import threading
+
+    token, record = _legacy_record()
+    token_registry._save([record])
+    threads = [threading.Thread(target=token_registry.verify, args=(token,))] + [threading.Thread(target=token_registry.create, args=(f"n{i}",)) for i in range(5)]
+    [t.start() for t in threads], [t.join() for t in threads]
+    names = sorted(r["name"] for r in token_registry._load())
+    assert names == sorted(["ada", *[f"n{i}" for i in range(5)]]) and token_registry.verify(token) == "ada"

@@ -1,11 +1,12 @@
 """Managed learner access tokens: a small registry file, so tokens can be issued, listed, revoked and rotated without restarting the server or keeping a plaintext token in the environment.
 
-A token looks like `prt_<id>.<secret>`; only the id (an index, not a secret) and a salted slow hash (PBKDF2-HMAC-SHA256) of the whole token are stored, so the file never holds a usable token and a check costs one hash.
+A token looks like `prt_<id>.<secret>`; only the id (an index, not a secret) and a salted keyed hash (HMAC-SHA256, version 2; older PBKDF2 records still verify and are upgraded) of the whole token are stored, so the file never holds a usable token and a check costs one hash.
 The token is shown once, when it is created. Every record names the learner (the same names PREREQAI_API_TOKENS uses, so the learner's data folder is the same), and may expire, be revoked or be rotated.
 Changes are made under the portable cross-process lock and replace the file atomically; the server re-reads the file on each request, so a revocation applies to the next request in every worker, and the last-used time is
 kept (at most once a minute per token) without ever failing a request. Nothing here logs, returns or raises with a token or its hash.
 The file lives at PREREQAI_TOKEN_REGISTRY (default: a private `~/.prereqai/tokens.json`). Once it holds any record, authentication is on (fail closed: a registry that cannot be read refuses every /api/ request)."""
 import argparse
+import copy
 import hashlib
 import hmac
 import json
@@ -13,6 +14,7 @@ import os
 import secrets
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -33,10 +35,30 @@ def path():
     return Path(configured) if configured else Path.home() / ".prereqai" / "tokens.json"
 
 
+_cache = {"key": None, "records": None}  # the parsed file, valid while the file's identity (path, inode, size, modification time in ns) is unchanged
+_cache_lock = threading.Lock()
+
+
+def _file_key(target):
+    info = os.stat(target)
+    return (str(target), info.st_ino, info.st_size, info.st_mtime_ns)
+
+
 def _load():
-    """The records, [] when there is no registry yet; RegistryError when it exists but is unusable."""
+    """The records, [] when there is no registry yet; RegistryError when it exists but is unusable. The parsed file is cached by its identity: every change replaces the file atomically (a new inode and modification time), so a
+    revocation by any process is seen on the next call, never a stale authorisation. A cached list is copied, so callers may edit it freely."""
+    target = path()
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        key = _file_key(target)
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise RegistryError(f"the token registry cannot be read ({type(error).__name__})") from None
+    with _cache_lock:
+        if _cache["key"] == key:
+            return copy.deepcopy(_cache["records"])
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     except (OSError, ValueError) as error:
@@ -44,6 +66,8 @@ def _load():
     records = data.get("tokens") if isinstance(data, dict) and data.get("format") == "prereqai-tokens" else None
     if not isinstance(records, list) or not all(isinstance(r, dict) and {"id", "name", "salt", "hash"} <= set(r) for r in records):
         raise RegistryError("the token registry is not in the expected format")
+    with _cache_lock:
+        _cache["key"], _cache["records"] = key, copy.deepcopy(records)
     return records
 
 
@@ -61,8 +85,15 @@ def _save(records):
             os.unlink(name)
 
 
-def _digest(token, salt):
-    return hashlib.pbkdf2_hmac("sha256", token.encode("utf-8"), bytes.fromhex(salt), ITERATIONS).hex()
+VERSION = 2
+
+
+def _digest(token, salt, version=VERSION):
+    """Version 2 (current): HMAC-SHA256 keyed with the record's salt. A token is 256 random bits, so a slow hash adds no protection against guessing and cost 23 ms per request. Version 1 (records without `v`): PBKDF2, kept so
+    existing registries keep working; such a record is upgraded to version 2 after its next successful verification."""
+    if version == 1:
+        return hashlib.pbkdf2_hmac("sha256", token.encode("utf-8"), bytes.fromhex(salt), ITERATIONS).hex()
+    return hmac.new(bytes.fromhex(salt), token.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def state():
@@ -90,7 +121,7 @@ def create(name, expires_days=None):
     identifier, token, salt = secrets.token_hex(6), None, secrets.token_hex(16)
     token = f"{PREFIX}{identifier}.{secrets.token_urlsafe(32)}"
     now = _clock()
-    record = {"id": identifier, "name": name, "salt": salt, "hash": _digest(token, salt), "created": now, "expires": None if expires_days is None else now + expires_days * 86400, "last_used": None, "revoked": None}
+    record = {"id": identifier, "name": name, "v": VERSION, "salt": salt, "hash": _digest(token, salt), "created": now, "expires": None if expires_days is None else now + expires_days * 86400, "last_used": None, "revoked": None}
     with locked(path()):
         records = _load()
         records.append(record)
@@ -142,11 +173,28 @@ def verify(token):
     except RegistryError:
         return None
     record = next((r for r in records if r["id"] == identifier), None)
-    expected = _digest(token, (record or _DUMMY)["salt"])
+    version = (record or {}).get("v", 1)
+    expected = _digest(token, (record or _DUMMY)["salt"], VERSION if record is None else version)  # an unknown id costs the same as a current record
     if record is None or not hmac.compare_digest(expected, record["hash"]) or _status(record, _clock()) != "active":
         return None
+    if version != VERSION:
+        _upgrade(identifier, token)
     _touch(identifier)
     return record["name"]
+
+
+def _upgrade(identifier, token):
+    """Re-hashes a legacy record with the current scheme, under the lock; it never fails a request (the old hash keeps working)."""
+    try:
+        with locked(path(), timeout=0.5):
+            records = _load()
+            for record in records:
+                if record["id"] == identifier and record.get("v", 1) == 1 and hmac.compare_digest(_digest(token, record["salt"], 1), record["hash"]):
+                    record.update({"v": VERSION, "salt": secrets.token_hex(16)})
+                    record["hash"] = _digest(token, record["salt"])
+                    _save(records)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _touch(identifier):
