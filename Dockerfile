@@ -17,9 +17,9 @@ ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PREREQAI_REQUIRE_AUTH=1 \
     PREREQAI_SESSION_DIR=/data/sessions PREREQAI_PROFILE_DIR=/data/profiles PREREQAI_ANALYSIS_CACHE_DIR=/data/cache/analysis PREREQAI_CACHE_DIR=/data/cache/downloads \
     PREREQAI_JOBS_DIR=/tmp/prereqai-jobs PREREQAI_SLOTS_DIR=/tmp/prereqai-slots PREREQAI_AUTH_DIR=/tmp/prereqai-auth PREREQAI_RATE_DIR=/tmp/prereqai-rate
-# The image scan (.github/workflows/security.yml) reports libzstd1 in the pinned base (fixed in Debian 13 as 1.5.7+dfsg-1+deb13u1): upgrade just that package, and drop pip and setuptools, whose vendored libraries it also reports and which a read-only
+# The image scan (.github/workflows/security.yml) reports libzstd1 (fixed in Debian 13 as 1.5.7+dfsg-1+deb13u1) and openssl with libssl3t64 (CVE-2026-107494 and CVE-2026-124709, fixed in 3.5.10-1~deb13u1) in the pinned base: upgrade just those packages, and drop pip and setuptools, whose vendored libraries it also reports and which a read-only
 # runtime never uses. Remove the apt line when the pinned digest is updated to one that carries the fix.
-RUN apt-get update && apt-get install -y --only-upgrade libzstd1 && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --only-upgrade libzstd1 libssl3t64 openssl && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall -y pip setuptools wheel
 RUN useradd --system --uid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin prereqai \
     && mkdir -p /data && chown prereqai:prereqai /data && chmod 0700 /data
