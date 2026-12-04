@@ -343,3 +343,4 @@ jobs:
           backend/tests/test_prereqai_learner_profile.py backend/tests/test_prereqai_profile_management.py backend/tests/test_prereqai_profile_schema_v3.py backend/tests/test_prereqai_profile_cache.py
           backend/tests/test_prereqai_principals.py backend/tests/test_prereqai_account_data.py backend/tests/test_prereqai_storage_bounds.py
           backend/tests/test_prereqai_shared_jobs.py backend/tests/test_prereqai_shared_metrics.py backend/tests/test_prereqai_metrics_readiness.py
+          backend/tests/test_prereqai_token_registry.py backend/tests/test_prereqai_quiz_provenance.py backend/tests/test_prereqai_review_priority.py

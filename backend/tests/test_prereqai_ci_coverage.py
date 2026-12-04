@@ -51,3 +51,44 @@ def test_the_product_code_passes_the_f_rule_lint_gate():
 def test_the_ruff_configuration_enforces_only_the_f_rules():
     config = (ROOT / "ruff.toml").read_text()
     assert 'select = ["F"]' in config and "__init__.py" in config
+
+
+PLATFORM_MARKERS = ("filelock", "private_dir", "replace_file", "tempfile", "os.replace", "token_registry", "question_flags")
+# Test files that touch files or temporary directories but are deliberately not run on Windows and macOS, each with the reason.
+PLATFORM_EXCLUSIONS = {
+    "test_prereqai_ci_coverage.py": "reads the repository's own workflow text; no platform behaviour",
+    "test_prereqai_runtime_image.py": "stages the Docker runtime image, which is built on Linux only",
+    "test_prereqai_start_methods.py": "multiprocessing start-method test that already runs in the Linux matrix and is covered on the platforms by the lock stress job",
+    "test_prereqai_cli_parity.py": "compares CLI and HTTP output of one analysis; the quickstart step already runs the CLI on both platforms",
+    "test_prereqai_analysis_jobs.py": "job lifecycle with in-process threads; the persisted job records are covered by test_prereqai_shared_jobs.py",
+    "test_prereqai_http_diagnostics.py": "HTTP error wording; no file-system behaviour beyond a temporary directory",
+    "test_prereqai_pdf_guard_upload.py": "upload validation of generated PDFs; byte-level, not platform dependent",
+    "test_prereqai_unwritable_cache.py": "relies on POSIX permission bits to make a directory unwritable",
+    "test_prereqai_upload_error_paths.py": "HTTP error mapping of uploads; temporary files only",
+    "test_prereqai_upload_hardening.py": "upload validation; byte-level, not platform dependent",
+    "test_prereqai_upload_limit.py": "upload size limit; byte-level, not platform dependent",
+}
+
+
+def platform_sensitive_tests():
+    return sorted(p.name for p in (ROOT / "backend" / "tests").glob("test_prereqai_*.py") if any(m in p.read_text(encoding="utf-8") for m in PLATFORM_MARKERS))
+
+
+def test_every_platform_sensitive_test_runs_on_windows_and_macos_or_is_excluded_with_a_reason():
+    text = job("platforms")
+    missing = [name for name in platform_sensitive_tests() if name not in text and name not in PLATFORM_EXCLUSIONS]
+    assert not missing, f"add these to the platforms job or to PLATFORM_EXCLUSIONS with a reason: {missing}"
+
+
+def test_the_exclusion_list_has_reasons_and_no_stale_or_redundant_entries():
+    text = job("platforms")
+    names = set(platform_sensitive_tests())
+    for name, reason in PLATFORM_EXCLUSIONS.items():
+        assert len(reason) > 20, name
+        assert name in names, f"{name} is no longer platform sensitive: remove its exclusion"
+        assert name not in text, f"{name} runs on the platforms: remove its exclusion"
+
+
+def test_the_token_registry_and_question_flag_tests_run_on_both_platforms():
+    text = job("platforms")
+    assert "test_prereqai_token_registry.py" in text and "test_prereqai_quiz_provenance.py" in text
