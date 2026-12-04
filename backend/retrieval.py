@@ -67,7 +67,7 @@ def _index(paper):
     for terms in sets:
         for term in terms:
             frequency[term] = frequency.get(term, 0) + 1
-    built = {"marker": marker, "candidates": candidates, "docs": docs, "sets": sets, "frequency": frequency, "average": (sum(len(d) for d in docs) / len(docs)) if docs else 1.0}
+    built = {"marker": marker, "local": _local_terms([c[4] for c in candidates]), "candidates": candidates, "docs": docs, "sets": sets, "frequency": frequency, "average": (sum(len(d) for d in docs) / len(docs)) if docs else 1.0}
     built["average"] = built["average"] or 1.0
     try:
         _INDEXES[id(paper)] = (weakref.ref(paper), built)
@@ -75,6 +75,35 @@ def _index(paper):
     except TypeError:  # an object that cannot be weakly referenced is simply indexed every time
         _INDEXES.pop(id(paper), None)
     return built
+
+
+_LOCAL_DEFINITION = re.compile(r"\b((?:[A-Za-z][A-Za-z-]+\s+){1,5}[A-Za-z][A-Za-z-]+)\s*\(([A-Z][A-Za-z]{1,7})\)")
+
+
+def _local_terms(sentences):
+    """{abbreviation (lower case): [stemmed terms of the phrase]} for the paper's own "Full Phrase (ABBR)" definitions, kept only when the letters of the abbreviation are the initials of the last words of the phrase (so "the results (RL)" is no definition). Local to the paper: another paper may use the same abbreviation for something else."""
+    found = {}
+    for sentence in sentences:
+        for match in _LOCAL_DEFINITION.finditer(sentence):
+            words, abbreviation = match.group(1).split(), match.group(2)
+            count = len(abbreviation.rstrip("s")) if abbreviation.endswith("s") and abbreviation[:-1].isupper() else len(abbreviation)
+            letters = abbreviation[:count].lower()
+            tail = [w for w in re.split(r"[\s-]+", " ".join(words)) if w][-count:]
+            if len(tail) == count and "".join(w[0].lower() for w in tail) == letters and abbreviation.upper() == abbreviation[:count].upper():
+                found.setdefault(letters, _tokens(" ".join(tail)))
+    return found
+
+
+def _local_expansion(question, query, local):
+    """The terms of the paper's own definition that the question's abbreviation stands for, and the abbreviation when the question gives the phrase: {term: ALIAS_WEIGHT}, at most what the question does not already say."""
+    found, words = {}, set(re.findall(r"[A-Za-z]+", question.lower()))
+    stems = set(_tokens(question))
+    for letters, phrase in local.items():
+        if letters in words:
+            found.update({t: ALIAS_WEIGHT for t in phrase if t not in query})
+        elif phrase and all(t in stems for t in phrase):
+            found.update({t: ALIAS_WEIGHT for t in _tokens(letters) if t not in query})
+    return found
 
 
 ALIAS_WEIGHT, FEEDBACK_WEIGHT, FEEDBACK_DOCS, FEEDBACK_TERMS = 0.5, 0.3, 3, 4  # an alias of a concept the question names counts half a query term; a term the best passages share, 0.3 (at most FEEDBACK_TERMS of them, from the top FEEDBACK_DOCS passages)
@@ -144,7 +173,7 @@ def bm25_search(paper, question, limit=5, expand=True):
     if not query or not candidates:
         return []
     docs, sets, frequency, total, average = index["docs"], index["sets"], index["frequency"], len(index["docs"]), index["average"]
-    weights = _alias_terms(question, query) if expand else {}
+    weights = {**_local_expansion(question, query, index.get("local", {})), **_alias_terms(question, query)} if expand else {}
     from backend.session.context_retriever import _terms
 
     ordered = _terms(question)  # the question's terms in the order it says them: two that follow each other are a phrase
