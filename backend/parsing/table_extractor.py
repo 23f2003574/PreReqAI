@@ -27,7 +27,7 @@ class TableExtractor:
         # No page draws anything: nothing can be found, so the file is not opened a third time (which
         # parses every page object). Otherwise pdfplumber is told which pages it will be asked about.
         if drawn_pages is not None and not drawn_pages:
-            paper.tables = self.reconcile(tables, [], self._captions(pdf_path))
+            paper.tables = self.reconcile(tables, [], self._captions(pdf_path), pdf_path)
             return paper
 
         found = self._tables_of_pages(pdf_path, sorted(drawn_pages) if drawn_pages else None)
@@ -38,7 +38,7 @@ class TableExtractor:
 
             table_counter += 1
 
-        paper.tables = self.reconcile(tables, found, self._captions(pdf_path))
+        paper.tables = self.reconcile(tables, found, self._captions(pdf_path), pdf_path)
 
         return paper
 
@@ -52,7 +52,7 @@ class TableExtractor:
             return []
 
     @staticmethod
-    def reconcile(raw, found, captions):
+    def reconcile(raw, found, captions, pdf_path=None):
         """The tables of the paper, decided by its captions (see backend/parsing/captions.py): grids bound to one caption merge (a table split across a page break or by an inner rule is one table), a grid near
         no caption is not a table of the paper, and a caption with no grid is kept with empty rows and detected=False. Without captions the raw detections stand."""
         from backend.parsing.captions import bind
@@ -62,10 +62,22 @@ class TableExtractor:
         detections = [{"page": page, "bbox": bbox, "rows": rows} for page, rows, bbox in found]
         bound, _ = bind(detections, captions, "table")
         tables = []
+        unruled = {}
+        if pdf_path and any(index not in bound for index, c in enumerate(captions) if c["kind"] == "table"):
+            from backend.parsing import geometry_tables
+
+            try:  # a caption with no ruled grid is searched for a ruling-less table by word positions
+                unruled = {index: hit for index, hit in geometry_tables.for_captions(pdf_path, captions).items() if index not in bound and captions[index]["kind"] == "table"}
+            except Exception:
+                unruled = {}
         for index, caption in enumerate(captions):
             grids = sorted(bound.get(index, []), key=lambda item: item["bbox"][1])
             rows = [row for grid in grids for row in grid["rows"]]
-            tables.append(PaperTable(table_id=len(tables) + 1, page_number=caption["page"], rows=rows, label=caption["label"], caption=caption["caption"], detected=bool(grids)))
+            if index in unruled:
+                rows, provenance = unruled[index]
+                tables.append(PaperTable(table_id=len(tables) + 1, page_number=caption["page"], rows=rows, label=caption["label"], caption=caption["caption"], detected=True, source="geometry", row_provenance=provenance))
+                continue
+            tables.append(PaperTable(table_id=len(tables) + 1, page_number=caption["page"], rows=rows, label=caption["label"], caption=caption["caption"], detected=bool(grids), source="ruled" if grids else ""))
         return tables
 
     PARALLEL_MIN_PAGES, MAX_WORKERS = 6, 4  # at least this many pages are worth a pool; at most this many processes (PREREQAI_TABLE_WORKERS=1 turns it off)

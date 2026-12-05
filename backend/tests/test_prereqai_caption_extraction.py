@@ -117,7 +117,7 @@ def test_the_shipped_papers_agree_with_their_own_captions_and_the_gate_records_t
     report = caption_eval.evaluate()
     assert report["label_agreement"] >= 0.97 and report["phantom_free"] == 1.0 and set(report["papers"]) == {"chain-of-thought", "dpo", "mixtral", "constitutional-ai", "gqa", "mistral-7b"}
     assert report["papers"]["mistral-7b"]["reference"] == 11 and report["papers"]["mistral-7b"]["missed"] == []  # Mistral 7B has 5 table and 6 figure captions; the extractors used to report 0 tables
-    assert report["table_rows"] < 0.5  # borderless tables: their rows are not extracted, and the report says how often
+    assert 0.196 < report["table_rows"] < 0.9  # was 0.196 before ruling-less extraction (backend/parsing/geometry_tables.py); descriptive only, real-paper rows have no reference, and some tables stay unfound
     checks = []
     gate.caption_checks(checks, gate.load_thresholds()["captions"])
     assert {c["metric"] for c in checks} == {"label_agreement", "phantom_free", "figure_located", "table_rows"} and all(c["passed"] for c in checks)

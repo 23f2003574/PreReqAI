@@ -54,6 +54,8 @@ class PaperTable:
     label: str = ""  # the caption's own number ("3" for "Table 3"); empty when the paper has no table captions
     caption: str = ""
     detected: bool = True  # False: the caption exists but no ruled grid was found for it, so `rows` is empty (nothing is invented)
+    source: str = "ruled"  # "ruled" (drawn grid lines) or "geometry" (word positions of a table drawn without rules); "" when nothing was found
+    row_provenance: list = field(default_factory=list)  # [{page, bbox}] per row of a geometry table: where on the page the row was read
 
 
 @dataclass
