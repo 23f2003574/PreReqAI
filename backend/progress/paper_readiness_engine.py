@@ -48,13 +48,29 @@ class PaperReadinessEngine:
 
         percent = 100
 
+        optional = {
+            item.concept
+            for item in getattr(paper, "prerequisites", None) or []
+            if getattr(item, "importance", "") == "supporting"
+        }  # supporting steps are recommended, not required to be ready to read
+
+        required = [
+            progress for progress in paper.study_progress
+            if progress.concept not in optional
+        ]
+
+        optional_left = sum(
+            not progress.completed for progress in paper.study_progress
+            if progress.concept in optional
+        )
+
         if total:
 
             percent = round(
                 completed / total * 100
             )
 
-        ready = percent >= 100
+        ready = all(progress.completed for progress in required)  # progress counts every step; readiness only the required ones
 
         paper.readiness = PaperReadiness(
 
@@ -65,6 +81,8 @@ class PaperReadinessEngine:
             completed_concepts=completed,
 
             total_concepts=total,
+
+            optional_remaining=optional_left,
 
             status=(
                 "Ready to Read"

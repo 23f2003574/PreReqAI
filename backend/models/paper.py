@@ -214,6 +214,7 @@ class PaperReadiness:
     total_concepts: int
     status: str
     reason: str = ""  # why it was not assessed ("no_concepts_detected"), else empty
+    optional_remaining: int = 0  # supporting steps not yet studied: recommended, but they do not block readiness
 
 
 @dataclass

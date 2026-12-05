@@ -317,6 +317,9 @@ class LearningReportGenerator:
 
                 {
                     "concept": prerequisite.concept,
+                    "optional_remaining":
+                        getattr(paper.readiness, "optional_remaining", 0),
+
                     "reason": prerequisite.reason,
                     "confidence": prerequisite.confidence,
                     "importance": prerequisite.importance,

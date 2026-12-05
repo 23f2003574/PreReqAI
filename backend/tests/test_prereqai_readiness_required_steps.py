@@ -1,0 +1,27 @@
+from backend.models import Paper, Prerequisite, StudyProgress
+from backend.progress import PaperReadinessEngine
+
+
+def _paper(done_essential, done_supporting):
+    paper = Paper(source_path="p.pdf", metadata=None)
+    paper.prerequisites = [
+        Prerequisite("Probability", "r", 0.9, importance="essential"),
+        Prerequisite("Optimization", "r", 0.2, importance="supporting"),
+    ]
+    paper.study_progress.extend([
+        StudyProgress("Probability", done_essential, 100 if done_essential else 0),
+        StudyProgress("Optimization", done_supporting, 100 if done_supporting else 0),
+    ])
+    return PaperReadinessEngine().evaluate(paper).readiness
+
+
+def test_supporting_steps_do_not_block_readiness():
+    ready = _paper(True, False)
+    assert ready.ready_to_read is True and ready.progress_percent == 50
+    assert ready.optional_remaining == 1 and ready.total_concepts == 2
+
+
+def test_missing_essential_step_still_blocks():
+    blocked = _paper(False, True)
+    assert blocked.ready_to_read is False and blocked.progress_percent == 50
+    assert blocked.optional_remaining == 0
