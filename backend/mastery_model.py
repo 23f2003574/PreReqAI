@@ -24,6 +24,7 @@ PRIOR, LEARN = 0.30, 0.15
 CREDIBLE_LEVEL = 0.90  # the credible interval of the mastery probability (the lower end is its 5th percentile, the one-sided 95% bound the normal interval used)
 GUESS = {"low": 0.35, "medium": 0.25, "high": 0.15}
 SLIP = {"low": 0.20, "medium": 0.10, "high": 0.05}
+MASTERED_ABILITY_P = 0.45  # mastery also needs P(ability >= ABILITY_BAR) at least this high under ability_posterior (4 right answers give 0.54, 6 give 0.67)
 MASTERED_P, MASTERED_LOWER, MIN_ANSWERS, MIN_QUESTIONS, Z = 0.95, 0.85, 4, 2, 1.645
 SPACING_HOURS, MIN_BLOCKS = 12.0, 2  # answers given within SPACING_HOURS of the first answer of a block are one block of evidence; durable mastery needs MIN_BLOCKS blocks (see `spaced_blocks`)
 REPEAT_WEIGHT, QUESTION_CAP = 0.7, 1.5  # the nth answer to the same question moves the estimate REPEAT_WEIGHT ** (n - 1) as far as a first answer (a repeated question is partly remembered, not fresh evidence), and one question is worth at most QUESTION_CAP independent answers however often it is repeated
@@ -104,13 +105,18 @@ def credible_interval(p, evidence, level=CREDIBLE_LEVEL):
     return min(out[0], p), max(out[1], p)  # a very skewed posterior (little evidence, p near an end) can put its mean outside the equal-tailed interval: the interval always holds the estimate it belongs to
 
 
-def update(p, correct, confidence="medium", difficulty="Medium", space=None):
-    """P(knows) after one graded answer to a question of the given difficulty (Easy, Medium or Hard; anything else counts as Medium) and the number of equally likely answers (`answer_space`; None leaves the guess probability as the confidence and difficulty set it)."""
+def guess_slip(confidence="medium", difficulty="Medium", space=None):
+    """(guess, slip) of one answer: the chance of a right answer without knowing and of a wrong one despite knowing."""
     confidence = confidence if confidence in GUESS else "medium"
-    p = p + (1 - p) * LEARN
     guess = min(MAX_GUESS, GUESS[confidence] * DIFFICULTY_GUESS.get(difficulty, 1.0))
     guess = max(guess, 1.0 / space) if space and space >= 1.0 else guess  # chance alone is right 1/space of the time, whatever the learner said about confidence
-    slip = min(MAX_SLIP, SLIP[confidence] * DIFFICULTY_SLIP.get(difficulty, 1.0))
+    return guess, min(MAX_SLIP, SLIP[confidence] * DIFFICULTY_SLIP.get(difficulty, 1.0))
+
+
+def update(p, correct, confidence="medium", difficulty="Medium", space=None):
+    """P(knows) after one graded answer to a question of the given difficulty (Easy, Medium or Hard; anything else counts as Medium) and the number of equally likely answers (`answer_space`; None leaves the guess probability as the confidence and difficulty set it)."""
+    p = p + (1 - p) * LEARN
+    guess, slip = guess_slip(confidence, difficulty, space)
     if correct:
         return p * (1 - slip) / (p * (1 - slip) + (1 - p) * guess)
     return p * slip / (p * slip + (1 - p) * (1 - guess))
@@ -164,6 +170,35 @@ def difficulty_of(question_id, difficulties=None):
     return _LEVELS.get(question_id)
 
 
+MODEL_VERSION = 2
+GRID, ABILITY_BAR = 400, 0.80  # the posterior is computed exactly on a grid of GRID ability values; "mastered ability" means ability >= ABILITY_BAR
+
+
+def ability_posterior(items, level=CREDIBLE_LEVEL):
+    """The exact posterior of a learner's ABILITY theta on a concept (the share of its items they can answer by knowledge) after `items` = [(correct, guess, slip, weight)].
+    Model (declared assumptions, simulated coverage only, never fitted to real learners): theta ~ Beta(1, 1) before any answer; an answer is right with probability theta (1 - slip) + (1 - theta) guess, given the item's guess and slip
+    (guess_slip); each answer's likelihood is raised to its weight (repeats of a question count REPEAT_WEIGHT ** (n - 1), a tempered likelihood). Returns {"mean", "low", "high", "p_mastered_ability" (P(theta >= ABILITY_BAR)), "evidence" (sum of weights)};
+    no answers return the prior (mean 0.5, a wide interval), so zero and one answer differ."""
+    thetas = [(i + 0.5) / GRID for i in range(GRID)]
+    logs = [0.0] * GRID
+    for correct, guess, slip, weight in items:
+        for i, theta in enumerate(thetas):
+            right = theta * (1 - slip) + (1 - theta) * guess
+            logs[i] += weight * log(max(right if correct else 1 - right, 1e-12))
+    top = max(logs)
+    mass = [exp(value - top) for value in logs]
+    total = sum(mass)
+    mass = [value / total for value in mass]
+    tail, cumulative, low, high = (1 - level) / 2, 0.0, None, None
+    for theta, value in zip(thetas, mass):
+        cumulative += value
+        if low is None and cumulative >= tail:
+            low = theta
+        if high is None and cumulative >= 1 - tail:
+            high = theta
+    return {"mean": sum(t * v for t, v in zip(thetas, mass)), "low": low, "high": high, "p_mastered_ability": sum(v for t, v in zip(thetas, mass) if t >= ABILITY_BAR), "evidence": sum(w for _, _, _, w in items)}
+
+
 def estimate(answers, times=None, difficulties=None):
     """{"p", "low", "high", "answers", "questions_correct", "mastered", "reason"} from [(correct, confidence, question_id)] in the order given; None when there are none.
     `times` (one datetime or None per answer, optional) adds the spacing rule: when any answer has a known time, mastery also needs MIN_BLOCKS blocks of evidence (`spaced_blocks`), so answers given in one sitting
@@ -171,16 +206,18 @@ def estimate(answers, times=None, difficulties=None):
     answers = list(answers)
     if not answers:
         return None
-    p, seen, per_question = PRIOR, {}, {}
+    p, seen, per_question, items = PRIOR, {}, {}, []
     levels = [difficulty_of(question, difficulties) for _, _, question in answers]
     for (correct, confidence, question), level in zip(answers, levels):
         space = answer_space(question)
         seen[question] = seen.get(question, 0) + 1
         weight = REPEAT_WEIGHT ** (seen[question] - 1)  # evidence of a question already answered counts less (a partial update toward the full one)
+        items.append((correct, *guess_slip(confidence, level or "Medium", space), weight))
         p, per_question[question] = p + weight * (update(p, correct, confidence, level or "Medium", space) - p), per_question.get(question, 0.0) + weight
     weight_total = sum(min(QUESTION_CAP, value) for value in per_question.values())
     n = len(answers)
-    low, high = credible_interval(p, n)
+    posterior = ability_posterior(items)
+    low, high = posterior["low"], posterior["high"]
     questions = len({q for correct, _, q in answers if correct})
     confident_wrong = sum(1 for correct, confidence, _ in answers if not correct and confidence == "high")
     timed = times is not None and any(t is not None for t in times)
@@ -195,13 +232,13 @@ def estimate(answers, times=None, difficulties=None):
     accurate = (right == n and wilson_lower(run, run) >= PERFECT_LOWER) or accuracy_low >= ACCURACY_LOWER  # a history with no miss is judged by the probability and answer-count rules as before; one with misses must also show sustained accuracy
     known_levels = [level for level in levels if level]
     depth = not known_levels or any(correct and level in ("Medium", "Hard") for (correct, _, _), level in zip(answers, levels))  # questions of known difficulty: right answers to Easy ones alone cannot establish mastery
-    mastered = depth and accurate and p >= MASTERED_P and low >= MASTERED_LOWER and n >= MIN_ANSWERS and questions >= MIN_QUESTIONS and confident_wrong <= MAX_CONFIDENT_WRONG and spaced and not recent_miss and weight_total >= MIN_EFFECTIVE - 1e-9
+    mastered = depth and accurate and p >= MASTERED_P and posterior["p_mastered_ability"] >= MASTERED_ABILITY_P and n >= MIN_ANSWERS and questions >= MIN_QUESTIONS and confident_wrong <= MAX_CONFIDENT_WRONG and spaced and not recent_miss and weight_total >= MIN_EFFECTIVE - 1e-9
     if mastered:
         reason = f"{p:.2f} probability of knowing it (at least {low:.2f} with some confidence) from {n} graded answers on {questions} different questions"
     else:
         need = []
-        if p < MASTERED_P or low < MASTERED_LOWER:
-            need.append(f"the estimate is {p:.2f} (lower end {low:.2f}); mastery needs {MASTERED_P:.2f} and {MASTERED_LOWER:.2f}")
+        if p < MASTERED_P or posterior["p_mastered_ability"] < MASTERED_ABILITY_P:
+            need.append(f"the estimate is {p:.2f} and the chance that the ability is high is {posterior["p_mastered_ability"]:.2f}; mastery needs {MASTERED_P:.2f} and {MASTERED_ABILITY_P:.2f}")
         if n < MIN_ANSWERS:
             need.append(f"only {n} graded answer{'s' if n != 1 else ''} (at least {MIN_ANSWERS} needed)")
         if confident_wrong > MAX_CONFIDENT_WRONG:
@@ -219,7 +256,7 @@ def estimate(answers, times=None, difficulties=None):
         if not spaced:
             need.append(f"all answers fall in {blocks} block of evidence (answers at least {SPACING_HOURS:.0f} hours apart start a new block); durable mastery needs {MIN_BLOCKS}: answer again on another day (from {ready_at.strftime('%Y-%m-%d %H:%M')} UTC)")
         reason = "; ".join(need)
-    return {"p": round(p, 3), "low": round(low, 3), "high": round(high, 3), "answers": n, "questions_correct": questions, "mastered": mastered, "recent_miss": recent_miss, "effective_answers": round(weight_total, 2), "accuracy_low": round(accuracy_low, 3), "reason": reason, **({"spaced_blocks": blocks, **({"spacing_ready_at": ready_at.strftime("%Y-%m-%dT%H:%M:%SZ")} if not spaced else {})} if timed else {})}
+    return {"p": round(p, 3), "low": round(low, 3), "high": round(high, 3), "posterior": {"model": "ability-grid", "version": MODEL_VERSION, **{k: round(v, 4) for k, v in posterior.items()}}, "p_mastered_ability": round(posterior["p_mastered_ability"], 3), "answers": n, "questions_correct": questions, "mastered": mastered, "recent_miss": recent_miss, "effective_answers": round(weight_total, 2), "accuracy_low": round(accuracy_low, 3), "reason": reason, **({"spaced_blocks": blocks, **({"spacing_ready_at": ready_at.strftime("%Y-%m-%dT%H:%M:%SZ")} if not spaced else {})} if timed else {})}
 
 
 _CONFIDENCE_OF_CODE = {"l": "low", "m": "medium", "h": "high"}

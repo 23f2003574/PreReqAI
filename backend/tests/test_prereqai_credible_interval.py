@@ -32,7 +32,9 @@ def test_near_the_top_the_lower_end_is_not_a_symmetric_normal_one():
     assert high <= 1.0 and 0.97 - low > 0.1  # a normal interval on 6 answers would give a lower end of about 0.88
 
 
-def test_estimate_reports_that_interval():
+def test_estimate_reports_the_ability_posterior_and_its_version():
     result = m.estimate([(True, "medium", "q1"), (False, "medium", "q2"), (True, "medium", "q3"), (True, "medium", "q4")])
-    expected = m.credible_interval(result["p"], 4)  # the result's own p is rounded, so compare to the rounding of the interval's ends
-    assert 0 < result["low"] < result["p"] < result["high"] <= 1 and result["low"] == pytest.approx(expected[0], abs=2e-3) and result["high"] == pytest.approx(expected[1], abs=2e-3)
+    post = result["posterior"]
+    assert post["model"] == "ability-grid" and post["version"] == m.MODEL_VERSION == 2
+    assert result["low"] == pytest.approx(post["low"], abs=1e-3) and result["high"] == pytest.approx(post["high"], abs=1e-3)
+    assert 0 < result["low"] < result["high"] < 1 and result["p_mastered_ability"] == pytest.approx(post["p_mastered_ability"], abs=1e-3)

@@ -10,7 +10,7 @@ Evidence also comes from the learner's persistent profile (earlier sessions and 
 from math import isfinite
 
 MIN_GRADED, MIN_DISTINCT = 3, 2
-COMPRESS_LOWER = 0.80  # the lower end of the mastery estimate (backend/mastery_model.py) must reach this before a step is compressed
+COMPRESS_ABILITY = 0.45  # P(ability >= 0.8) under the mastery posterior (backend/mastery_model.py, ability_posterior) must reach this before a step is compressed (it equals the mastery rule's MASTERED_ABILITY_P)
 COMPRESS_ACCURACY, COMPRESS_FACTOR, MIN_HOURS = 0.85, 0.3, 0.5
 REMEDIATE_ACCURACY, REMEDIATE_FACTOR = 0.5, 1.5
 REMEDIATE_P = 0.5  # low lifetime accuracy asks for more time only while the mastery estimate (which weighs the order of the answers) is also below this: a learner who has since recovered is not given the extra hours
@@ -44,7 +44,7 @@ def evidence_from_attempts(attempts):
 
     for concept, entry in found.items():  # the same estimate the profile uses, over this session's answers in the order they were given
         estimate = mastery_model.estimate_attempts(per_concept[concept])
-        entry.update({"p_mastery": estimate["p"], "mastery_low": estimate["low"], "mastery_high": estimate["high"], "mastered": estimate["mastered"], "spaced": estimate["timed"] and estimate["spaced_blocks"] >= mastery_model.MIN_BLOCKS})
+        entry.update({"p_mastery": estimate["p"], "mastery_low": estimate["low"], "mastery_high": estimate["high"], "p_mastered_ability": estimate.get("p_mastered_ability", 1.0), "mastered": estimate["mastered"], "spaced": estimate["timed"] and estimate["spaced_blocks"] >= mastery_model.MIN_BLOCKS})
     return found
 
 
@@ -58,7 +58,7 @@ def profile_evidence(quiz, now=None):
         if item["status"] != "mastered" or item.get("evidence") != "assessed":
             continue
         found[item["concept"]] = {"graded": item["graded_attempts"], "correct": item["graded_correct"], "distinct_correct": min(item["questions"], item["graded_correct"]), "high_confidence_wrong": item["high_confidence_wrong"],
-                                  "missed": [], "p_mastery": item["p_mastery"], "mastery_low": item["mastery_low"], "mastery_high": item["mastery_high"], "mastered": True, "spaced": item.get("spaced_blocks", 0) >= mastery_model.MIN_BLOCKS, "source": "profile"}
+                                  "missed": [], "p_mastery": item["p_mastery"], "mastery_low": item["mastery_low"], "mastery_high": item["mastery_high"], "p_mastered_ability": item.get("p_mastered_ability", 1.0), "mastered": True, "spaced": item.get("spaced_blocks", 0) >= mastery_model.MIN_BLOCKS, "source": "profile"}
     return found
 
 
@@ -131,7 +131,7 @@ def decide(concept, hours, evidence):
     if str(concept).startswith("Math: ") and evidence.get("mastered") and evidence.get("spaced"):  # a mathematical skill the learner has demonstrated (see math_plan.py): the step can be skipped
         return "skip", 0.0, f"{summary}, estimated {evidence['p_mastery']:.2f} probability of knowing it: mastery is demonstrated, so this step can be skipped (reject to study it anyway)."
     if graded >= MIN_GRADED and evidence["distinct_correct"] >= MIN_DISTINCT and accuracy >= COMPRESS_ACCURACY and not evidence["high_confidence_wrong"] \
-            and evidence.get("mastery_low", 1.0) >= COMPRESS_LOWER:
+            and evidence.get("p_mastered_ability", 1.0) >= COMPRESS_ABILITY:
         return "compress", COMPRESS_FACTOR, f"{summary} across {evidence['distinct_correct']} different questions: a short refresher is planned instead of the full study time."
     return "keep", 1.0, f"{summary}{' (estimated probability of knowing it ' + format(evidence['p_mastery'], '.2f') + ', at least ' + format(evidence['mastery_low'], '.2f') + ')' if 'p_mastery' in evidence else ''}: not yet enough to change the plan (compressing needs {MIN_GRADED} answers on {MIN_DISTINCT} questions at {int(COMPRESS_ACCURACY * 100)}%)."
 
