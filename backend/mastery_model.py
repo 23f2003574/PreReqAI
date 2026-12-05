@@ -238,7 +238,7 @@ def estimate(answers, times=None, difficulties=None):
     else:
         need = []
         if p < MASTERED_P or posterior["p_mastered_ability"] < MASTERED_ABILITY_P:
-            need.append(f"the estimate is {p:.2f} and the chance that the ability is high is {posterior["p_mastered_ability"]:.2f}; mastery needs {MASTERED_P:.2f} and {MASTERED_ABILITY_P:.2f}")
+            need.append(f"the estimate is {p:.2f} and the chance that the ability is high is {posterior['p_mastered_ability']:.2f}; mastery needs {MASTERED_P:.2f} and {MASTERED_ABILITY_P:.2f}")
         if n < MIN_ANSWERS:
             need.append(f"only {n} graded answer{'s' if n != 1 else ''} (at least {MIN_ANSWERS} needed)")
         if confident_wrong > MAX_CONFIDENT_WRONG:
