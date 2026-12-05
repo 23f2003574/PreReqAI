@@ -14,7 +14,7 @@ jobs:
   prereqai:
     # The README declares Python 3.10 or newer: run the product tests on every supported minor version (3.11 is the one the generated projects' Dockerfile uses).
     runs-on: ubuntu-latest
-    timeout-minutes: 30  # the PreReqAI suite takes about 4 minutes; a hung job should not hold a runner for 6 hours
+    timeout-minutes: 60  # the suite now takes 25-35 minutes on a loaded runner; a hung job should not hold a runner for 6 hours
     strategy:
       fail-fast: false
       matrix:
