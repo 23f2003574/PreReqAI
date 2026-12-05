@@ -38,9 +38,23 @@ def main(argv=None):
     parser.add_argument("--author", action="append", default=[], help="an author, repeatable (with --register, for a new id)")
     parser.add_argument("--calibration", action="store_true", help="how well the mastery estimate predicts answers: replays the exported profiles named with --profile (default: simulated learners, which checks the harness only)")
     parser.add_argument("--item-analysis", action="store_true", help="difficulty, discrimination, unchosen options and possible miskeys of the practice questions from the exported profiles named with --profile")
+    parser.add_argument("--predictive", action="store_true", help="predict each answer from the earlier ones only and score it (log-loss, Brier, reliability); --log FILE names attempt logs, default a simulated log")
+    parser.add_argument("--log", action="append", default=[], help="an attempt log (JSON) for --predictive, repeatable")
     parser.add_argument("--profile", action="append", default=[], help="an exported learner profile (JSON) for --calibration, repeatable")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     args = parser.parse_args(argv)
+    if args.predictive:
+        from . import predictive
+
+        try:
+            logs = [json.loads(Path(path).read_text(encoding="utf-8")) for path in args.log] or [predictive.simulate()]
+            merged = {**logs[0], "events": [event for item in logs for event in (item.get("events") if isinstance(item, dict) else None) or []]}
+            report = predictive.evaluate(merged)
+        except (OSError, ValueError) as error:  # LogError is a ValueError
+            print(f"cannot evaluate: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(report, indent=2) if args.json else predictive.render(report))
+        return 0
     if args.item_analysis:
         from . import item_analysis
 
