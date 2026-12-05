@@ -162,15 +162,20 @@ def _legacy_record(identifier="aaaabbbbcccc", name="ada", secret="s3cret-value")
 
 
 def test_new_records_use_the_keyed_digest_and_verify_quickly(registry):
-    import time
+    import hashlib
 
     token, _ = token_registry.create("ada")
     assert token_registry._load()[0]["v"] == token_registry.VERSION == 2
     token_registry.verify(token)
-    start = time.perf_counter()
-    for _ in range(50):
-        assert token_registry.verify(token) == "ada"
-    assert (time.perf_counter() - start) / 50 < 0.002
+    slow = []
+    original = hashlib.pbkdf2_hmac
+    hashlib.pbkdf2_hmac = lambda *a, **k: slow.append(1) or original(*a, **k)  # operation count, not wall-clock time
+    try:
+        for _ in range(50):
+            assert token_registry.verify(token) == "ada"
+    finally:
+        hashlib.pbkdf2_hmac = original
+    assert slow == []  # a current record never runs the slow legacy hash
 
 
 def test_a_legacy_pbkdf2_record_still_verifies_and_is_upgraded_once(registry, tmp_path):
@@ -223,3 +228,80 @@ def test_a_legacy_upgrade_racing_with_creates_loses_no_record(registry):
     [t.start() for t in threads], [t.join() for t in threads]
     names = sorted(r["name"] for r in token_registry._load())
     assert names == sorted(["ada", *[f"n{i}" for i in range(5)]]) and token_registry.verify(token) == "ada"
+
+
+def _count_pbkdf2(monkeypatch):
+    import hashlib
+
+    calls = []
+    real = hashlib.pbkdf2_hmac
+    monkeypatch.setattr(hashlib, "pbkdf2_hmac", lambda *a, **k: calls.append(1) or real(*a, **k))
+    return calls
+
+
+def test_unknown_ids_run_the_legacy_workload_while_a_legacy_record_remains_and_not_after(registry, monkeypatch):
+    token, record = _legacy_record()
+    token_registry._save([record])
+    calls = _count_pbkdf2(monkeypatch)
+    assert token_registry.verify("prt_ffffffffffff.guess") is None
+    unknown = len(calls)
+    calls.clear()
+    assert token_registry.verify(token + "x") is None  # a legacy id with a wrong secret: no upgrade, one legacy hash
+    assert unknown == len(calls) == 1  # unknown and legacy ids do the same slow work
+    assert token_registry.verify(token) == "ada"  # upgrades the record
+    calls.clear()
+    assert token_registry.verify("prt_ffffffffffff.guess") is None
+    assert calls == []  # no legacy record left: no dummy legacy work
+
+
+def test_forced_inode_reuse_and_unchanged_timestamp_cannot_keep_a_revoked_token_alive(registry, tmp_path):
+    import os
+
+    token, identifier = token_registry.create("ada")
+    target = tmp_path / "reg" / "tokens.json"
+    assert token_registry.verify(token) == "ada"  # cached
+    before = target.stat()
+    revoked = target.read_text().replace('"revoked": null', '"revoked": 1   ')
+    assert len(revoked) == len(target.read_text())  # same size
+    with open(target, "r+", encoding="utf-8") as handle:  # same inode: rewritten in place
+        handle.write(revoked)
+    os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))  # same timestamp
+    after = target.stat()
+    assert (after.st_ino, after.st_size, after.st_mtime_ns) == (before.st_ino, before.st_size, before.st_mtime_ns)
+    assert token_registry.verify(token) is None
+
+
+def test_the_cache_skips_parsing_unchanged_bytes_and_has_no_platform_switch(registry, monkeypatch):
+    import inspect
+
+    assert "os.name" not in inspect.getsource(token_registry._load)  # the cache is no longer switched off on Windows: identity is the content, not inode or time
+    token, _ = token_registry.create("ada")
+    token_registry.verify(token)  # records the first use (a write) ...
+    token_registry.verify(token)  # ... and caches the file as it is now
+    parses = []
+    real = token_registry.json.loads
+    monkeypatch.setattr(token_registry.json, "loads", lambda *a, **k: parses.append(1) or real(*a, **k))
+    for _ in range(5):
+        assert token_registry.verify(token) == "ada"
+    assert parses == []
+
+
+def test_concurrent_create_rotate_and_revoke_keep_every_decision(registry):
+    import threading
+
+    tokens = [token_registry.create(f"n{i}") for i in range(6)]
+    actions = [threading.Thread(target=token_registry.revoke, args=(tokens[i][1],)) for i in range(3)] + [threading.Thread(target=token_registry.rotate, args=(tokens[i][1],)) for i in range(3, 5)] + [threading.Thread(target=token_registry.create, args=("late",))]
+    [t.start() for t in actions], [t.join() for t in actions]
+    status = {r["id"]: r["status"] for r in token_registry.listing()}
+    assert [status[tokens[i][1]] for i in range(5)] == ["revoked"] * 5 and status[tokens[5][1]] == "active"
+    assert all(token_registry.verify(tokens[i][0]) is None for i in range(5)) and token_registry.verify(tokens[5][0]) == "n5"
+    assert sum(1 for s in status.values() if s == "active") == 1 + 2 + 1  # n5, the two rotations' new tokens and "late"
+
+
+def test_no_token_material_reaches_logs_when_verification_fails_or_the_registry_is_replaced(registry, caplog, tmp_path):
+    token, _ = token_registry.create("ada")
+    with caplog.at_level("DEBUG"):
+        token_registry.verify(token + "x")
+        (tmp_path / "reg" / "tokens.json").write_text("{not json")
+        assert token_registry.verify(token) is None
+    assert token not in caplog.text and token.split(".")[1] not in caplog.text

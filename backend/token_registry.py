@@ -1,10 +1,11 @@
 """Managed learner access tokens: a small registry file, so tokens can be issued, listed, revoked and rotated without restarting the server or keeping a plaintext token in the environment.
 
-A token looks like `prt_<id>.<secret>`; only the id (an index, not a secret) and a salted keyed hash (HMAC-SHA256, version 2; older PBKDF2 records still verify and are upgraded) of the whole token are stored, so the file never holds a usable token and a check costs one hash.
+A token looks like `prt_<id>.<secret>`; only the id (an index, not a secret) and a salted HMAC-SHA256 hash (version 2; the per-record salt is the HMAC key, but it is NOT a secret: it sits in the same file as the hash, and the protection against guessing is the 256 random bits of the token itself; older PBKDF2 records still verify and are upgraded) of the whole token are stored, so the file never holds a usable token and a check costs one hash.
 The token is shown once, when it is created. Every record names the learner (the same names PREREQAI_API_TOKENS uses, so the learner's data folder is the same), and may expire, be revoked or be rotated.
 Changes are made under the portable cross-process lock and replace the file atomically; the server re-reads the file on each request, so a revocation applies to the next request in every worker, and the last-used time is
 kept (at most once a minute per token) without ever failing a request. Nothing here logs, returns or raises with a token or its hash.
 The file lives at PREREQAI_TOKEN_REGISTRY (default: a private `~/.prereqai/tokens.json`). Once it holds any record, authentication is on (fail closed: a registry that cannot be read refuses every /api/ request)."""
+from typing import Any
 import argparse
 import copy
 import hashlib
@@ -35,20 +36,21 @@ def path():
     return Path(configured) if configured else Path.home() / ".prereqai" / "tokens.json"
 
 
-_cache = {"key": None, "records": None}  # the parsed file, valid while the file's identity (path, inode, size, modification time in ns) is unchanged
+_cache: dict[str, Any] = {"key": None, "records": None}  # the parsed file, valid while the file's CONTENT (its SHA-256, with its path) is unchanged
 _cache_lock = threading.Lock()
 
 
-def _file_key(target):
-    info = os.stat(target)
-    return (str(target), info.st_ino, info.st_size, info.st_mtime_ns)
+def _content_key(target, raw):
+    """The cache identity of the registry: its path and the SHA-256 of its bytes. Inode numbers, sizes and modification times are NOT used: a replaced file can reuse an inode, keep its size and carry the same timestamp (coarse clocks, `os.utime`, copies that preserve times), so any of them can make a changed
+    file look unchanged and keep a revoked token alive. A change of even one byte changes the digest, on every filesystem and operating system."""
+    return (str(target), hashlib.sha256(raw).hexdigest())
 
 
 def _stat_settled(target, settle=False):
-    """`_file_key`, except that on Windows (for a read made under the lock, `settle`) a registry that "does not exist" is asked again for about 0.2 s: right after another writer's atomic replace the name can briefly be missing (delete-pending), and reading that as "no registry" made a create start from an empty list and drop the records already there."""
+    """Whether the registry exists. On Windows (for a read made under the lock, `settle`) a registry that "does not exist" is asked again for about 0.2 s: right after another writer's atomic replace the name can briefly be absent there."""
     for attempt in range(40 if settle and os.name == "nt" else 1):
         try:
-            return _file_key(target)
+            return os.stat(target)
         except FileNotFoundError:
             if attempt == (39 if settle and os.name == "nt" else 0):
                 raise
@@ -56,23 +58,24 @@ def _stat_settled(target, settle=False):
 
 
 def _load(fresh=False):
-    """The records, [] when there is no registry yet (`fresh`: always read the file, as every change made under the lock does, so it never builds on a cached copy); RegistryError when it exists but is unusable. The parsed file is cached by its identity: every change replaces the file atomically (a new inode and modification time), so a
-    revocation by any process is seen on the next call, never a stale authorisation. A cached list is copied, so callers may edit it freely."""
+    """The records, [] when there is no registry yet (`fresh`: always parse the file, as every change made under the lock does, so it never builds on a cached copy); RegistryError when it exists but is unusable.
+    The file's bytes are read on every call (it is a small file) and the parsed records are reused only when those bytes are identical to the cached ones, so a revocation by any process is seen on the next call, never a stale authorisation, and replacement can
+    never leave one active. A cached list is copied, so callers may edit it freely. The cache is used on every operating system."""
     target = path()
     try:
-        key = _stat_settled(target, settle=fresh)
+        _stat_settled(target, settle=fresh)
+        raw = target.read_bytes()
     except FileNotFoundError:
         return []
     except OSError as error:
         raise RegistryError(f"the token registry cannot be read ({type(error).__name__})") from None
-    cached = not fresh and os.name != "nt"  # Windows reuses file ids and stamps times coarsely, so a replaced file can look unchanged there: it is always read
-    with _cache_lock:
-        if cached and _cache["key"] == key:
-            return copy.deepcopy(_cache["records"])
+    key = _content_key(target, raw)
+    if not fresh:
+        with _cache_lock:
+            if _cache["key"] == key:
+                return copy.deepcopy(_cache["records"])
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return []
+        data = json.loads(raw.decode("utf-8"))
     except (OSError, ValueError) as error:
         raise RegistryError(f"the token registry cannot be read ({type(error).__name__})") from None
     records = data.get("tokens") if isinstance(data, dict) and data.get("format") == "prereqai-tokens" else None
@@ -101,7 +104,7 @@ VERSION = 2
 
 
 def _digest(token, salt, version=VERSION):
-    """Version 2 (current): HMAC-SHA256 keyed with the record's salt. A token is 256 random bits, so a slow hash adds no protection against guessing and cost 23 ms per request. Version 1 (records without `v`): PBKDF2, kept so
+    """Version 2 (current): HMAC-SHA256 with the record's salt as the HMAC key (a salt, not a secret key: it is stored beside the hash). A token is 256 random bits, so a slow hash adds no protection against guessing and cost 23 ms per request. Version 1 (records without `v`): PBKDF2, kept so
     existing registries keep working; such a record is upgraded to version 2 after its next successful verification."""
     if version == 1:
         return hashlib.pbkdf2_hmac("sha256", token.encode("utf-8"), bytes.fromhex(salt), ITERATIONS).hex()
@@ -186,12 +189,16 @@ def verify(token):
         return None
     record = next((r for r in records if r["id"] == identifier), None)
     version = (record or {}).get("v", 1)
-    expected = _digest(token, (record or _DUMMY)["salt"], VERSION if record is None else version)  # an unknown id costs the same as a current record
+    # An unknown id is hashed with the scheme the slowest record still uses: while any legacy PBKDF2 record remains, an unknown id costs the same work as a legacy one, so the response time does not say which ids exist and are legacy.
+    dummy_version = 1 if any(r.get("v", 1) == 1 for r in records) else VERSION
+    expected = _digest(token, (record or _DUMMY)["salt"], dummy_version if record is None else version)
     if record is None or not hmac.compare_digest(expected, record["hash"]) or _status(record, _clock()) != "active":
         return None
     if version != VERSION:
         _upgrade(identifier, token)
-    _touch(identifier)
+    last = record.get("last_used")
+    if last is None or _clock() - last >= LAST_USED_EVERY:  # the cached record already says the use was recorded recently: no lock, no write, no parse
+        _touch(identifier)
     return record["name"]
 
 
