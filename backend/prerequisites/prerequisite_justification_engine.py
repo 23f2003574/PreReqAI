@@ -63,27 +63,23 @@ class PrerequisiteJustificationEngine:
         `NOT_DISCUSSED`. The static, paper-independent sentence of JUSTIFICATIONS is kept only as `generic_explanation`: background knowledge, never evidence from this paper."""
         paper.prerequisite_justifications.clear()
         sentences = self._sentences(paper)
+        names = self._own_names(sentences)
 
         for prerequisite in paper.prerequisites:
             generic = self.JUSTIFICATIONS.get(prerequisite.concept, self.GENERIC_FALLBACK)
-            direct = self._passages(sentences, [prerequisite.concept], "prerequisite")
-            dependents = [item["concept"] for item in prerequisite.evidence if isinstance(item, dict) and item.get("concept")]
-            indirect = self._passages(sentences, dependents, "dependent")
-            quotations = (direct + [p for p in indirect if p["sentence"] not in {d["sentence"] for d in direct}])[: self.MAX_QUOTATIONS]
-            if quotations:
-                parts = [f"\u201c{q['sentence']}\u201d (page {q['page_number']}, {q['section'] or 'no section'}; about {q['about']})" for q in quotations]
-                justification = f"{prerequisite.concept} is needed here. The paper says: " + " ".join(parts)
-                basis = "paper_evidence"
+            dependents = [item["concept"] for item in prerequisite.evidence if isinstance(item, dict) and item.get("concept") and item["concept"] != prerequisite.concept]
+            quotations = self._graded(sentences, prerequisite.concept, dependents, names)
+            grade = "none" if not quotations else "relation" if quotations[0]["relation"] == "relation" else "mention"
+            if grade == "relation":
+                parts = [f"\u201c{q['sentence']}\u201d (page {q['page_number']}, {q['section'] or 'no section'})" for q in quotations if q["relation"] == "relation"]
+                justification, basis = f"{prerequisite.concept} is needed here. The paper says: " + " ".join(parts), "paper_evidence"
+            elif grade == "mention":
+                parts = [f"\u201c{q['sentence']}\u201d (page {q['page_number']}, {q['section'] or 'no section'})" for q in quotations]
+                justification, basis = f"The paper mentions {prerequisite.concept} but does not say it is needed: " + " ".join(parts), "paper_mention"
             else:
                 justification, basis = self.NOT_DISCUSSED, "registry_rule"
             paper.prerequisite_justifications.append(
-                PrerequisiteJustification(
-                    concept=prerequisite.concept,
-                    justification=justification,
-                    basis=basis,
-                    evidence=quotations,
-                    generic_explanation=generic,
-                )
+                PrerequisiteJustification(concept=prerequisite.concept, justification=justification, basis=basis, evidence=quotations, generic_explanation=generic, evidence_grade=grade)
             )
 
         return paper
@@ -94,27 +90,47 @@ class PrerequisiteJustificationEngine:
 
         return sorted(quotable_sentences(paper), key=lambda item: item[:3])  # paper order
 
+    CUE = re.compile(r"\b(?:builds?\s+(?:up\s+)?on|built\s+(?:up\s+)?on|based\s+on|requires?|required|relies\s+on|rely\s+on|assum(?:es|ing|ed?)|presuppos\w*|depends?\s+on|prerequisites?|defined\s+in\s+terms\s+of|follows\s+from|derived\s+from|extends?)\b", re.IGNORECASE)
+    _DEFINED_NAME = re.compile(r"((?:[A-Z][\w-]+\s+){1,5}[A-Z][\w-]+)\s*\(([A-Z][A-Za-z]{1,7})\)")
+
     @classmethod
-    def _passages(cls, sentences, names, relation):
-        """The best quotable sentences that mention one of the registry concepts `names` (by name or alias), as exact quotations."""
+    def _own_names(cls, sentences):
+        """The phrases the paper defines with an abbreviation ("Direct Preference Optimization (DPO)") and the abbreviations themselves: the paper's own method and system names, whose words are not mentions of the subjects inside them."""
+        found = set()
+        for _, _, _, _, sentence, _ in sentences:
+            for match in cls._DEFINED_NAME.finditer(sentence):
+                found.update({match.group(1), match.group(2)})
+        return sorted(found, key=len, reverse=True)
+
+    @classmethod
+    def _graded(cls, sentences, name, dependents, own_names):
+        """Up to MAX_QUOTATIONS exact quotations about prerequisite `name`, best first, each graded: `relation` (the sentence mentions the prerequisite and a concept that needs it, or says in a dependency cue such as "builds on" or
+        "assumes" that something rests on it) or `mention` (it only mentions it). A sentence is searched after the paper's own method names and any longer registry term that contains the prerequisite are removed, so "Optimization" in
+        "Direct Preference Optimization" is not a mention, and a sentence that mentions only a dependent concept is never evidence for the prerequisite."""
         from backend.concepts.concept_registry import ConceptRegistry
         from backend.evidence import _pattern, passage_id, usefulness
 
         registry = {c.name: c for c in ConceptRegistry(custom=True).all()}
-        found, seen = [], set()
-        for name in dict.fromkeys(names):
-            entry = registry.get(name)
-            if entry is not None:
-                pattern = _pattern(entry)
-            else:  # a prerequisite subject that is not a registry concept (Probability, Calculus...): its own name as whole words
-                pattern = re.compile(r"(?<![A-Za-z0-9])" + r"[\s\-]+".join(re.escape(word) for word in name.split()) + r"(?![A-Za-z0-9])", re.IGNORECASE)
-            ranked = []
-            for order, (_, _, _, section, sentence, number) in enumerate(sentences):
-                key = " ".join(sentence.split()).casefold()
-                if key not in seen and pattern.search(sentence):
-                    ranked.append((-usefulness(sentence, section, pattern), order, section, sentence, number))
-            ranked.sort(key=lambda item: item[:2])
-            for _, _, section, sentence, number in ranked[: cls.MAX_QUOTATIONS]:
-                seen.add(" ".join(sentence.split()).casefold())
-                found.append({"passage_id": passage_id(section, sentence), "sentence": sentence, "page_number": number, "section": section, "about": name, "relation": relation})
-        return found
+
+        def pattern_of(term):
+            entry = registry.get(term)
+            return _pattern(entry) if entry is not None else re.compile(r"(?<![A-Za-z0-9])" + r"[\s\-]+".join(re.escape(word) for word in term.split()) + r"(?![A-Za-z0-9])", re.IGNORECASE)
+
+        pattern = pattern_of(name)
+        longer = [t for entry in registry.values() for t in (entry.name, *entry.aliases) if entry.name != name and name.lower() in t.lower() and len(t) > len(name)]
+        masks = [re.compile(r"(?<![A-Za-z0-9])" + r"[\s\-]+".join(re.escape(w) for w in re.split(r"[\s\-]+", m)) + r"(?![A-Za-z0-9])", re.IGNORECASE) for m in [*own_names, *longer] if m.lower() != name.lower()]
+        needers = [pattern_of(d) for d in dict.fromkeys(dependents)]
+        ranked, seen = [], set()
+        for order, (_, _, _, section, sentence, number) in enumerate(sentences):
+            key = " ".join(sentence.split()).casefold()
+            masked = sentence
+            for mask in masks:
+                masked = mask.sub(" ", masked)
+            if key in seen or not pattern.search(masked):
+                continue
+            seen.add(key)
+            related = bool(cls.CUE.search(masked)) or any(p.search(masked) for p in needers)
+            ranked.append((0 if related else 1, -usefulness(sentence, section, pattern), order, section, sentence, number))
+        ranked.sort(key=lambda item: item[:3])
+        return [{"passage_id": passage_id(section, sentence), "sentence": sentence, "page_number": number, "section": section, "about": name, "relation": "relation" if grade == 0 else "mention"}
+                for grade, _, _, section, sentence, number in ranked[: cls.MAX_QUOTATIONS]]

@@ -448,3 +448,17 @@ def test_my_data_says_so_when_the_token_is_not_accepted_and_works_with_a_good_on
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+def test_the_prerequisite_table_shows_the_evidence_grade_and_the_quoted_sentence(browser, plain):
+    context, page = open_page(browser, plain)
+    analyse(page, DPO)
+    table = page.locator("#gaps table")
+    assert "Quoted evidence" in table.locator("th").all_inner_texts()
+    text = table.inner_text()
+    assert "Stated in the paper" in text and "Not discussed in the paper" in text
+    assert page.locator("#gaps blockquote").first.inner_text().startswith("“") and re.search(r"\(page \d+", page.locator("#gaps blockquote").first.inner_text())
+    row = table.locator("tr", has_text="Neural Networks")
+    if row.count():
+        assert "GPT-4" not in row.first.inner_text()  # a sentence about a GPT-4 prompt is no evidence for Neural Networks
+    context.close()

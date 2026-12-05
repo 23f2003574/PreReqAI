@@ -21,7 +21,8 @@ def test_policy_gradient_paper_plans_calculus_with_resource_and_justification(tm
     assert "Calculus" in plan
     assert "Calculus" in [r["concept"] for r in report["study_roadmap"]]
     just = {j["concept"]: j["justification"] for j in report["prerequisite_justifications"]}
-    assert "policy gradient" in just["Calculus"].lower()  # the paper's own sentence about the concept that needs Calculus
+    assert "calculus is needed here" not in just["Calculus"].lower()  # a sentence about the concept that needs Calculus is no evidence that the paper says Calculus is needed
+    assert just["Calculus"] == "Implied by the registry rule, not discussed in this paper."
 
 
 def test_known_calculus_is_left_out_of_the_plan(tmp_path, capsys):

@@ -523,6 +523,7 @@ class LearningReportGenerator:
                     "basis": getattr(item, "basis", "registry_rule"),
                     "evidence": list(getattr(item, "evidence", [])),
                     "generic_explanation": getattr(item, "generic_explanation", ""),
+                    "evidence_grade": getattr(item, "evidence_grade", "none"),
                 }
 
                 for item
