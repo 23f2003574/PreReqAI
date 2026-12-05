@@ -28,7 +28,7 @@ def _pdf(tmp_path):
 
 
 def _success(warnings):
-    report = {key: [] for key in REQUIRED_REPORT_KEYS} | {"paper": {"title": "A Paper"}, "statistics": {}}
+    report = {key: [] for key in REQUIRED_REPORT_KEYS} | {"paper": {"title": "A Paper"}, "statistics": {}, "readiness": None}
     return success_body("Prerequisite Explorer", "session_created", warnings=warnings,
                         session_id="s-1", report=report, timings={"source_detector": 0.1})
 

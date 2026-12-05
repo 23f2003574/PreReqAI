@@ -197,7 +197,7 @@ jobs:
       - run: docker build -t prereqai:ci .
       - name: Run it read-only as a non-root user
         run: |
-          docker run -d --name prereqai --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 -e PREREQAI_API_TOKEN=ci-token -v prereqai-data:/data prereqai:ci
+          docker run -d --name prereqai --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 -e PREREQAI_API_TOKEN=ci-token -e PREREQAI_VALIDATE_RESPONSES=1 -v prereqai-data:/data prereqai:ci
           test "$(docker exec prereqai id -u)" != 0
           for _ in $(seq 1 40); do curl -sf http://127.0.0.1:8000/health && break; sleep 1; done
           test "$(curl -sf http://127.0.0.1:8000/health)" = '{"status":"ok","service":"PreReqAI","version":"0.1.0"}'

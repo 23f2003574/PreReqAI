@@ -1,7 +1,7 @@
 """Typed success bodies for the learner endpoints, documented in /openapi.json (the committed snapshot is backend/openapi_snapshot.json).
 
 Every success body is the shared envelope `SuccessEnvelope` (status, feature, stage, warnings) plus the keys of its endpoint. The models are documentation and contract: they are attached to the OpenAPI document and
-checked against real responses by the contract tests, not applied to responses at run time (a body is never reshaped, filtered or refused because a model changed), and every model allows extra keys, so adding a key to a response is
+checked against real responses by the contract tests and, in the test suite and the CI server jobs, by runtime validation (PREREQAI_VALIDATE_RESPONSES=1, off by default for users: a body is never reshaped or filtered), and every model allows extra keys, so adding a key to a response is
 compatible. Failures share `FailureEnvelope` (backend/api/workflow_result.py).
 Regenerate the snapshot after an intended API change with: python -m backend.openapi_contract"""
 from typing import Any, Literal, Optional
@@ -45,8 +45,8 @@ class StudyProgressItem(_Open):
 
 
 class Readiness(_Open):
-    progress_percent: float
-    ready_to_read: bool
+    progress_percent: Optional[float] = None  # None: not assessed (the paper has no concept to study)
+    ready_to_read: Optional[bool] = None
     completed_concepts: int
     total_concepts: int
     status: str
@@ -102,6 +102,120 @@ class PlanStep(_Open):
     adapted: Optional[bool] = None
 
 
+class Provenance(_Open):
+    source: str
+    human_reviewed: bool
+    note: str = ""
+
+
+class Verdict(_Open):
+    correct: Optional[bool] = None
+    explanation: Optional[str] = None
+
+
+class Topic(_Open):
+    concept: str
+    kind: Optional[str] = None
+    questions: Optional[int] = None
+
+
+class PaperQuestion(_Open):
+    question_id: str
+    concept: str
+    prompt: str
+    number: int
+    of: int
+    page_number: Optional[int] = None
+    section: Optional[str] = None
+    kind: Optional[str] = None
+    provenance: Optional[Provenance] = None
+
+
+class PaperInfo(_Open):
+    title: Optional[str] = None
+    author: Optional[str] = None
+    pages: Optional[int] = None
+
+
+class Statistics(_Open):
+    sections: int = 0
+    paragraphs: int = 0
+    equations: int = 0
+    figures: int = 0
+    tables: int = 0
+    references: int = 0
+    concepts: int = 0
+
+
+class Relationship(_Open):
+    source: str
+    target: str
+    relationship: Optional[str] = None
+
+
+class ExtractionWarning(_Open):
+    signal: str
+    severity: str
+    message: str
+    action: Optional[str] = None
+
+
+class ExtractionConfidence(_Open):
+    level: str
+    warnings: list[ExtractionWarning] = Field(default_factory=list)
+
+
+class TreeNode(_Open):
+    concept: str
+    satisfied: Optional[bool] = None
+    studied: Optional[bool] = None
+
+
+class AnalysisReport(_Open):
+    """The sections of a finished analysis that a learner reads; further keys are allowed so the report can grow."""
+
+    paper: PaperInfo
+    statistics: Statistics
+    concepts: list[str] = Field(default_factory=list)
+    concept_relationships: list[Relationship] = Field(default_factory=list)
+    concept_evidence: list[ConceptEvidence] = Field(default_factory=list)
+    extraction_confidence: Optional[ExtractionConfidence] = None
+    prerequisite_tree: list[TreeNode] = Field(default_factory=list)
+    study_progress: list[StudyProgressItem] = Field(default_factory=list)
+    readiness: Optional[Readiness | str] = None  # a string in reports of workflow-only outputs
+
+
+class TutorQuestion(_Open):
+    question_id: str
+    question: str
+    answered: Optional[bool] = None
+
+
+class TutorResponse(_Open):
+    answer: str
+    confidence: Optional[Any] = None
+    citations: list[Any] = Field(default_factory=list)
+
+
+class CurriculumPaper(_Open):
+    title: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class CustomConcept(_Open):
+    name: Optional[str] = None
+    concept: Optional[str] = None
+
+
+class ExportedSession(_Open):
+    session_id: str
+    paper_title: Optional[str] = None
+
+
+class ExportedProfile(_Open):
+    name: str
+
+
 def _model(model_name, doc, /, **fields):
     """A SuccessEnvelope subclass `name` with the typed `fields` ({key: (type, default)})."""
     annotations = {key: spec[0] for key, spec in fields.items()}
@@ -114,26 +228,30 @@ SessionDeleted = _model("SessionDeletedResponse", "An analysis was deleted.", se
 SessionView = _model("SessionViewResponse", "One saved analysis with its plan, progress and readiness. `status` is the saved session's own state, not the envelope's success marker.", status=(str, ...), session_id=(str, ...), paper_title=(Optional[str], None), plan_start=(Optional[str], None),
                      study_progress=(list[StudyProgressItem], Field(default_factory=list)), readiness=(Optional[Readiness], None), next_resources=(Optional[list[Resource]], None))
 Progress = _model("StudyProgressResponse", "The study progress of one analysis after a change.", session_id=(str, ...), study_progress=(list[StudyProgressItem], Field(default_factory=list)))
-Job = _model("JobResponse", "An analysis job's state; the finished report is under `result`.", feature=(Optional[str], "analysis"), job_id=(Optional[str], None), state=(Optional[str], None))
-Analysis = _model("AnalysisResponse", "A finished analysis: the report and the session that holds it.", session_id=(Optional[str], None), report=(Optional[dict], None))
+Job = _model("JobResponse", "An analysis job's state (`status` is the job's own state: running, succeeded, failed...); the finished report is under `result`.", status=(str, ...), feature=(Optional[str], "analysis"), job_id=(Optional[str], None), state=(Optional[str], None))
+Analysis = _model("AnalysisResponse", "A finished analysis: the report and the session that holds it.", session_id=(Optional[str], None), report=(Optional[AnalysisReport], None))
 ReadingList = _model("ReadingListResponse", "Prerequisite readings for an analysis.", session_id=(str, ...), reading_list=(list[ReadingItem], ...))
 Evidence = _model("EvidenceResponse", "Where the paper supports each concept.", session_id=(str, ...), evidence=(list[ConceptEvidence], ...))
 Calendar = _model("CalendarResponse", "The study calendar of an analysis.", session_id=(str, ...), plan_start=(Optional[str], None))
-Quiz = _model("QuizResponse", "A quiz question, its verdict or the learner's progress.", session_id=(Optional[str], None), progress=(Optional[QuizProgress], None))
+Quiz = _model("QuizResponse", "A quiz question, its verdict or the learner's progress.", session_id=(Optional[str], None), progress=(Optional[QuizProgress], None), question_id=(Optional[str], None), concept=(Optional[str], None),
+              difficulty=(Optional[str], None), question=(Optional[str], None), number=(Optional[int], None), of=(Optional[int], None), provenance=(Optional[Provenance], None), options=(Optional[list[str]], None),
+              weak_distractors=(Optional[bool], None), confidence_levels=(Optional[list[str]], None), graded=(Optional[bool], None), verdict=(Optional[Verdict], None), assessed=(Optional[dict[str, Any]], None),
+              questions=(Optional[list[PaperQuestion]], None), note=(Optional[str], None), answer=(Optional[str], None), explanation=(Optional[str], None), quotation=(Optional[str], None), page_number=(Optional[int], None),
+              section=(Optional[str], None), suggest_known=(Optional[list[dict[str, Any]]], None), topics=(Optional[list[Topic]], None))
 Adaptive = _model("AdaptivePlanResponse", "The adaptive study plan and what it is based on.", session_id=(Optional[str], None), adaptation_confirmed=(Optional[bool], None), overrides=(Optional[dict[str, Any]], None), plan=(Optional[list[PlanStep]], None))
-Suggestions = _model("SuggestionsResponse", "Concepts the learner may already know.", session_id=(str, ...), concept=(str, ...), dismissed=(bool, ...), suggest_known=(list[str], Field(default_factory=list)))
-Answer = _model("TutorAnswerResponse", "An answer to a learner's question about the paper.", answer=(Optional[Any], None))
+Suggestions = _model("SuggestionsResponse", "Concepts the learner may already know.", session_id=(str, ...), concept=(str, ...), dismissed=(bool, ...), suggest_known=(list[dict[str, Any]], Field(default_factory=list)))
+Answer = _model("TutorAnswerResponse", "An answer to a learner's question about the paper.", question=(Optional[TutorQuestion], None), workflow_plan=(list[str], Field(default_factory=list)), responses=(list[TutorResponse], Field(default_factory=list)))
 Profiles = _model("ProfilesResponse", "The learner profiles this server keeps.", profiles=(list[ProfileRow], ...))
 Profile = _model("ProfileResponse", "One learner profile: what the learner knows, has studied and answered.", name=(str, ...), known=(Optional[list[str]], None), studied=(Optional[list[str]], None), schema_version=(Optional[int], None))
 ProfileExport = _model("ProfileExportResponse", "A learner profile as an importable document (it carries no profile name: the importer chooses one).", format=(Optional[str], None), schema_version=(Optional[int], None),
                       known=(Optional[list[str]], None), studied=(Optional[list[str]], None))
 ProfileDeleted = _model("ProfileDeletedResponse", "A learner profile was deleted.", name=(str, ...), deleted=(bool, True))
 Review = _model("ReviewResponse", "Spaced review: the due queue, a question, a graded answer or the schedule.", profile=(str, ...), question_id=(Optional[str], None), due=(Optional[list[ReviewItem]], None), upcoming=(Optional[list[ReviewItem]], None), next_review=(Optional[str], None))
-Curriculum = _model("CurriculumResponse", "A combined plan for several analyses.")
-CustomConcepts = _model("CustomConceptsResponse", "The learner's confirmed custom concepts and prerequisites.", concepts=(Optional[list], None), store=(Optional[str], None), removed=(Optional[Any], None))
-MyExport = _model("MyDataExportResponse", "Everything the API can read for the authenticated learner.", format=(Optional[str], None), profiles=(list, Field(default_factory=list)), sessions=(list, Field(default_factory=list)),
-                  custom_concepts=(Any, None), truncated=(list, Field(default_factory=list)))
-MyErased = _model("MyDataErasedResponse", "What an erase removed, by kind.", removed=(dict, ...))
+Curriculum = _model("CurriculumResponse", "A combined plan for several analyses.", papers=(list[CurriculumPaper], Field(default_factory=list)), citations=(Optional[dict[str, list[Any]]], None))
+CustomConcepts = _model("CustomConceptsResponse", "The learner's confirmed custom concepts and prerequisites.", concepts=(Optional[list[CustomConcept]], None), store=(Optional[str], None))
+MyExport = _model("MyDataExportResponse", "Everything the API can read for the authenticated learner.", format=(Optional[str], None), schema_version=(Optional[int], None), profiles=(list[ExportedProfile], Field(default_factory=list)),
+                  sessions=(list[ExportedSession], Field(default_factory=list)), custom_concepts=(Optional[list[CustomConcept]], None), question_flags=(list[Any], Field(default_factory=list)), truncated=(list[str], Field(default_factory=list)))
+MyErased = _model("MyDataErasedResponse", "What an erase removed, by kind.", removed=(dict[str, int], ...))
 
 
 class Health(BaseModel):

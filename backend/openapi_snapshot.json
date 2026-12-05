@@ -117,6 +117,85 @@
         "title": "AdaptivePlanResponse",
         "type": "object"
       },
+      "AnalysisReport": {
+        "additionalProperties": true,
+        "description": "The sections of a finished analysis that a learner reads; further keys are allowed so the report can grow.",
+        "properties": {
+          "concept_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptEvidence"
+            },
+            "title": "Concept Evidence",
+            "type": "array"
+          },
+          "concept_relationships": {
+            "items": {
+              "$ref": "#/components/schemas/Relationship"
+            },
+            "title": "Concept Relationships",
+            "type": "array"
+          },
+          "concepts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Concepts",
+            "type": "array"
+          },
+          "extraction_confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionConfidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperInfo"
+          },
+          "prerequisite_tree": {
+            "items": {
+              "$ref": "#/components/schemas/TreeNode"
+            },
+            "title": "Prerequisite Tree",
+            "type": "array"
+          },
+          "readiness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Readiness"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Readiness"
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/Statistics"
+          },
+          "study_progress": {
+            "items": {
+              "$ref": "#/components/schemas/StudyProgressItem"
+            },
+            "title": "Study Progress",
+            "type": "array"
+          }
+        },
+        "required": [
+          "paper",
+          "statistics"
+        ],
+        "title": "AnalysisReport",
+        "type": "object"
+      },
       "AnalysisResponse": {
         "additionalProperties": true,
         "description": "A finished analysis: the report and the session that holds it.",
@@ -137,15 +216,13 @@
           "report": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AnalysisReport"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Report"
+            "default": null
           },
           "session_id": {
             "anyOf": [
@@ -368,6 +445,37 @@
         "title": "ConceptEvidence",
         "type": "object"
       },
+      "CurriculumPaper": {
+        "additionalProperties": true,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          }
+        },
+        "title": "CurriculumPaper",
+        "type": "object"
+      },
       "CurriculumRequest": {
         "properties": {
           "accept_mastered": {
@@ -456,6 +564,22 @@
         "additionalProperties": true,
         "description": "A combined plan for several analyses.",
         "properties": {
+          "citations": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {},
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Citations"
+          },
           "feature": {
             "anyOf": [
               {
@@ -468,6 +592,13 @@
             "default": null,
             "description": "The feature that answered, e.g. Spaced Review",
             "title": "Feature"
+          },
+          "papers": {
+            "items": {
+              "$ref": "#/components/schemas/CurriculumPaper"
+            },
+            "title": "Papers",
+            "type": "array"
           },
           "stage": {
             "anyOf": [
@@ -498,6 +629,37 @@
         "title": "CurriculumResponse",
         "type": "object"
       },
+      "CustomConcept": {
+        "additionalProperties": true,
+        "properties": {
+          "concept": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Concept"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        "title": "CustomConcept",
+        "type": "object"
+      },
       "CustomConceptsResponse": {
         "additionalProperties": true,
         "description": "The learner's confirmed custom concepts and prerequisites.",
@@ -505,7 +667,9 @@
           "concepts": {
             "anyOf": [
               {
-                "items": {},
+                "items": {
+                  "$ref": "#/components/schemas/CustomConcept"
+                },
                 "type": "array"
               },
               {
@@ -527,16 +691,6 @@
             "default": null,
             "description": "The feature that answered, e.g. Spaced Review",
             "title": "Feature"
-          },
-          "removed": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Removed"
           },
           "stage": {
             "anyOf": [
@@ -663,6 +817,103 @@
         "title": "EvidenceResponse",
         "type": "object"
       },
+      "ExportedProfile": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ExportedProfile",
+        "type": "object"
+      },
+      "ExportedSession": {
+        "additionalProperties": true,
+        "properties": {
+          "paper_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Paper Title"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "ExportedSession",
+        "type": "object"
+      },
+      "ExtractionConfidence": {
+        "additionalProperties": true,
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ExtractionWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "ExtractionConfidence",
+        "type": "object"
+      },
+      "ExtractionWarning": {
+        "additionalProperties": true,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Action"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "signal": {
+            "title": "Signal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal",
+          "severity",
+          "message"
+        ],
+        "title": "ExtractionWarning",
+        "type": "object"
+      },
       "FailureEnvelope": {
         "description": "The body of every failed request (documentation only: responses are built by failure_body and friends).",
         "properties": {
@@ -773,7 +1024,7 @@
       },
       "JobResponse": {
         "additionalProperties": true,
-        "description": "An analysis job's state; the finished report is under `result`.",
+        "description": "An analysis job's state (`status` is the job's own state: running, succeeded, failed...); the finished report is under `result`.",
         "properties": {
           "feature": {
             "anyOf": [
@@ -824,8 +1075,6 @@
             "title": "State"
           },
           "status": {
-            "const": "success",
-            "default": "success",
             "title": "Status",
             "type": "string"
           },
@@ -837,6 +1086,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "status"
+        ],
         "title": "JobResponse",
         "type": "object"
       },
@@ -858,7 +1110,9 @@
             "title": "Feature"
           },
           "removed": {
-            "additionalProperties": true,
+            "additionalProperties": {
+              "type": "integer"
+            },
             "title": "Removed",
             "type": "object"
           },
@@ -899,6 +1153,17 @@
         "description": "Everything the API can read for the authenticated learner.",
         "properties": {
           "custom_concepts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CustomConcept"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "default": null,
             "title": "Custom Concepts"
           },
@@ -928,12 +1193,33 @@
             "title": "Format"
           },
           "profiles": {
-            "items": {},
+            "items": {
+              "$ref": "#/components/schemas/ExportedProfile"
+            },
             "title": "Profiles",
             "type": "array"
           },
-          "sessions": {
+          "question_flags": {
             "items": {},
+            "title": "Question Flags",
+            "type": "array"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Schema Version"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedSession"
+            },
             "title": "Sessions",
             "type": "array"
           },
@@ -956,7 +1242,9 @@
             "type": "string"
           },
           "truncated": {
-            "items": {},
+            "items": {
+              "type": "string"
+            },
             "title": "Truncated",
             "type": "array"
           },
@@ -1034,6 +1322,130 @@
           "prerequisite"
         ],
         "title": "NewPrerequisite",
+        "type": "object"
+      },
+      "PaperInfo": {
+        "additionalProperties": true,
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Author"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pages"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          }
+        },
+        "title": "PaperInfo",
+        "type": "object"
+      },
+      "PaperQuestion": {
+        "additionalProperties": true,
+        "properties": {
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "of": {
+            "title": "Of",
+            "type": "integer"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page Number"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Section"
+          }
+        },
+        "required": [
+          "question_id",
+          "concept",
+          "prompt",
+          "number",
+          "of"
+        ],
+        "title": "PaperQuestion",
         "type": "object"
       },
       "PaperQuizAnswer": {
@@ -1550,6 +1962,30 @@
         "title": "ProfilesResponse",
         "type": "object"
       },
+      "Provenance": {
+        "additionalProperties": true,
+        "properties": {
+          "human_reviewed": {
+            "title": "Human Reviewed",
+            "type": "boolean"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "human_reviewed"
+        ],
+        "title": "Provenance",
+        "type": "object"
+      },
       "QuestionReport": {
         "properties": {
           "kind": {
@@ -1642,6 +2078,82 @@
         "additionalProperties": true,
         "description": "A quiz question, its verdict or the learner's progress.",
         "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Answer"
+          },
+          "assessed": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Assessed"
+          },
+          "concept": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Concept"
+          },
+          "confidence_levels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confidence Levels"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Difficulty"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Explanation"
+          },
           "feature": {
             "anyOf": [
               {
@@ -1655,6 +2167,81 @@
             "description": "The feature that answered, e.g. Spaced Review",
             "title": "Feature"
           },
+          "graded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Graded"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Number"
+          },
+          "of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Of"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Options"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page Number"
+          },
           "progress": {
             "anyOf": [
               {
@@ -1665,6 +2252,80 @@
               }
             ],
             "default": null
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Question"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Question Id"
+          },
+          "questions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PaperQuestion"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Questions"
+          },
+          "quotation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Quotation"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Section"
           },
           "session_id": {
             "anyOf": [
@@ -1696,12 +2357,66 @@
             "title": "Status",
             "type": "string"
           },
+          "suggest_known": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Suggest Known"
+          },
+          "topics": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Topic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Topics"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "warnings": {
             "items": {
               "type": "string"
             },
             "title": "Warnings",
             "type": "array"
+          },
+          "weak_distractors": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Weak Distractors"
           }
         },
         "title": "QuizResponse",
@@ -1728,12 +2443,28 @@
             "type": "integer"
           },
           "progress_percent": {
-            "title": "Progress Percent",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Progress Percent"
           },
           "ready_to_read": {
-            "title": "Ready To Read",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ready To Read"
           },
           "reason": {
             "default": "",
@@ -1750,8 +2481,6 @@
           }
         },
         "required": [
-          "progress_percent",
-          "ready_to_read",
           "completed_concepts",
           "total_concepts",
           "status"
@@ -1852,6 +2581,37 @@
           "status"
         ],
         "title": "Ready",
+        "type": "object"
+      },
+      "Relationship": {
+        "additionalProperties": true,
+        "properties": {
+          "relationship": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Relationship"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "Relationship",
         "type": "object"
       },
       "Resource": {
@@ -2413,6 +3173,48 @@
         "title": "SessionViewResponse",
         "type": "object"
       },
+      "Statistics": {
+        "additionalProperties": true,
+        "properties": {
+          "concepts": {
+            "default": 0,
+            "title": "Concepts",
+            "type": "integer"
+          },
+          "equations": {
+            "default": 0,
+            "title": "Equations",
+            "type": "integer"
+          },
+          "figures": {
+            "default": 0,
+            "title": "Figures",
+            "type": "integer"
+          },
+          "paragraphs": {
+            "default": 0,
+            "title": "Paragraphs",
+            "type": "integer"
+          },
+          "references": {
+            "default": 0,
+            "title": "References",
+            "type": "integer"
+          },
+          "sections": {
+            "default": 0,
+            "title": "Sections",
+            "type": "integer"
+          },
+          "tables": {
+            "default": 0,
+            "title": "Tables",
+            "type": "integer"
+          }
+        },
+        "title": "Statistics",
+        "type": "object"
+      },
       "StudyProgressItem": {
         "additionalProperties": true,
         "properties": {
@@ -2546,7 +3348,8 @@
           },
           "suggest_known": {
             "items": {
-              "type": "string"
+              "additionalProperties": true,
+              "type": "object"
             },
             "title": "Suggest Known",
             "type": "array"
@@ -2567,20 +3370,86 @@
         "title": "SuggestionsResponse",
         "type": "object"
       },
-      "TutorAnswerResponse": {
+      "Topic": {
         "additionalProperties": true,
-        "description": "An answer to a learner's question about the paper.",
         "properties": {
-          "answer": {
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "kind": {
             "anyOf": [
-              {},
+              {
+                "type": "string"
+              },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "title": "Answer"
+            "title": "Kind"
           },
+          "questions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Questions"
+          }
+        },
+        "required": [
+          "concept"
+        ],
+        "title": "Topic",
+        "type": "object"
+      },
+      "TreeNode": {
+        "additionalProperties": true,
+        "properties": {
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "satisfied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Satisfied"
+          },
+          "studied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Studied"
+          }
+        },
+        "required": [
+          "concept"
+        ],
+        "title": "TreeNode",
+        "type": "object"
+      },
+      "TutorAnswerResponse": {
+        "additionalProperties": true,
+        "description": "An answer to a learner's question about the paper.",
+        "properties": {
           "feature": {
             "anyOf": [
               {
@@ -2593,6 +3462,24 @@
             "default": null,
             "description": "The feature that answered, e.g. Spaced Review",
             "title": "Feature"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TutorQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "responses": {
+            "items": {
+              "$ref": "#/components/schemas/TutorResponse"
+            },
+            "title": "Responses",
+            "type": "array"
           },
           "stage": {
             "anyOf": [
@@ -2617,6 +3504,13 @@
               "type": "string"
             },
             "title": "Warnings",
+            "type": "array"
+          },
+          "workflow_plan": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Workflow Plan",
             "type": "array"
           }
         },
@@ -2644,6 +3538,97 @@
         ],
         "title": "TutorMode",
         "type": "string"
+      },
+      "TutorQuestion": {
+        "additionalProperties": true,
+        "properties": {
+          "answered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Answered"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "question"
+        ],
+        "title": "TutorQuestion",
+        "type": "object"
+      },
+      "TutorResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "citations": {
+            "items": {},
+            "title": "Citations",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confidence"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "TutorResponse",
+        "type": "object"
+      },
+      "Verdict": {
+        "additionalProperties": true,
+        "properties": {
+          "correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Correct"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Explanation"
+          }
+        },
+        "title": "Verdict",
+        "type": "object"
       }
     }
   },
