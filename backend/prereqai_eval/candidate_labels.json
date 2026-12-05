@@ -212,5 +212,152 @@
    "point out potential": "noise",
    "assistance programs": "noise"
   }
+ },
+ "pairs": {
+  "status": "maintainer-written probes, not human review: same = spellings of one term, distinct = different terms that must never merge",
+  "same": [
+   [
+    "analysis",
+    "analyses"
+   ],
+   [
+    "Bayes rule",
+    "Bayes' rules"
+   ],
+   [
+    "T5",
+    "T-5"
+   ],
+   [
+    "language model",
+    "language models"
+   ],
+   [
+    "Chain-of-Thought",
+    "chain of thought"
+   ],
+   [
+    "reward function",
+    "reward-functions"
+   ],
+   [
+    "policy",
+    "policies"
+   ],
+   [
+    "Markov chain",
+    "Markov chains"
+   ],
+   [
+    "hypothesis",
+    "hypotheses"
+   ],
+   [
+    "GPT-4",
+    "GPT4"
+   ],
+   [
+    "matrix",
+    "matrices"
+   ],
+   [
+    "attention head",
+    "attention heads"
+   ],
+   [
+    "box",
+    "boxes"
+   ],
+   [
+    "Bayes theorem",
+    "Bayes' theorem"
+   ],
+   [
+    "loss function",
+    "loss functions"
+   ]
+  ],
+  "distinct": [
+   [
+    "news",
+    "new"
+   ],
+   [
+    "physics",
+    "physic"
+   ],
+   [
+    "bias",
+    "bia"
+   ],
+   [
+    "basis",
+    "basi"
+   ],
+   [
+    "species",
+    "specie"
+   ],
+   [
+    "series",
+    "serie"
+   ],
+   [
+    "loss",
+    "los"
+   ],
+   [
+    "class",
+    "clas"
+   ],
+   [
+    "status",
+    "statu"
+   ],
+   [
+    "axis",
+    "axi"
+   ],
+   [
+    "process",
+    "proces"
+   ],
+   [
+    "T5",
+    "T6"
+   ],
+   [
+    "GPT-3",
+    "GPT-4"
+   ],
+   [
+    "policy gradient",
+    "policy gradients value"
+   ],
+   [
+    "reward model",
+    "reward function"
+   ],
+   [
+    "mean",
+    "means square"
+   ],
+   [
+    "lens",
+    "len"
+   ],
+   [
+    "gas",
+    "ga"
+   ],
+   [
+    "statistics",
+    "statistic"
+   ],
+   [
+    "mathematics",
+    "mathematic"
+   ]
+  ]
  }
 }

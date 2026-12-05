@@ -33,13 +33,37 @@ _DEFINED = re.compile(rf"\b({_WORD}(?: {_WORD}){{0,2}}) (?:is|are) defined as\b"
 _BACK = re.compile(r"^\s*(?:\d+\.?\s*)?(?:references|bibliography|acknowledg|appendix)", re.IGNORECASE)
 
 
+# Words that end in "s" without being plurals, or whose plural is irregular. A suffix is never stripped from a word in KEEP, and IRREGULAR gives the singular directly, so "news", "physics" and "bias" stay as they are
+# and "analyses" meets "analysis". Anything not listed follows the conservative rules in `_singular`.
+KEEP = frozenset("""news physics bias analysis basis hypothesis thesis axis lens atlas gas chaos corpus bayes gauss lagrange markov status series species mathematics statistics economics robotics dynamics kinetics optics
+                    genetics logistics analytics metrics bus focus virus campus census consensus apparatus calculus radius nucleus syllabus abacus access success process class pass loss cross mass boss glass across less unless
+                    plus thus perhaps always sometimes towards its this has was does yes as us is""".split())
+IRREGULAR = {"analyses": "analysis", "bases": "basis", "hypotheses": "hypothesis", "theses": "thesis", "axes": "axis", "matrices": "matrix", "indices": "index", "vertices": "vertex", "criteria": "criterion",
+             "phenomena": "phenomenon", "data": "datum", "schemata": "schema", "corpora": "corpus", "lemmata": "lemma", "children": "child", "men": "man", "people": "person"}
+
+
 def _singular(word):
-    return word[:-3] + "y" if word.endswith("ies") and len(word) > 5 else word[:-1] if word.endswith("s") and not word.endswith("ss") and len(word) > 3 else word
+    """The singular of one lower-case word, by conservative rules: words in KEEP and words ending "ss", "us", "is" or "ics" are left alone, irregular plurals are listed, "ies" becomes "y" and "-ches/-shes/-xes/-zes/-sses" lose
+    "es"; any other final "s" is dropped only from a word of five or more letters. A plural that no rule recognises stays a plural: a missed variant is a smaller harm than merging two different words."""
+    if word in KEEP:
+        return word
+    if word in IRREGULAR:
+        return IRREGULAR[word]
+    if len(word) <= 4 or word.endswith(("ss", "us", "is", "ics")) or not word.endswith("s"):
+        return word
+    if word.endswith("ies") and len(word) > 5:
+        return word[:-3] + "y"
+    if word.endswith(("ches", "shes", "xes", "zes", "sses")):
+        return word[:-2]
+    return word[:-1]
 
 
 def _norm(term):
-    """A term with hyphens and case ignored and each word reduced to its singular, so "language models" meets "language model" and "Chain-of-Thought" meets "chain of thought"."""
-    return " ".join(_singular(w) for w in re.split(r"[\s\-]+", term.lower()) if w)
+    """A term with case, hyphens, possessives and number agreement ignored, so "language models" meets "language model", "Chain-of-Thought" meets "chain of thought", "Bayes' rules" meets "Bayes rule" and "T-5" meets "T5". Two
+    words that merely share a stem ("news" and "new", "physics" and "physic", "bias" and "bia") stay different."""
+    text = re.sub(r"[\u2019']s?\b|[\u2019']", "", term.lower()) if re.search(r"[\u2019']", term) else term.lower()
+    text = re.sub(r"(?<=[a-z])-(?=\d)|(?<=\d)-(?=[a-z])", "", text)
+    return " ".join(_singular(w) for w in re.split(r"[\s\-]+", text) if w)
 
 
 def _is_fragment(words, term):
@@ -165,7 +189,46 @@ def find(paper, known=None, limit=MAX_CANDIDATES):
         places = len({p.section_title for p, lowered in text if key in lowered})
         ranked.append({"term": entry["term"], "score": round(entry["definition"] * 3 + min(mentions, 10) + places, 2), "reason": "; ".join(entry["reasons"]), "mentions": mentions,
                        "sentence": entry["sentence"], "page_number": entry["page_number"], "section": entry["section"]})
-    return sorted(merge_variants(ranked), key=lambda c: (-c["score"], c["term"]))[:limit]
+    chosen = sorted(merge_variants(ranked), key=lambda c: (-c["score"], c["term"]))[:limit]
+    index = registry_index()
+    for item in chosen:  # a suggestion only: the candidate stays as the paper wrote it and the registry is never changed
+        item["registry_suggestions"] = map_to_registry(item["term"], item.get("sentence", ""), index)
+    return chosen
+
+
+def registry_index():
+    """[(normalised words, concept name, "name" or "alias")] of every registry concept and alias."""
+    from backend.concepts.concept_registry import ConceptRegistry
+
+    return [(tuple(_norm(label).split()), concept.name, via) for concept in ConceptRegistry().all() for label, via in [(concept.name, "name"), *((alias, "alias") for alias in concept.aliases)] if label]
+
+
+def map_to_registry(term, sentence="", index=None):
+    """Registry concepts a candidate phrase may correspond to, as suggestions: [{phrase, concept, via, relation, sentence}]. `phrase` is the candidate exactly as the paper wrote it and `sentence` the paper's sentence for it.
+    relation: "same_as" (the phrase and a concept's name or alias are the same after normalisation), "contains" (the phrase contains the concept as whole words: a possibly more specific idea) or "contained_in" (the phrase is
+    a whole-word part of a longer concept name). Nothing is merged or written: a person decides whether a suggestion is the same concept."""
+    index = registry_index() if index is None else index
+    words = tuple(_norm(term).split())
+    found, seen = [], set()
+    for label, concept, via in index:
+        if not label or not words:
+            continue
+        if label == words:
+            relation = "same_as"
+        elif len(label) < len(words) and _within(label, words):
+            relation = "contains"
+        elif len(words) < len(label) and len(words) >= 2 and _within(words, label):
+            relation = "contained_in"
+        else:
+            continue
+        if (concept, relation) not in seen:
+            seen.add((concept, relation))
+            found.append({"phrase": term, "concept": concept, "via": via, "relation": relation, "sentence": sentence})
+    return sorted(found, key=lambda m: ("same_as", "contains", "contained_in").index(m["relation"]))
+
+
+def _within(part, whole):
+    return any(whole[i:i + len(part)] == part for i in range(len(whole) - len(part) + 1))
 
 
 def merge_variants(ranked):

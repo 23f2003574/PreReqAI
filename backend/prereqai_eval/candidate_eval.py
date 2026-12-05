@@ -42,3 +42,15 @@ def genuine_recall(accepts, path=LABELS):
     terms = [term for section in data["papers"].values() for term, label in section.items() if label == "term"]
     accepted = sum(bool(accepts(term)) for term in terms)
     return accepted, len(terms), round(accepted / len(terms), 3) if terms else 1.0
+
+
+def pair_evaluation(same=None, path=LABELS):
+    """Same/distinct pair evaluation of candidate normalisation. `same(a, b)` says whether two phrases are one term (default: `candidate_terms._norm` equality). Reports false merges (a distinct pair judged the same: must be zero)
+    and missed variants (a same pair judged distinct), with the pairs themselves."""
+    from backend.concepts.candidate_terms import _norm
+
+    judge = same or (lambda a, b: _norm(a) == _norm(b))
+    pairs = json.loads(Path(path).read_text(encoding="utf-8")).get("pairs", {})
+    merges = [tuple(p) for p in pairs.get("distinct", []) if judge(*p)]
+    missed = [tuple(p) for p in pairs.get("same", []) if not judge(*p)]
+    return {"same_pairs": len(pairs.get("same", [])), "distinct_pairs": len(pairs.get("distinct", [])), "false_merges": merges, "missed_variants": missed}
