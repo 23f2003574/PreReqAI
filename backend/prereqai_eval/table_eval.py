@@ -3,6 +3,7 @@
 The PDFs are drawn with ReportLab: every cell is a string placed at a chosen x position, so the reference (which text is in which row and column of which table) comes from the fixture definition below and NOT from
 the production extractor, its regexes or its word clustering. Cells are compared as (table label, row, column, normalised text). Provenance: the fixtures are written by the maintainers; they show that the extractor
 recovers cells of ruling-less tables laid out like these, not that it recovers every table of real papers (see `descriptive_real_papers`, which is reported apart and has no reference)."""
+from typing import Any, cast
 from pathlib import Path
 
 PAGE_W, PAGE_H = 612.0, 792.0
@@ -44,7 +45,10 @@ COLUMN_PROSE = ["We study how well deep networks", "transfer to new tasks and re
 
 def build(directory):
     """{fixture name: (path, [(label, rows)])}: the PDFs written into `directory` and the reference rows of every table in each."""
-    from reportlab.pdfgen import canvas as rl
+    try:  # a development-only dependency (requirements-dev.txt): the production extractor never needs it
+        from reportlab.pdfgen import canvas as rl
+    except ImportError as error:
+        raise RuntimeError("the synthetic table evaluation needs reportlab (pip install -r requirements-dev.txt)") from error
 
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
@@ -136,7 +140,7 @@ def evaluate(directory):
     per, hit, got, want, phantom = {}, 0, 0, 0, 0
     for name, (path, reference) in build(directory).items():
         holder = SimpleNamespace(tables=[])
-        TableExtractor().extract(str(path), holder)
+        TableExtractor().extract(str(path), cast("Any", holder))
         extracted = cells([(t.label, t.rows) for t in holder.tables if t.rows])
         truth = cells(reference)
         right = len(extracted & truth)

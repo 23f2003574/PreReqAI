@@ -1,7 +1,9 @@
+from typing import Any
 import pdfplumber
 import pymupdf
 
 from backend.models import Paper, PaperTable
+from backend.parsing import geometry_tables
 
 
 class TableExtractor:
@@ -61,11 +63,9 @@ class TableExtractor:
             return raw
         detections = [{"page": page, "bbox": bbox, "rows": rows} for page, rows, bbox in found]
         bound, _ = bind(detections, captions, "table")
-        tables = []
+        tables: list[Any] = []
         unruled = {}
         if pdf_path and any(index not in bound for index, c in enumerate(captions) if c["kind"] == "table"):
-            from backend.parsing import geometry_tables
-
             try:  # a caption with no ruled grid is searched for a ruling-less table by word positions
                 unruled = {index: hit for index, hit in geometry_tables.for_captions(pdf_path, captions).items() if index not in bound and captions[index]["kind"] == "table"}
             except Exception:
