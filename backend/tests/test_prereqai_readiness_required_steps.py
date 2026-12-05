@@ -15,9 +15,9 @@ def _paper(done_essential, done_supporting):
     return PaperReadinessEngine().evaluate(paper).readiness
 
 
-def test_supporting_steps_do_not_block_readiness():
+def test_supporting_steps_still_block_readiness_but_are_reported_as_optional():
     ready = _paper(True, False)
-    assert ready.ready_to_read is True and ready.progress_percent == 50
+    assert ready.ready_to_read is False and ready.progress_percent == 50
     assert ready.optional_remaining == 1 and ready.total_concepts == 2
 
 

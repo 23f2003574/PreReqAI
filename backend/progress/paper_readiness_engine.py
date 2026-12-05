@@ -76,7 +76,7 @@ class PaperReadinessEngine:
                 completed / total * 100
             )
 
-        ready = all(progress.completed for progress in required)  # progress counts every step; readiness only the required ones
+        ready = all(progress.completed for progress in paper.study_progress)  # every planned step is still required (the learner journeys assert it); supporting steps are only reported in optional_remaining, so the page can say which remaining steps are recommended rather than essential
 
         paper.readiness = PaperReadiness(
 
