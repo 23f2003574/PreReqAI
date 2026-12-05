@@ -70,19 +70,22 @@ def _known_terms():
 
 
 def _initials_match(phrase, acronym):
-    initials = "".join(word[0] for word in re.split(r"[ -]", phrase.lower()) if word).upper()
-    return acronym.rstrip("s").upper() in initials or initials.endswith(acronym.rstrip("s").upper()[-2:])
+    from backend.abbreviations import align
+
+    words = phrase.split()
+    return align(words, acronym) is not None or align(words, acronym.upper()) is not None
 
 
 def _aligned(words, acronym):
-    """The words an abbreviation really stands for: the shortest ending of `words` (at least two words) whose initials spell the abbreviation, else `words` as they are. "preferences using reinforcement learning (RL)" is
-    "reinforcement learning (RL)"; the words before it were the sentence's, not the term's."""
-    letters = acronym.rstrip("s").upper()
-    for size in range(2, len(words) + 1):
-        tail = words[-size:]
-        if "".join(word[0] for part in tail for word in part.split("-") if word).upper() == letters:
-            return tail
-    return words
+    """The words an abbreviation really stands for: the shortest ending of `words` (at least two words) whose initials spell the abbreviation (backend/abbreviations.py), else `words` as they are. "preferences using reinforcement
+    learning (RL)" is "reinforcement learning (RL)"; the words before it were the sentence's, not the term's."""
+    from backend.abbreviations import align
+
+    return align(words, acronym if letters_ok(acronym) else acronym.upper(), min_words=2) or words
+
+
+def letters_ok(acronym):
+    return sum(c.isupper() for c in acronym) >= 2
 
 
 def _part_of_known(phrase, known):

@@ -77,21 +77,12 @@ def _index(paper):
     return built
 
 
-_LOCAL_DEFINITION = re.compile(r"\b((?:[A-Za-z][A-Za-z-]+\s+){1,5}[A-Za-z][A-Za-z-]+)\s*\(([A-Z][A-Za-z]{1,7})\)")
-
-
 def _local_terms(sentences):
-    """{abbreviation (lower case): [stemmed terms of the phrase]} for the paper's own "Full Phrase (ABBR)" definitions, kept only when the letters of the abbreviation are the initials of the last words of the phrase (so "the results (RL)" is no definition). Local to the paper: another paper may use the same abbreviation for something else."""
-    found = {}
-    for sentence in sentences:
-        for match in _LOCAL_DEFINITION.finditer(sentence):
-            words, abbreviation = match.group(1).split(), match.group(2)
-            count = len(abbreviation.rstrip("s")) if abbreviation.endswith("s") and abbreviation[:-1].isupper() else len(abbreviation)
-            letters = abbreviation[:count].lower()
-            tail = [w for w in re.split(r"[\s-]+", " ".join(words)) if w][-count:]
-            if len(tail) == count and "".join(w[0].lower() for w in tail) == letters and abbreviation.upper() == abbreviation[:count].upper():
-                found.setdefault(letters, _tokens(" ".join(tail)))
-    return found
+    """{abbreviation key (lower case): [stemmed terms of the phrase]} for the paper's own definitions of its abbreviations (backend/abbreviations.py: "Full Phrase (ABBR)", "ABBR (Full Phrase)", "also known as", plurals, mixed case), kept only when the
+    abbreviation's capitals are the initials of the phrase. They are read from this paper's sentences only and kept with its index, so no definition reaches another paper."""
+    from backend.abbreviations import find_definitions
+
+    return {key: _tokens(item["phrase"]) for key, item in find_definitions(sentences).items()}
 
 
 def _local_expansion(question, query, local):
@@ -99,7 +90,7 @@ def _local_expansion(question, query, local):
     found, words = {}, set(re.findall(r"[A-Za-z]+", question.lower()))
     stems = set(_tokens(question))
     for letters, phrase in local.items():
-        if letters in words:
+        if letters in words or letters + "s" in words:
             found.update({t: ALIAS_WEIGHT for t in phrase if t not in query})
         elif phrase and all(t in stems for t in phrase):
             found.update({t: ALIAS_WEIGHT for t in _tokens(letters) if t not in query})
