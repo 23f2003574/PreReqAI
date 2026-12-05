@@ -235,7 +235,7 @@ def grade(session, identifier, attempt, confidence):
     if was_revealed(session, identifier):
         raise QuizError("state", f"The answer to {identifier!r} was already shown, so it can no longer be assessed.", "Answer a question before revealing it; try another question.")
     correct = check(question, attempt)
-    session.quiz_attempts.append({"question_id": identifier, "concept": question["concept"], "outcome": "knew" if correct else "missed", "revealed": False, "graded": True, "correct": correct,
+    session.quiz_attempts.append({"question_id": identifier, "concept": question["concept"], "outcome": "knew" if correct else "missed", "revealed": False, "graded": True, "correct": correct, "format": {"claim": "true_false", "order": "ordering"}.get(question.get("kind"), "typed"),
                                   "confidence": confidence, "chosen": str(attempt).strip()[:200], "kind": "paper", "at": spaced_review.stamp(spaced_review.now())})
     return {"question_id": identifier, "concept": question["concept"], "correct": correct, "confidence": confidence, "answer": question["answer"], "quotation": question["quotation"],
             "page_number": question["page_number"], "section": question["section"]}

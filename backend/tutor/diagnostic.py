@@ -152,7 +152,7 @@ def grade(session, identifier, choice, confidence):
     served_at = session.quiz_pending.pop(identifier).get("served_at")
     correct = options[choice] == item["answer"]
     seconds = round(min(max(time.time() - served_at, 0.0), 3600.0), 1) if isinstance(served_at, (int, float)) else None
-    session.quiz_attempts.append({"question_id": identifier, "concept": concept, "outcome": "knew" if correct else "missed", "revealed": False, "graded": True, "correct": correct,
+    session.quiz_attempts.append({"question_id": identifier, "concept": concept, "outcome": "knew" if correct else "missed", "revealed": False, "graded": True, "correct": correct, "format": "choice", "options": len(options),
                                   "confidence": confidence, "chosen": options[choice], "choice_code": choice_code(options[choice], correct), **({"seconds": seconds} if seconds is not None else {}), "at": spaced_review.stamp(spaced_review.now()),
                                   **({"confused_with": origin} if not correct and (origin := option_origin(options[choice], concept)) else {})})  # the time the answer was given: the spacing rule needs it (an attempt of an older session has none)
     from .quiz_bank import QUIZ_EXPLANATIONS
