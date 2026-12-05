@@ -9,6 +9,7 @@ Cohen's kappa is reported for every pair of human reviewers over the items both 
 earlier one in `history`). Reviewer tests in this repository use synthetic reviewers and prove only that the mechanism works; today no item has a human review, and every report says so."""
 import hashlib
 import json
+import secrets
 from datetime import date
 from pathlib import Path
 
@@ -16,23 +17,73 @@ HERE = Path(__file__).resolve().parent
 REVIEWS = HERE / "reviews"
 MIN_HUMANS = 2
 SHEET, STORE = "prereqai-review-sheet", "prereqai-label-reviews"
-KINDS = ("human", "ai")
+KINDS = ("human", "ai", "synthetic")  # only "human" can count towards consensus; "ai" and "synthetic" reviewers are always labelled as such
+KEYS, KEY_FORMAT = "reviewer_keys.json", "prereqai-reviewer-keys"
 
 
 def _load(name):
     return json.loads((HERE / name).read_text(encoding="utf-8"))
 
 
+_SENTENCES: dict = {}
+
+
+def _paper_sentences(paper_id):
+    """[(page, sentence)] of a shipped paper's text (empty when its PDF or PyMuPDF is not available); read once."""
+    if paper_id not in _SENTENCES:
+        found = []
+        try:
+            import re
+
+            import pymupdf
+
+            from . import retrieval_real
+
+            path = retrieval_real.pdf_paths([paper_id]).get(paper_id)
+            if path:
+                with pymupdf.open(path) as document:
+                    for number, page in enumerate(document, start=1):
+                        text = " ".join(page.get_text().split())
+                        found += [(number, sentence) for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", text) if 30 <= len(sentence) <= 500]
+        except Exception:  # no source text: the item is then shown without passages, and says so
+            found = []
+        _SENTENCES[paper_id] = found
+    return _SENTENCES[paper_id]
+
+
+def evidence(paper_id, phrases, limit=3):
+    """[{page, sentence}] up to `limit` sentences of the paper that contain any of `phrases` (case-insensitive, whole words): the passages a reviewer needs to judge the item. [] when the paper's text is not available."""
+    import re
+
+    patterns = [re.compile(r"\b" + re.escape(str(p).lower()) + r"s?\b") for p in phrases if p and len(str(p)) >= 3]
+    hits = [{"page": page, "sentence": sentence} for page, sentence in _paper_sentences(paper_id) if any(pattern.search(sentence.lower()) for pattern in patterns)]
+    step = max(1, len(hits) // limit)
+    return hits[::step][:limit]
+
+
+NEGATIVES_PER_PAPER = 3
+
+
 def _prerequisites():
+    from backend.concepts.concept_registry import ConceptRegistry
+
+    registry = sorted(concept.name for concept in ConceptRegistry().all())
     for paper, concepts in _load("prerequisite_annotations.json")["papers"].items():
         for concept in concepts:
-            yield {"id": f"{paper}|{concept}", "context": {"paper": paper, "concept": concept, "question": f"Must a reader already know '{concept}' to follow the paper '{paper}'?"}, "choices": ["needed", "not_needed"], "ai_label": "needed"}
+            yield {"id": f"{paper}|{concept}", "context": {"paper": paper, "concept": concept, "question": f"Must a reader already know '{concept}' to follow the paper '{paper}'?", "passages": evidence(paper, [concept])},
+                   "choices": ["needed", "not_needed"], "ai_label": "needed"}
+        # negative controls: registry concepts nobody annotated for this paper, picked by a fixed hash so the sample never changes; the AI label (not_needed) is the absence of an annotation, provisional like the rest
+        others = sorted((c for c in registry if c not in concepts), key=lambda c: hashlib.sha256(f"{paper}|{c}".encode()).hexdigest())[:NEGATIVES_PER_PAPER]
+        for concept in others:
+            yield {"id": f"{paper}|{concept}", "context": {"paper": paper, "concept": concept, "sampled_as": "negative control: no annotation lists this concept for the paper",
+                                                           "question": f"Must a reader already know '{concept}' to follow the paper '{paper}'?", "passages": evidence(paper, [concept])},
+                   "choices": ["needed", "not_needed"], "ai_label": "not_needed"}
 
 
 def _retrieval():
     for file in ("fixtures/retrieval_questions.json", "fixtures/retrieval_questions_blinded.json", "fixtures/retrieval_questions_cot_holdout.json"):
         for q in _load(file)["questions"]:
-            yield {"id": q["id"], "context": {"paper": q["paper"], "question": q["question"], "gold_phrase": q["gold"], "ask": "Does a passage containing the gold phrase answer the question?"}, "choices": ["valid", "invalid"], "ai_label": "valid"}
+            yield {"id": q["id"], "context": {"paper": q["paper"], "question": q["question"], "gold_phrase": q["gold"], "passages": evidence(q["paper"], [q["gold"]]), "ask": "Does a passage containing the gold phrase answer the question?"}, "choices": ["valid", "invalid"], "ai_label": "valid"}
 
 
 def _claims():
@@ -47,7 +98,7 @@ def _candidates():
         for term, label in terms.items():
             if section == "papers_returned" and term in data["papers"].get(paper, {}):
                 continue
-            yield {"id": f"{paper}|{term}", "context": {"paper": paper, "term": term, "labels": data["labels"]}, "choices": ["term", "known", "noise"], "ai_label": label}
+            yield {"id": f"{paper}|{term}", "context": {"paper": paper, "term": term, "labels": data["labels"], "passages": evidence(paper, [term])}, "choices": ["term", "known", "noise"], "ai_label": label}
 
 
 def _equations():
@@ -72,7 +123,17 @@ def _quiz():
                    "choices": ["key_correct", "key_wrong", "ambiguous"], "ai_label": "key_correct"}
 
 
-LABEL_SETS = {"quiz": _quiz, "prerequisites": _prerequisites, "retrieval": _retrieval, "claims": _claims, "candidates": _candidates, "equations": _equations}
+def _misconceptions():
+    """The AI-written misconception records: for each, whether the statement is a real, plausible misconception of its concept and whether its remediation sentence is correct."""
+    from backend.tutor import misconceptions
+
+    for record in misconceptions.RECORDS:
+        yield {"id": record["id"], "context": {"concept": record["concept"], "misconception": record["text"], "remediation": record["remediation"], "provenance": record["provenance"],
+                                               "ask": "Is the statement a real misconception a learner of this concept could hold, AND is the remediation sentence correct?"},
+               "choices": ["valid", "invalid_misconception", "wrong_remediation"], "ai_label": "valid"}
+
+
+LABEL_SETS = {"misconceptions": _misconceptions, "quiz": _quiz, "prerequisites": _prerequisites, "retrieval": _retrieval, "claims": _claims, "candidates": _candidates, "equations": _equations}
 
 
 class ReviewError(ValueError):
@@ -155,6 +216,51 @@ def priority_order(label_set, folder=None, flags=None):
     return sorted(ranked, key=lambda r: (-r["score"], r["id"]))
 
 
+def _keys_path(folder):
+    return Path(folder or REVIEWS) / KEYS
+
+
+def _key_id(secret):
+    return hashlib.sha256(str(secret).encode("utf-8")).hexdigest()[:16]
+
+
+def _load_keys(folder):
+    path = _keys_path(folder)
+    if not path.exists():
+        return {"format": KEY_FORMAT, "keys": {}}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("format") != KEY_FORMAT:
+        raise ReviewError(f"{path} is not a reviewer key file")
+    return data
+
+
+def issue_key(name, folder=None):
+    """A reviewer key for `name`, generated here and shown once: only its hash is stored. A human review counts only when its sheet carries a valid key, and each key is one reviewer however many names it is used under, so one person
+    cannot be counted as two independent reviewers by typing two names. One key is issued per name. This binds a review to a key the application issued; it cannot prove that two keys were given to two different people."""
+    label = " ".join(str(name).split())
+    if not label:
+        raise ReviewError("a reviewer key needs a reviewer name")
+    data = _load_keys(folder)
+    if any(entry["name"].lower() == label.lower() for entry in data["keys"].values()):
+        raise ReviewError(f"a key was already issued to {label!r}")
+    secret = "prk-" + secrets.token_urlsafe(18)
+    data["keys"][_key_id(secret)] = {"name": label, "issued_on": date.today().isoformat()}
+    path = _keys_path(folder)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return secret
+
+
+def verify_key(secret, name, folder=None):
+    """The key id of a valid key issued to `name`, else a ReviewError."""
+    entry = _load_keys(folder)["keys"].get(_key_id(secret)) if secret else None
+    if not entry:
+        raise ReviewError("a human review needs a reviewer key issued by this application (python -m backend.prereqai_eval.review --issue-key NAME)")
+    if entry["name"].lower() != " ".join(str(name).split()).lower():
+        raise ReviewError("this reviewer key was issued to a different reviewer name")
+    return _key_id(secret)
+
+
 def _path(label_set, folder):
     return Path(folder or REVIEWS) / f"{label_set}.json"
 
@@ -181,6 +287,7 @@ def import_sheet(sheet, folder=None, raw=b""):
         raise ReviewError("the sheet names no reviewer")
     if kind not in KINDS:
         raise ReviewError(f"the reviewer kind must be one of {', '.join(KINDS)}")
+    key_id = verify_key(reviewer.get("key"), name, folder) if kind == "human" else ""
     when = str(sheet.get("reviewed_on") or date.today().isoformat())
     try:
         date.fromisoformat(when)
@@ -202,8 +309,8 @@ def import_sheet(sheet, folder=None, raw=b""):
     for item_id, decision in decided:
         entry = store["items"].setdefault(item_id, {"ai_label": known[item_id]["ai_label"], "reviews": []})
         entry["ai_label"] = known[item_id]["ai_label"]  # the original AI label is kept as it is in the fixture
-        mine = [r for r in entry["reviews"] if r["reviewer"].lower() == name.lower() and r["kind"] == kind]
-        review = {"reviewer": name, "kind": kind, "reviewed_on": when, "label": decision, "source_sha256": digest, "blind": bool(sheet.get("blind", True)), "history": []}
+        mine = [r for r in entry["reviews"] if r["kind"] == kind and ((r.get("key_id") == key_id) if key_id else r["reviewer"].lower() == name.lower())]
+        review = {"reviewer": name, "kind": kind, "key_id": key_id, "reviewed_on": when, "label": decision, "source_sha256": digest, "blind": bool(sheet.get("blind", True)), "history": []}
         if mine:
             review["history"] = [*mine[0]["history"], {k: mine[0][k] for k in ("label", "reviewed_on", "source_sha256")}]
             entry["reviews"].remove(mine[0])
@@ -227,8 +334,8 @@ def cohen_kappa(first, second):
 def _status(entry):
     humans = {}
     for review in entry["reviews"]:
-        if review["kind"] == "human":
-            humans[review["reviewer"].lower()] = review["label"]
+        if review["kind"] == "human" and review.get("key_id"):  # one reviewer per issued key; a human entry without a key (not made by this application) never counts
+            humans[review["key_id"]] = review["label"]
     labels = set(humans.values())
     if not humans:
         return "ai_written_unreviewed", None
@@ -252,10 +359,10 @@ def summarize(label_set, folder=None):
             reviewed += 1
             agree += consensus == item["ai_label"]
         if status == "disputed":
-            disputes.append({"id": item_id, "labels": {r["reviewer"]: r["label"] for r in entry["reviews"] if r["kind"] == "human"}, "ai_label": item["ai_label"]})
+            disputes.append({"id": item_id, "labels": {r["reviewer"]: r["label"] for r in entry["reviews"] if r["kind"] == "human" and r.get("key_id")}, "ai_label": item["ai_label"]})
         for review in entry["reviews"]:
-            if review["kind"] == "human":
-                by_reviewer.setdefault(review["reviewer"].lower(), {})[item_id] = review["label"]
+            if review["kind"] == "human" and review.get("key_id"):
+                by_reviewer.setdefault(review["key_id"], {})[item_id] = review["label"]
     kappas, names = [], sorted(by_reviewer)
     for i, first in enumerate(names):
         for second in names[i + 1:]:
@@ -291,5 +398,5 @@ def consensus(label_set, folder=None):
     for item_id, entry in store.items():
         status, label = _status(entry)
         if status == "human_reviewed":
-            found[item_id] = {"label": label, "ai_label": entry["ai_label"], "reviewers": sorted({(r["reviewer"], r["kind"], r["reviewed_on"]) for r in entry["reviews"] if r["kind"] == "human"})}
+            found[item_id] = {"label": label, "ai_label": entry["ai_label"], "reviewers": sorted({(r["reviewer"], r["kind"], r["reviewed_on"]) for r in entry["reviews"] if r["kind"] == "human" and r.get("key_id")})}
     return found

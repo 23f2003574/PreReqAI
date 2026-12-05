@@ -45,7 +45,7 @@ def test_the_sheet_and_page_never_carry_the_ai_label(app):
 def test_a_decision_is_recorded_as_a_human_review_once_the_token_is_given(app):
     url, token, folder = app
     item = review.items(SET)[0]
-    body = {"reviewer": "Ada", "decisions": {item["id"]: item["choices"][0]}}
+    body = {"reviewer": "Ada", "key": review.issue_key("Ada", folder), "decisions": {item["id"]: item["choices"][0]}}
     assert _call(url + "/submit", body)[0] == 403  # no token
     assert _call(url + "/submit", body, {"X-Review-Token": "wrong"})[0] == 403
     status, text, _ = _call(url + "/submit", body, {"X-Review-Token": token})
@@ -77,3 +77,12 @@ def test_it_listens_on_the_loopback_address_only_and_refuses_other_hosts(app):
 def test_an_unknown_label_set_is_refused_by_the_command(capsys):
     with pytest.raises(SystemExit):
         review_app.main(["nonsense"])
+
+
+def test_the_evidence_passages_reach_the_page_data_and_misconceptions_are_reviewable(tmp_path):
+    first = review.export_sheet("prerequisites")["items"][0]["context"]
+    assert first["passages"] and all({"page", "sentence"} <= set(p) for p in first["passages"])
+    sheet = review.export_sheet("misconceptions")
+    assert sheet["items"] and {"misconception", "remediation", "provenance"} <= set(sheet["items"][0]["context"]) and "ai_label" not in json.dumps(sheet)
+    negatives = [i for i in review.items("prerequisites") if i["ai_label"] == "not_needed"]
+    assert negatives and all("negative control" in i["context"]["sampled_as"] for i in negatives)

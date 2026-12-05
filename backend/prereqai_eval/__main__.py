@@ -23,6 +23,7 @@ def main(argv=None):
     parser.add_argument("--flags", action="append", default=[], help="with --priority: a learner's question_flags.json whose reports raise a quiz question's priority, repeatable")
     parser.add_argument("--review-out", default=None, help="the file --review-export writes (default: stdout)")
     parser.add_argument("--reveal-ai", action="store_true", help="with --review-export: include the AI's label (the sheet is then not blind)")
+    parser.add_argument("--issue-key", metavar="NAME", default=None, help="issue the reviewer key a human reviewer needs (shown once; only its hash is stored); one key per reviewer name")
     parser.add_argument("--review-import", metavar="SHEET", default=None, help="record the decisions of a filled-in review sheet (its reviewer block names who and what kind)")
     parser.add_argument("--review-status", nargs="?", const="all", default=None, metavar="LABEL_SET", help="human-reviewed, disputed and provisional counts, kappa and disagreements (default: every label set)")
     parser.add_argument("--gate", action="store_true", help="the regression gate: synthetic gold fixtures and the provisional real-paper floors against thresholds.json; exit code 1 on a regression")
@@ -69,10 +70,13 @@ def main(argv=None):
                                       {"guess x2": calibration.Params(guess_scale=2.0), "slip x3": calibration.Params(slip_scale=3.0), "no learning": calibration.Params(learn=0.0)})
         print(json.dumps(report, indent=2) if args.json else calibration.render(report))
         return 0
-    if args.review_export or args.review_import or args.review_status:
+    if args.issue_key or args.review_export or args.review_import or args.review_status:
         from . import review
 
         try:
+            if args.issue_key:
+                print(f"reviewer key for {args.issue_key} (shown once, keep it private): {review.issue_key(args.issue_key)}")
+                return 0
             if args.review_export:
                 flags = {}
                 for path in args.flags:

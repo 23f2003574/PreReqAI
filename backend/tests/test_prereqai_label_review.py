@@ -11,6 +11,7 @@ from backend.prereqai_eval import review
 pytestmark = pytest.mark.prereqai
 ROOT = Path(__file__).resolve().parents[2]
 SETS = sorted(review.LABEL_SETS)
+MISCONCEPTIONS = len(review.items("misconceptions"))
 
 
 def filled(label_set, name, kind="human", decide=None, only=None):
@@ -29,9 +30,9 @@ def other(row, label):
 
 
 def test_all_six_label_sets_are_supported_with_unique_ids_and_the_expected_sizes():
-    assert SETS == ["candidates", "claims", "equations", "prerequisites", "quiz", "retrieval"]
+    assert SETS == ["candidates", "claims", "equations", "misconceptions", "prerequisites", "quiz", "retrieval"]
     sizes = {name: len(review.items(name)) for name in SETS}
-    assert sizes == {"candidates": 179, "claims": 46, "equations": 64, "prerequisites": 37, "quiz": 439, "retrieval": 72}
+    assert sizes == {"candidates": 179, "claims": 46, "equations": 64, "misconceptions": MISCONCEPTIONS, "prerequisites": 37 + 3 * 6, "quiz": 439, "retrieval": 72}
     for name in SETS:
         assert all(item["ai_label"] in item["choices"] for item in review.items(name))
 
@@ -125,7 +126,7 @@ def test_a_bad_sheet_is_refused_and_nothing_is_recorded(tmp_path, change, messag
     sheet = {**filled("claims", "Reviewer One", only={"claim-1s"}), **change}
     with pytest.raises(review.ReviewError, match=message):
         review.import_sheet(sheet, tmp_path)
-    assert not list(tmp_path.glob("*.json"))
+    assert not [p for p in tmp_path.glob("*.json") if p.name != review.KEYS]  # the test harness issued the synthetic reviewer's key; no review store was written
 
 
 def test_an_unknown_item_or_an_answer_outside_the_choices_is_refused(tmp_path):
@@ -148,7 +149,7 @@ def test_the_cli_exports_imports_and_reports_for_every_label_set(tmp_path):
         assert cli("--review-export", label_set, "--review-out", str(out)).returncode == 0
         assert json.loads(out.read_text())["label_set"] == label_set
     status = cli("--review-status")
-    assert status.returncode == 0 and "human-validated labels: 0 of 837" in status.stdout and "no person has reviewed any of them yet" in status.stdout
+    assert status.returncode == 0 and "human-validated labels: 0 of 962" in status.stdout and "no person has reviewed any of them yet" in status.stdout
     assert cli("--review-export", "bogus").returncode == 2
     assert cli("--review-status", "claims", "--json").returncode == 0
 
@@ -162,7 +163,7 @@ def test_the_gate_reports_human_validated_and_provisional_counts_separately():
     from backend.prereqai_eval import gate
 
     lines = review.render(review.summary_all())
-    assert lines[-1].startswith("human-validated labels: 0 of 837; the other 837 are provisional")
+    assert lines[-1].startswith("human-validated labels: 0 of 962; the other 962 are provisional")
     import inspect
 
     assert "review.summary_all()" in inspect.getsource(gate.run_gate) and "review.render" in inspect.getsource(gate.render_gate)

@@ -84,3 +84,39 @@ def _metrics_folder(tmp_path_factory):
 
     os.environ.setdefault("PREREQAI_METRICS_DIR", str(tmp_path_factory.mktemp("metrics")))
     yield
+
+
+_REVIEW_TEST_MODULES = {"test_prereqai_label_review", "test_prereqai_quiz_provenance", "test_prereqai_review_priority", "test_prereqai_reviewed_evaluation"}
+
+
+@pytest.fixture(autouse=True)
+def _sign_synthetic_human_reviews(request, monkeypatch):
+    """In the review-mechanism tests the 'human' reviewers are synthetic. A human sheet needs a reviewer key (backend/prereqai_eval/review.py), so each synthetic reviewer is given one, issued per folder and reused for the same
+    name: the same name twice is one key, two names are two keys, exactly as in production. Tests of the key rules themselves call the real functions (test_prereqai_review_identity.py)."""
+    if request.module.__name__.rsplit(".", 1)[-1] not in _REVIEW_TEST_MODULES:
+        yield
+        return
+    from backend.prereqai_eval import review
+
+    original, secrets_by = review.import_sheet, {}
+
+    def signed(sheet, folder=None, raw=b""):
+        reviewer = (sheet or {}).get("reviewer") or {}
+        if isinstance(sheet, dict) and reviewer.get("kind") == "human" and str(reviewer.get("name", "")).strip() and not reviewer.get("key"):
+            ident = (str(folder), " ".join(str(reviewer["name"]).split()).lower())
+            if ident not in secrets_by:
+                secrets_by[ident] = review.issue_key(reviewer["name"], folder)
+            sheet = {**sheet, "reviewer": {**reviewer, "key": secrets_by[ident]}}
+        return original(sheet, folder, raw=raw)
+
+    monkeypatch.setattr(review, "import_sheet", signed)
+    yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _validate_responses():
+    """The whole suite runs with response validation on: every modelled 200 body is checked against its model (backend/api/schemas.py), so a body that drifts from its contract fails the test that produced it."""
+    import os
+
+    os.environ.setdefault("PREREQAI_VALIDATE_RESPONSES", "1")
+    yield

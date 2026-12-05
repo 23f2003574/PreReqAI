@@ -15,7 +15,7 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>Blind review: __SET__</tit
 <style>body{font:15px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem}fieldset{margin:1rem 0;border:1px solid #bbb;border-radius:6px}pre{white-space:pre-wrap}button{font-size:1rem;padding:.5rem 1rem}#msg{margin:1rem 0;font-weight:600}.note{color:#555}</style>
 <h1>Blind review: __SET__</h1>
 <p class="note">The AI's label is hidden. Choose what you think is right; leave an item empty to skip it. Decisions are saved on this computer only.</p>
-<label>Your name <input id="name" autocomplete="off"></label>
+<label>Your name <input id="name" autocomplete="off"></label> <label>Reviewer key <input id="key" type="password" autocomplete="off"></label>
 <form id="form"></form><button id="send">Save decisions</button><div id="msg" role="status"></div>
 <script>
 const TOKEN = "__TOKEN__";
@@ -24,7 +24,10 @@ fetch("/sheet").then(r => r.json()).then(sheet => {
   const form = document.getElementById("form");
   sheet.items.forEach(item => {
     const box = el("fieldset"); box.appendChild(el("legend", item.id));
-    box.appendChild(el("pre", typeof item.context === "string" ? item.context : JSON.stringify(item.context, null, 1)));
+    const ctx = typeof item.context === "string" ? {text: item.context} : item.context; const shown = Object.assign({}, ctx); delete shown.passages;
+    box.appendChild(el("pre", JSON.stringify(shown, null, 1)));
+    (ctx.passages || []).forEach(p => { const q = el("blockquote", p.sentence); q.className = "passage"; const src = el("div", "paper text, page " + p.page); src.className = "src"; box.appendChild(q); box.appendChild(src); });
+    if (ctx.passages && !ctx.passages.length) box.appendChild(el("p", "No passage from the paper was found for this item."));
     item.choices.forEach(choice => { const label = el("label"); const radio = el("input"); radio.type = "radio"; radio.name = item.id; radio.value = choice;
       label.appendChild(radio); label.appendChild(document.createTextNode(" " + choice + "  ")); box.appendChild(label); });
     form.appendChild(box);
@@ -32,7 +35,7 @@ fetch("/sheet").then(r => r.json()).then(sheet => {
   document.getElementById("send").onclick = () => {
     const decisions = {}; sheet.items.forEach(i => { const c = form.querySelector('input[name="' + CSS.escape(i.id) + '"]:checked'); if (c) decisions[i.id] = c.value; });
     fetch("/submit", {method: "POST", headers: {"Content-Type": "application/json", "X-Review-Token": TOKEN},
-      body: JSON.stringify({reviewer: document.getElementById("name").value, decisions})})
+      body: JSON.stringify({reviewer: document.getElementById("name").value, key: document.getElementById("key").value, decisions})})
       .then(r => r.json()).then(r => { document.getElementById("msg").textContent = r.error ? "Not saved: " + r.error : "Saved " + r.recorded + " decision(s)."; });
   };
 });
@@ -87,7 +90,7 @@ def make_server(label_set, folder=None, priority=None, port=0, token=None):
                 decisions = body.get("decisions")
                 if not isinstance(decisions, dict):
                     raise ValueError("decisions must be an object of item id to choice")
-                sheet = {**base, "reviewer": {"name": str(body.get("reviewer", "")), "kind": "human"}, "reviewed_on": "",
+                sheet = {**base, "reviewer": {"name": str(body.get("reviewer", "")), "kind": "human", "key": str(body.get("key", ""))}, "reviewed_on": "",
                          "items": [{**row, "decision": decisions.get(row["id"])} for row in base["items"]]}
                 recorded = review.import_sheet(sheet, folder, raw=raw)
             except (ValueError, review.ReviewError, AttributeError, TypeError) as error:
