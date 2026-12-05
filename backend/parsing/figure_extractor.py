@@ -1,3 +1,4 @@
+from typing import Any
 import pymupdf as fitz  # PyMuPDF; "import fitz" prints a deprecation notice to stdout
 
 from backend.models import Paper, PaperFigure
@@ -88,7 +89,7 @@ class FigureExtractor:
         if not captions:
             return raw
         bound, _ = bind(regions, captions, "figure")
-        figures = []
+        figures: list[Any] = []
         for index, caption in enumerate(captions):
             pictures = [region["figure"] for region in bound.get(index, [])]
             if pictures:

@@ -5,6 +5,7 @@ learner sees the same options on every request and the system can check the choi
 `graded: True`, `correct` and `confidence` separately, and stores the outcome as knew/missed so existing progress and spaced review keep working. Confidence matters twice: a wrong answer given
 with high confidence is counted (an overconfident learner is not rated mastered, see learner_profile.mastery) and the response tells the learner when their confidence and accuracy disagree.
 Self-grading stays available (quiz/outcome) as a supplementary signal; it never establishes mastery."""
+from typing import Any
 import hashlib
 import time
 
@@ -96,7 +97,8 @@ def weak_distractors(identifier):
 
 def distractor_report():
     """{"questions", "weak": [question ids], "concepts_without_related": [concepts whose every question is weak]} over every askable question."""
-    weak, by_concept = [], {}
+    weak = []
+    by_concept: dict[str, Any] = {}
     for concept, items in ASKABLE.items():
         for number in range(1, len(items) + 1):
             identifier = question_id(concept, number)
@@ -178,7 +180,7 @@ def calibration_note(correct, confidence):
 
 def assessed_summary(session):
     """{concept: {graded, correct, high_confidence_wrong}} from the session's assessed attempts."""
-    found = {}
+    found: dict[str, Any] = {}
     for attempt in quiz_session._attempts(session):
         if attempt.get("graded"):
             entry = found.setdefault(attempt["concept"], {"graded": 0, "correct": 0, "high_confidence_wrong": 0})

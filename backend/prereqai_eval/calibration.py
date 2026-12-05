@@ -9,6 +9,7 @@ What this can and cannot show. On SIMULATED learners generated with known parame
 harness, not of the estimate. On a learner's exported profile (docs/learner-profile-format.md) it measures how well the estimate predicted that learner's own answers. `validity` says what a report may claim: predictive validity
 is refused unless the answers are real (not simulated) and there are at least MIN_REAL_LEARNERS learners and MIN_REAL_ANSWERS scored answers; today the repository holds no real learner data, so every shipped report refuses it.
 The production thresholds in mastery_model.py are not changed by anything here."""
+from typing import Any
 import hashlib
 import json
 import random
@@ -132,7 +133,7 @@ def load_profiles(paths):
             quiz = json.loads(Path(path).read_text(encoding="utf-8")).get("quiz", {})
         except (OSError, ValueError, AttributeError):
             continue
-        by_concept = {}
+        by_concept: dict[str, Any] = {}
         for question_id, entry in (quiz.items() if isinstance(quiz, dict) else []):
             if not isinstance(entry, dict):
                 continue
@@ -153,7 +154,7 @@ def validity(source, learners, scored):
     real = source == "real"
     enough = len(learners) >= MIN_REAL_LEARNERS and scored >= MIN_REAL_ANSWERS
     if real and enough:
-        reasons = []
+        reasons: list[Any] = []
     else:
         reasons = []
         if not real:

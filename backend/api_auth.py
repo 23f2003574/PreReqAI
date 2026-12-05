@@ -5,6 +5,7 @@ reachable by others sets PREREQAI_API_TOKEN: every path under /api/ then needs `
 wrong token or another scheme gets 403, and the token is compared in constant time. Not protected: /health (a liveness probe), the page itself at / (it holds no data and asks the learner for the
 token), and the interactive documentation. With no token set nothing changes, so local use needs no setup; the server then logs a warning when it is asked to listen on a non-loopback address
 (`--host 0.0.0.0` or UVICORN_HOST), because that exposes every session unauthenticated. The token is never logged, echoed in a response or placed in an error message."""
+from typing import Any
 import contextlib
 import hashlib
 import hmac
@@ -187,7 +188,9 @@ def named_tokens():
     from backend.principal import NAME
 
     raw = os.environ.get(NAMED_ENV) or ""
-    found, problems, legacy = [], [], {value for value in ((os.environ.get(n) or "").strip() for n in (TOKEN_ENV, NEXT_TOKEN_ENV)) if value}
+    found: list[Any] = []
+    problems = []
+    legacy = {value for value in ((os.environ.get(n) or "").strip() for n in (TOKEN_ENV, NEXT_TOKEN_ENV)) if value}
     for number, entry in enumerate((part for part in raw.split(",") if part.strip()), 1):
         name, colon, token = entry.strip().partition(":")
         if not colon or not NAME.fullmatch(name):

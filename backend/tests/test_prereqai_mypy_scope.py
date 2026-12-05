@@ -1,56 +1,89 @@
-"""The type-checking gate covers the shipped modules it claims to: every module in runtime_modules.json is either inside mypy.ini's `files` or in a package listed here as deliberately unchecked."""
+"""The mypy gate must cover every module the shipped entry points import, bodies of untyped functions included."""
+import ast
 import configparser
-import json
-import re
 from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.prereqai
 ROOT = Path(__file__).resolve().parents[2]
-# Shipped packages that are NOT type-checked, each a generated-service or infrastructure package outside the learner product. A newly shipped package must be checked or added here on purpose.
-UNCHECKED_PREFIXES = ("backend/agent_", "backend/api_", "backend/code_", "backend/compilation_", "backend/transformation_", "backend/notebook_", "backend/session/", "backend/navigation/", "backend/interaction/",
-                      "backend/workflows/", "backend/engine/", "backend/platform/", "backend/pipeline/", "backend/test_generation/", "backend/generated_code_review/", "backend/input_", "backend/output_",
-                      "backend/serialization/", "backend/docs/", "backend/prereqai_eval/", "backend/web/")
+ENTRY_POINTS = ("backend.main", "backend.cli")
+# Reachable but deliberately not checked, each with its reason. A new module under any other path must be in mypy.ini's `files`.
+EXCLUDED = {
+    "backend/agent_": "generated agent_* service packages, imported only by the session subsystem's own bookkeeping; none of the learner flows call into them",
+    "backend/session/": "11 generated research_workspace_* projection/receipt modules (319 hidden errors when checked); the learner flows use only backend/session/__init__ and the session manager",
+}
 
 
-def scope():
-    parser = configparser.ConfigParser()
-    parser.read(ROOT / "mypy.ini")
-    return [entry.strip() for entry in parser["mypy"]["files"].split(",")]
+def _module_path(root, module):
+    base = root / Path(*module.split("."))
+    if base.with_suffix(".py").is_file():
+        return base.with_suffix(".py")
+    return base / "__init__.py" if (base / "__init__.py").is_file() else None
 
 
-def checked(module, entries):
+def closure(root, entry_points):
+    """Relative paths of every backend module reachable from `entry_points` by static imports (lazy imports inside functions included) and the packages that hold them."""
+    seen, todo = {}, list(entry_points)
+    while todo:
+        module = todo.pop()
+        path = _module_path(root, module)
+        if module in seen or path is None:
+            continue
+        seen[module] = path
+        parts = module.split(".")
+        todo += [".".join(parts[:i]) for i in range(1, len(parts))]
+        package = module if path.name == "__init__.py" else module.rpartition(".")[0]
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    keep = package.split(".")[: len(package.split(".")) - (node.level - 1)]
+                    base = ".".join(keep + ([base] if base else []))
+                names = [base] + [f"{base}.{a.name}" for a in node.names]
+            todo += [n for n in names if n.startswith("backend")]
+    return {str(p.relative_to(root)) for p in seen.values()}
+
+
+def scope(root):
+    config = configparser.ConfigParser()
+    config.read(root / "mypy.ini")
+    entries = [e.strip() for e in config["mypy"]["files"].replace("\n", " ").split(",") if e.strip()]
+    covered = set()
     for entry in entries:
-        if entry == "backend/*.py" and re.fullmatch(r"backend/[^/]+\.py", module):
-            return True
-        if entry.endswith(".py") and entry != "backend/*.py" and module == entry:
-            return True
-        if not entry.endswith(".py") and module.startswith(entry.rstrip("/") + "/"):
-            return True
-    return False
+        for found in root.glob(entry) if "*" in entry else ([root / entry] if (root / entry).is_file() else (root / entry).rglob("*.py")):
+            covered.add(str(found.relative_to(root)))
+    return covered
 
 
-def shipped():
-    return [m for m in json.loads((ROOT / "backend" / "runtime_modules.json").read_text())["modules"] if m.endswith(".py")]
+def unchecked(reachable, covered, excluded=EXCLUDED):
+    return sorted(m for m in reachable if m not in covered and not any(m.startswith(prefix) for prefix in excluded))
 
 
-def test_every_shipped_llm_module_is_inside_the_mypy_scope():
-    llm = [m for m in shipped() if m.startswith("backend/llm/")]
-    assert len(llm) > 100 and "backend/llm" in scope()
-    assert [m for m in llm if not checked(m, scope())] == []
+def test_every_reachable_module_is_checked_or_excluded_with_a_reason():
+    assert unchecked(closure(ROOT, ENTRY_POINTS), scope(ROOT)) == []
 
 
-def test_a_shipped_module_outside_the_scope_must_belong_to_a_listed_unchecked_package():
-    stray = [m for m in shipped() if not checked(m, scope()) and not m.startswith(UNCHECKED_PREFIXES)]
-    assert stray == [], f"these shipped modules are neither type-checked nor in UNCHECKED_PREFIXES: {stray[:10]}"
+def test_function_bodies_are_checked():
+    config = configparser.ConfigParser()
+    config.read(ROOT / "mypy.ini")
+    assert config["mypy"].getboolean("check_untyped_defs") is True
 
 
-def test_the_scope_check_detects_a_newly_shipped_unchecked_package():
-    assert not checked("backend/newpkg/service.py", scope()) and not "backend/newpkg/service.py".startswith(UNCHECKED_PREFIXES)
-    assert checked("backend/llm/retry/service.py", scope()) and not checked("backend/llm/retry/service.py", [e for e in scope() if e != "backend/llm"])
+def test_the_exclusions_are_few_and_justified():
+    assert all(len(reason) > 40 for reason in EXCLUDED.values()) and len(EXCLUDED) <= 2
 
 
-def test_the_llm_package_is_checked_without_ignore_errors_or_type_ignore_comments():
-    assert not re.search(r"^\s*ignore_errors\s*=", (ROOT / "mypy.ini").read_text(), re.M)
-    assert [str(p) for p in (ROOT / "backend" / "llm").rglob("*.py") if "type: ignore" in p.read_text(encoding="utf-8")] == []
+def test_a_new_shipped_module_outside_the_checked_scope_fails_the_gate(tmp_path):
+    (tmp_path / "backend" / "newpkg").mkdir(parents=True)
+    (tmp_path / "backend" / "main.py").write_text("from backend.newpkg import thing\n")
+    (tmp_path / "backend" / "__init__.py").write_text("")
+    (tmp_path / "backend" / "newpkg" / "__init__.py").write_text("")
+    (tmp_path / "backend" / "newpkg" / "thing.py").write_text("x = 1\n")
+    (tmp_path / "mypy.ini").write_text("[mypy]\nfiles = backend/*.py\n")
+    assert unchecked(closure(tmp_path, ["backend.main"]), scope(tmp_path)) == ["backend/newpkg/__init__.py", "backend/newpkg/thing.py"]
+    (tmp_path / "mypy.ini").write_text("[mypy]\nfiles = backend/*.py, backend/newpkg\n")
+    assert unchecked(closure(tmp_path, ["backend.main"]), scope(tmp_path)) == []

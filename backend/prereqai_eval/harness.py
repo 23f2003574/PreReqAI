@@ -73,7 +73,7 @@ def scores(expected, found):
 
 
 def _detect(text):
-    paper = Paper(source_path="fixture", metadata=None)
+    paper = Paper(source_path="fixture", metadata=None)  # type: ignore[arg-type]  # fixtures and tests build a Paper before its metadata is known
     paper.paragraphs = [Paragraph(paragraph_id=i, section_title="Body", content=chunk.strip())
                         for i, chunk in enumerate(text.split("\n\n"), start=1) if chunk.strip()]
     RuleBasedConceptDetector().detect(paper)

@@ -3,6 +3,7 @@
 PreReqAI's concept registry, section vocabulary and prerequisite rules are English. A paper in another language yields no concepts, which used to look like a finished analysis. `detect` returns a verdict only when the text is long enough
 (MIN_LETTERS letters) to say anything; otherwise "unknown". It is a heuristic: it knows scripts and English function words, not languages, so it says "not English", never which language, and a mixed paper with enough English
 is English."""
+from typing import Any
 import re
 import unicodedata
 
@@ -26,7 +27,7 @@ def detect(text):
     letters = [c for c in text or "" if c.isalpha()]
     if len(letters) < MIN_LETTERS:
         return {"language": "unknown", "dominant_script": None, "english_word_share": None, "letters": len(letters), "reason": "too little text to tell"}
-    counts = {}
+    counts: dict[str, Any] = {}
     for char in letters:
         script = _script(char)
         counts[script] = counts.get(script, 0) + 1

@@ -6,6 +6,7 @@ right on the question and on all their other assessed answers), the wrong option
 than the keyed one. That last finding is a CANDIDATE for human review (a possible miskey, or a misleading stem): it is never proof, and nothing here changes a question or the answer key.
 What may be claimed: nothing about real learners unless there are at least calibration.MIN_REAL_LEARNERS profiles and MIN_REAL_ANSWERS assessed answers (the same minimum as the calibration report); below that the report is
 computed and marked `descriptive_only`, with the reason. A question needs MIN_LEARNERS_PER_ITEM learners before it is judged."""
+from typing import Any
 import json
 from math import sqrt
 from pathlib import Path
@@ -58,7 +59,8 @@ def analyse(learners):
         totals.append((right, count))
     ids = sorted({q for quiz in learners for q in quiz})
     answers = sum(c for _, c in totals)
-    rows, flags = [], {"too_easy": [], "too_hard": [], "low_discrimination": [], "unchosen_options": [], "possible_miskey": []}
+    rows = []
+    flags: dict[str, list[Any]] = {"too_easy": [], "too_hard": [], "low_discrimination": [], "unchosen_options": [], "possible_miskey": []}
     rest_scores = []
     for index, quiz in enumerate(learners):
         right, count = totals[index]
@@ -78,14 +80,14 @@ def analyse(learners):
                     rest.append(r / c)
             row["discrimination"] = _correlation(own, rest)
             options, keyed = _options(qid)
-            picked = {}
+            picked: dict[str, Any] = {}
             for _, e in takers:
                 for code, n in (e.get("choices") or {}).items():
                     picked[code] = picked.get(code, 0) + n
             if options and picked:
                 wrong = {choice_code(t, False): t for t in options if t != keyed}
                 row["unchosen_options"] = sorted(code for code in wrong if code not in picked)
-                top = {}
+                top: dict[str, Any] = {}
                 for i, e in takers:
                     if rest_scores[i] >= cutoff:
                         for code, n in (e.get("choices") or {}).items():

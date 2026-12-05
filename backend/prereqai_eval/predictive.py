@@ -6,6 +6,7 @@ A versioned, pseudonymous attempt log (`prereqai-attempt-log`, version 1) holds 
 Scores: log-loss and Brier against two baselines (always 0.5; the running base rate of earlier answers), and a reliability table with a 95% Wilson interval per bin.
 Provenance: a log is `real` only when it says so AND carries non-empty `provenance_evidence` AND reaches MIN_REAL_LEARNERS learners and MIN_REAL_ANSWERS scored answers; otherwise it is reported as synthetic or unknown and the report
 says that nothing has been validated on real learners. With no log the evaluator runs on a SIMULATED log generated from known probabilities, which shows the harness recovers them, not that the model is right for people."""
+from typing import Any
 import hashlib
 import json
 import random
@@ -90,13 +91,13 @@ def _wilson(k, n, z=1.96):
 
 def predictions(events):
     """[(learner, concept, predicted P(correct), correct)] in replay order; every prediction uses only the earlier answers of its own learner and concept."""
-    groups = {}
+    groups: dict[Any, Any] = {}
     for index, event in enumerate(events):
         groups.setdefault((event["learner"], event["concept"]), []).append((index, event))
     scored = []
     for (learner, concept), items in groups.items():
         items.sort(key=lambda pair: (pair[1].get("time") is not None, _when(pair[1]).timestamp() if pair[1].get("time") is not None else 0.0, pair[0]))
-        history = []
+        history: list[Any] = []
         for _, event in items:
             space = mm.answer_space(event["question_id"])
             guess, slip = mm.guess_slip(event.get("confidence", "medium"), mm.difficulty_of(event["question_id"]) or "Medium", space)

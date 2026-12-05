@@ -12,6 +12,7 @@ before the experiments below and never tuned against (`evaluate_holdout`: recall
 lexical 0.083. Two changes were tried against the 36 tune-set questions and NOT kept, because neither helped the hold-out questions and both lowered MRR: a co-occurrence expansion (query terms extended with the terms the paper itself puts in
 the same sentences, at weight 0.1 to 0.25; recall@5 0.806 to at most 0.833, one question, MRR 0.640 to 0.60-0.62, Chain-of-Thought hold-out recall unchanged) and counting a topic word (one in over 8% of the sentences) once however often
 a sentence repeats it (MRR down to 0.631). The misses that remain are `below_term_gate` and `vocabulary_mismatch`: the question and the paper do not share two words."""
+from typing import Any
 import json
 import re
 from pathlib import Path
@@ -64,7 +65,11 @@ def evaluate(papers, data=None, k=K, searches=None):
     pages = {paper_id: {page.page_number: page.text for page in paper.pages} for paper_id, paper in papers.items()}
     systems = {}
     for name, search in searches.items():
-        hits, reciprocal, quotes, passages_total, per = 0, 0.0, 0, 0, {}
+        hits = 0
+        reciprocal = 0.0
+        quotes = 0
+        passages_total = 0
+        per: dict[str, Any] = {}
         for q in questions:
             found = list(search(papers[q["paper"]], q["question"], k))[:k]
             rank = rank_of(found, q["gold"])
@@ -80,7 +85,7 @@ def evaluate(papers, data=None, k=K, searches=None):
         share = lambda a, b: a / b if b else 1.0
         systems[name] = {"recall_at_k": share(hits, len(questions)), "mrr": share(reciprocal, len(questions)), "quotations_verified": share(quotes, passages_total),
                          "by_paper": {pid: {"questions": r["questions"], "recall_at_k": round(r["hits"] / r["questions"], 3), "mrr": round(r["rr"] / r["questions"], 3)} for pid, r in sorted(per.items())}}
-    styles = {}
+    styles: dict[str, Any] = {}
     for q in questions:
         styles.setdefault(q["style"], []).append(q)
     return {"questions": len(questions), "k": k, "systems": systems, "gold_in_text": sum(key(q["gold"]) in text[q["paper"]] for q in questions) / len(questions) if questions else 1.0,

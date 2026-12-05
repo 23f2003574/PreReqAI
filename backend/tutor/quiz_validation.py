@@ -5,6 +5,7 @@ and no two stems of one concept nearly the same (token overlap of NEAR_DUPLICATE
 one is the answer. `shortfall()` lists the concepts below TARGET.
 
 PROVENANCE says who wrote what: every question was written by an AI assistant and NO human has reviewed any wording or any fact; a passing validation says only that the structure is sound."""
+from typing import Any
 import re
 
 FLOOR, TARGET, NEAR_DUPLICATE = 3, 4, 0.8
@@ -34,11 +35,12 @@ def validate(bank=None, options=True, floor=FLOOR):
     from backend.tutor.quiz_session import ASKABLE, question_id
 
     bank = ASKABLE if bank is None else bank
-    problems, seen = [], {}
+    problems = []
+    seen: dict[str, Any] = {}
     for concept, items in bank.items():
         if len(items) < floor:
             problems.append(f"{concept}: only {len(items)} questions (at least {floor})")
-        stems = []
+        stems: list[Any] = []
         for number, item in enumerate(items, 1):
             where = f"{concept} #{number}"
             question, answer = str(item.get("question", "")).strip(), str(item.get("answer", "")).strip()

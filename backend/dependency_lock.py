@@ -3,6 +3,7 @@
 The lockfiles are generated from the requirements*.txt files with `uv pip compile --universal --python-version 3.10 --generate-hashes` (see docs/dependencies.md) and installed with `pip install --require-hashes`, so
 every build gets the same files, verified by hash. `check` fails when a lockfile has a package that is not pinned with == and at least one hash, or when a package a requirements file names is missing from its lockfile;
 `audit` fails when a pip-audit JSON report lists a known vulnerability for any pinned package. Usage: python -m backend.dependency_lock check [ROOT] | audit REPORT.json"""
+from typing import Any
 import json
 import re
 import sys
@@ -18,7 +19,7 @@ def normal(name):
 
 def parse_lock(text):
     """{normalised name: [(version, number of hashes)]} for a lockfile (a package may appear once per environment marker); a line that is not pinned with == is returned under the key None."""
-    entries = {}
+    entries: dict[Any, Any] = {}
     for line in text.replace("\\\n", " ").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):

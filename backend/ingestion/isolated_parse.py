@@ -8,6 +8,7 @@ JSON line, the encoded RawDocument with the figures and tables, which the server
 * CPU limit (RLIMIT_CPU, the time limit plus 10 s) and memory limit PREREQAI_PARSE_MEMORY_MB (RLIMIT_AS) where the operating system has them; `limits_applied` in the result says which held;
 * output limit PREREQAI_MAX_WORKER_OUTPUT_MB (default 256).
 Failures raise PdfGuardError (kinds too_many_pages, page_too_large, timeout, resource_exhausted, worker_failed). PREREQAI_PARSE_INPROCESS=1 (set by the test suite, never by default) reads in the server as before."""
+from typing import Any, cast
 import json
 import os
 import subprocess
@@ -206,8 +207,8 @@ def _worker(path, max_pages, max_pixels, memory_mb, seconds, out_mb, ocr_seconds
         engine = PDFIngestionEngine(max_ocr_seconds=float(ocr_seconds) if ocr_seconds else None)
         document = engine.ingest(path)
         holder = SimpleNamespace(figures=[], tables=[])
-        FigureExtractor().extract(path, holder)
-        TableExtractor().extract(path, holder)
+        FigureExtractor().extract(path, cast("Any", holder))
+        TableExtractor().extract(path, cast("Any", holder))
         with pymupdf.open(path) as pdf:
             repaired = bool(pdf.is_repaired)
         text = json.dumps({"ok": True, "document": session_codec.encode(document), "figures": session_codec.encode(holder.figures), "tables": session_codec.encode(holder.tables),

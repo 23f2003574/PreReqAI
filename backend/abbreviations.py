@@ -3,6 +3,7 @@
 A definition is accepted only when the abbreviation's capital letters are the initials of the phrase it stands for (function words such as "of" and "from" may be skipped, hyphenated words count as several), so "the results (RL)" is no
 definition. Supported: "Full Phrase (ABBR)", "ABBR (Full Phrase)", "Full Phrase (also known as ABBR)", "Full Phrase, also known as / abbreviated as / hereafter ABBR", plural abbreviations ("LLMs"), mixed case ("LoRA", "RoPE") and a
 single hyphenated word ("Kullback-Leibler (KL)"). Definitions belong to the text they were read from: nothing is stored between calls, so one paper's definition can never reach another paper."""
+from typing import Any
 import re
 
 FUNCTION_WORDS = frozenset({"of", "from", "for", "the", "and", "in", "on", "with", "to", "a", "an", "by", "via", "at"})
@@ -43,7 +44,7 @@ def align(words, abbreviation, min_words=1):
 
 def find_definitions(sentences):
     """{key: {"abbreviation", "phrase", "form"}} for the definitions in `sentences` (strings); the first definition of an abbreviation in the text wins."""
-    found = {}
+    found: dict[str, Any] = {}
 
     def add(abbreviation, tail, form):
         if tail:

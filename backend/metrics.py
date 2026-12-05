@@ -6,6 +6,7 @@ the server's own categories, and anything else becomes "other", so what a client
 totals are those of the whole application, current to within FLUSH_SECONDS for the other workers' events (its own are exact). A worker file is written atomically (a reader never sees half of one) and a worker that stopped has its
 totals folded once, under a lock, into the folder's `retired.json` and its file removed, so a restart neither loses counts nor counts them twice; a restarted worker has a new identity and starts at zero. The slot and job gauges are read from the state every worker shares. Recording never raises and never waits on I/O: a failed observation is dropped, not allowed to fail a request.
 The histograms use fixed buckets. `readiness` checks what the server needs to take work (a writable slot folder and job folder, the PDF library, a usable authentication setting)."""
+from typing import Any
 import json
 import logging
 import os
@@ -28,7 +29,7 @@ _histograms: dict = {}  # metric -> [bucket counts..., +Inf count, sum]
 
 
 DIR_ENV, FLUSH_SECONDS, FORMAT = "PREREQAI_METRICS_DIR", 0.5, "prereqai-metrics-v1"
-_ident = [None, None]  # (process id, identity)
+_ident: list[Any] = [None, None]  # (process id, identity)
 _log = logging.getLogger("prereqai.metrics")
 _timer = None
 _clock = time.time
@@ -241,7 +242,7 @@ HELP = {
 
 def gauges():
     """[(metric, help, labels, value)] read from the state every worker shares: analysis slots and job records. A source that cannot be read is left out, never faked."""
-    found = [("prereqai_build_info", "The release this server runs (always 1)", (("version", __version__),), 1)]
+    found: list[tuple[str, str, tuple[Any, ...], Any]] = [("prereqai_build_info", "The release this server runs (always 1)", (("version", __version__),), 1)]
     try:
         from backend import analysis_slots
 

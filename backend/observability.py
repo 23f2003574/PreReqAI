@@ -6,6 +6,7 @@ response's `X-Request-ID`, carried to the analysis stages, the cache and the PDF
 
 What is never logged: paper text or titles, file names and paths, learner or profile names, session ids, tokens and Authorization headers, query strings. `log_event` keeps only short strings, numbers and
 booleans, and drops any field whose name suggests such content, so a careless call cannot leak it; a request is logged by its ROUTE ("/api/session/{session_id}"), never by the path it was sent."""
+from typing import Any
 import contextvars
 import json
 import logging
@@ -69,7 +70,7 @@ def categorise(error):
 
 
 def _clean(fields):
-    cleaned = {}
+    cleaned: dict[str, Any] = {}
     for key, value in fields.items():
         if _FORBIDDEN.search(key) or value is None:
             continue
@@ -97,7 +98,8 @@ class timed:
     """`with timed("stage", name="parse") as t:` logs one event with duration_ms and outcome ("ok", or "error" with the error_category) when the block ends; t.fields can be extended inside the block."""
 
     def __init__(self, event, **fields):
-        self.event, self.fields, self.started = event, fields, None
+        self.event, self.fields = event, fields
+        self.started: float | None = None
 
     def __enter__(self):
         self.started = perf_counter()
@@ -105,7 +107,7 @@ class timed:
 
     def __exit__(self, kind, error, _traceback):
         extra = {"outcome": "ok"} if error is None else {"outcome": "error", "error_category": categorise(error), "error_type": kind.__name__}
-        log_event(self.event, duration_ms=(perf_counter() - self.started) * 1000, **self.fields, **extra)
+        log_event(self.event, duration_ms=(perf_counter() - (self.started if self.started is not None else perf_counter())) * 1000, **self.fields, **extra)
         return False
 
 

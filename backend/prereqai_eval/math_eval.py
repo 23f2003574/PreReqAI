@@ -5,6 +5,7 @@ sums of symbols). Its `provenance` says honestly where it comes from: AI-written
 PDF text extraction, whose output (lost subscripts, fractions flattened into one line, symbols replaced by glyph names) decides what a rule can see; until a human annotates equations that came out
 of the real extraction, `real_papers` below stays "not annotated" and nothing is claimed about them. Offline and deterministic. `evaluate` returns micro precision and recall over (equation, subtopic)
 pairs, the same per subtopic, and every false positive and false negative by name; the regression gate holds floors on them (thresholds.json, "math_subtopics")."""
+from typing import Any
 import json
 from collections import Counter
 from pathlib import Path
@@ -25,7 +26,10 @@ def evaluate(path=FIXTURE, subtopics_of=None):
     from backend.parsing import math_subtopics
 
     find = subtopics_of or math_subtopics.subtopics_of
-    data, per, fps, fns = load(path), {}, [], []
+    data = load(path)
+    per: dict[str, Any] = {}
+    fps = []
+    fns = []
     for row in data["equations"]:
         got, want = {topic for topic, _, _, _ in find(row["expression"])}, set(row["expected"])
         for topic in got | want:
@@ -98,7 +102,9 @@ def evaluate_real(papers, path=REAL_FIXTURE, subtopics_of=None):
         known = [_skeleton(i["expression"]) for i in items if i["paper"] == paper_id]
         unannotated += [f"{paper_id}: equation of {sum(have.values())} characters" for have in haves if not any(_held(need, have) for need in known)]
     annotated = [i for i in items if i["is_equation"]]
-    per, fps, fns = {}, [], []
+    per: dict[str, Any] = {}
+    fps = []
+    fns = []
     for row in annotated:
         got, want = {topic for topic, _, _, _ in find(row["expression"])}, set(row["expected"])
         for topic in got | want:

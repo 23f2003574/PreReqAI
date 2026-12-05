@@ -1,3 +1,4 @@
+from typing import Any
 import os
 import re
 from time import perf_counter
@@ -61,7 +62,8 @@ def _three_column_order(lines, width):
     two-column page is left to `_lines_in_column_order`."""
 
     items = [(box, text, position) for position, (box, text) in enumerate(lines)]
-    runs, current = [], []
+    runs: list[Any] = []
+    current: list[Any] = []
     for item in items:
         if item[0][2] - item[0][0] > 0.6 * width:
             runs.extend([current, [item]] if current else [[item]])
@@ -70,9 +72,10 @@ def _three_column_order(lines, width):
             current.append(item)
     if current:
         runs.append(current)
-    ordered, found = [], False
+    ordered: list[Any] = []
+    found = False
     for run in runs:
-        columns = []
+        columns: list[Any] = []
         for item in sorted(run, key=lambda entry: entry[0][0]):
             if columns and item[0][0] - columns[-1][-1][0][0] <= 0.05 * width:
                 columns[-1].append(item)
@@ -106,7 +109,8 @@ def _lines_in_column_order(page, blocks=None):
         if [item[2] for item in three] == list(range(len(lines))):
             return None
         return "\n".join(item[1] for item in three) + "\n"
-    ordered, run = [], {"left": [], "right": []}
+    ordered = []
+    run: dict[str, list[Any]] = {"left": [], "right": []}
 
     def flush():
         ordered.extend(run["left"] + run["right"] if min(len(run["left"]), len(run["right"])) >= 2
@@ -227,7 +231,7 @@ def _vocabulary():
     return _VOCABULARY
 
 
-_VOCABULARY = None
+_VOCABULARY: frozenset[str] | None = None
 MIN_VOCABULARY_WORDS = 6  # fewer alphabetic words than this say nothing about the language, so the vocabulary is not consulted
 
 
@@ -402,7 +406,7 @@ class _Span(str):
 
 
 def _glue_spans(run):
-    glued = []
+    glued: list[Any] = []
     for box, text in sorted(run, key=lambda item: item[0][0]):
         previous = glued[-1] if glued else None
         if isinstance(text, _Span) and previous and isinstance(previous[1], _Span) and -1 <= box[0] - previous[0][2] <= 1.2 and abs((box[1] + box[3]) / 2 - (previous[0][1] + previous[0][3]) / 2) <= 6:
@@ -418,7 +422,7 @@ def _with_fractions(run, bars, spans_of=None):
     run = list(run)
     top, bottom = min(box[1] for box, _ in run), max(box[3] for box, _ in run)
     for x0, x1, y in sorted((bar for bar in bars if top - 2 <= bar[2] <= bottom + 2), key=lambda bar: bar[0]):  # a line that a bar runs through holds the fraction and its neighbours: split it into its spans
-        exploded = []
+        exploded: list[Any] = []
         for box, text in run:
             parts = (spans_of or {}).get((tuple(box), text))
             if parts and len(parts) > 1 and box[1] + 1 < y < box[3] - 1 and box[0] < x1 and box[2] > x0:
@@ -433,7 +437,7 @@ def _with_fractions(run, bars, spans_of=None):
         if not above or not below or len(above) + len(below) != len(inside):
             continue
         def read(parts):
-            rows = []  # pieces on one baseline (a subscript sits a few points off it) read left to right; a piece 8 or more points from every row starts another
+            rows: list[Any] = []  # pieces on one baseline (a subscript sits a few points off it) read left to right; a piece 8 or more points from every row starts another
             for box, text in sorted(parts, key=lambda item: item[0][0]):
                 centre = (box[1] + box[3]) / 2
                 for row in rows:
@@ -455,8 +459,10 @@ def equation_groups(blocks, drawings=None):
     """The display equations of a page, rebuilt from the layout: [{"text", "tag", "bbox", "fragments"}]. A TeX display reaches the text layer as many small blocks (a fraction's
     numerator and denominator, a big bracket, the equation number). A run of consecutive non-prose blocks that holds an equals sign and mathematical content (symbols, Greek letters,
     log/exp...) is one equation, its pieces read left to right; a table or a figure's labels (percentages, many bare numbers, no maths) is not. [] when the page has no such run."""
-    groups, run = [], []
-    bars, spans_of = [], {}
+    groups = []
+    run: list[Any] = []
+    bars: list[Any] = []
+    spans_of: dict[Any, Any] = {}
 
     def flush():
         nonlocal bars
@@ -532,7 +538,8 @@ def _equation_from(run, bars=(), spans_of=None):
 def _merge_same_row(lines):
     """Lines of one block that sit on the same row (a section number set apart from its title, "4" then "Direct Preference Optimization") become one line, left to right, so a
     numbered heading is one heading line and not two lines of a block."""
-    merged, rows = [], {}
+    merged = []
+    rows: dict[Any, Any] = {}
     for line in lines:
         key = (line["block_id"], round(line["bbox"][1] / 3))  # the same block and a top edge within about 3 points
         if key in rows:
@@ -570,7 +577,7 @@ def scanned_regions(page):
         if area <= 0 or not isinstance(blocks, list):
             return []
         boxes = [tuple(block[:4]) for block in blocks if len(block) > 4 and str(block[4]).strip()]
-        regions = []
+        regions: list[Any] = []
         for info in page.get_image_info():
             box = tuple(info["bbox"])
             size = max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])

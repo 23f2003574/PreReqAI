@@ -11,6 +11,7 @@ SHA-256 of each PDF. For each, the whole pipeline runs and these invariants must
   (in the PDF metadata or printed on page 1) and an abstract of some length. Passing the other invariants alone says only that nothing was wrong, not that anything was found.
 `self_test` damages an analysed paper in six ways and proves the invariants notice each one.
 Offline and deterministic. `python -m backend.prereqai_eval --heldout` prints them; `--gate` includes them."""
+from typing import Any
 import hashlib
 import json
 import re
@@ -73,7 +74,7 @@ def check_paper(paper, floors=None, expected_title=""):
     from backend.concepts.concept_registry import ConceptRegistry
     from backend.evidence import build_evidence
 
-    found = {name: [] for name in INVARIANTS}
+    found: dict[str, list[Any]] = {name: [] for name in INVARIANTS}
     references = [r for r in paper.references if (r.raw_text or "").strip()]
     if len(references) < MIN_REFERENCES:
         found["references_extracted"].append(f"only {len(references)} bibliography entries were extracted (at least {MIN_REFERENCES} expected)")

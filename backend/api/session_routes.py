@@ -1,3 +1,4 @@
+from typing import Any
 from fastapi import (
     APIRouter,
     Query,
@@ -609,7 +610,7 @@ def quiz_outcome(session_id: str, body: QuizOutcome):
 def _suggestions(session):
     """The "you may already know this" suggestions of a session: from its own quiz answers and from the mastery its learner profile holds from earlier sessions and papers, less
     those the learner declined. Offered only; the plan is never changed by them."""
-    mastered = {}
+    mastered: dict[str, Any] = {}
     directory = learner_profile.configured_directory()
     path = learner_profile.profile_path(directory, session.profile) if directory and getattr(session, "profile", None) else None
     if path is not None:

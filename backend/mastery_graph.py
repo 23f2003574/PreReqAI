@@ -9,6 +9,7 @@ trusted to have mastered what needs it. This module turns both into explicit, ex
   D's direct estimate is kept as `p_direct`.
 Only DIRECT estimates are sources, so evidence never chains (no hop of a hop, no cycle can feed itself), a concept is influenced by at most the strongest source, and every result lists the evidence it rests on. The parameters are explicit
 choices, not fitted to learners."""
+from typing import Any
 from backend import mastery_model
 
 SUPPORT_P, SUPPORT_ANSWERS, SUPPORT_SHARE, INFER_CAP = 0.85, 3, 0.5, 0.60
@@ -26,7 +27,8 @@ def _failing(estimate):
 def infer(estimates, needs):
     """{concept: {"p", "p_direct", "mastered", "source", "evidence"}} for every concept in `estimates` ({concept: mastery estimate or None}); `needs` is {concept: [concepts it builds on]} (a concept's own name is ignored).
     source is "direct" (its own estimate, unchanged), "inferred" (no usable direct estimate: p comes from a dependent) or "capped" (direct, shown no higher than CAP_P and not mastered, because of a prerequisite it lacks)."""
-    support, caps = {}, {}
+    support: dict[str, Any] = {}
+    caps: dict[str, Any] = {}
     for name, estimate in estimates.items():
         for need in needs.get(name, []):
             if need == name or need not in estimates:

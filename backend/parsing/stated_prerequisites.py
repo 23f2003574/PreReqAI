@@ -55,6 +55,7 @@ def find_in_sentence(sentence):
     cue = "explicit" if EXPLICIT.search(sentence) else "reminder" if REMINDER.search(sentence) else None
     if cue == "explicit":  # the cue must be about the reader: a third party named before it ("annotators were familiar with"), or no reader-directed subject at all with a third party present, states nothing
         match = EXPLICIT.search(sentence)
+        assert match is not None  # cue == "explicit" means EXPLICIT matched
         before = sentence[:match.start()]
         if THIRD_PARTY.search(before) and not re.search(r"\b(?:reader|readers|we)\b", before, re.IGNORECASE):
             cue = None

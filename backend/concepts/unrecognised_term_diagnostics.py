@@ -1,3 +1,4 @@
+from typing import Any
 import re
 import unicodedata
 
@@ -27,7 +28,7 @@ def definitions(text, registry):
     from .candidate_terms import _aligned, _norm
 
     text = unicodedata.normalize("NFKC", text).replace("\u00ad", "")
-    known = {}
+    known: dict[str, Any] = {}
     for concept in registry.all():
         for term in (concept.name, *concept.aliases):
             known.setdefault(_norm(term), concept.name)

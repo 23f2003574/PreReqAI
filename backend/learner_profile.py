@@ -19,6 +19,7 @@ Rules. Names are compared like everywhere else in PreReqAI (case, spaces, hyphen
 PreReqAI's own subjects; a name PreReqAI does not know is never added from a request, and one already in a file is kept untouched and not used
 for anything. A subject is either known or studied: known wins. Explicit values given with a request add to the profile and never remove from
 it; to forget a subject, edit the file. A profile subject that is not in a paper's study plan is simply not needed there (no warning)."""
+from typing import Any
 from datetime import datetime, timedelta, timezone
 import json
 import math
@@ -124,7 +125,7 @@ def _quiz_entries(value):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
             graded = {**graded, "choices": dict(found)}
         if "timed_answers" in entry or "timed_seconds" in entry:  # the response times of assessed answers: a count and a total of seconds
-            pair = [entry.get("timed_answers"), entry.get("timed_seconds")]
+            pair: list[Any] = [entry.get("timed_answers"), entry.get("timed_seconds")]
             if not all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 10**8 for n in pair) or pair[1] > pair[0] * spaced_review.MAX_SECONDS or pair[0] > graded.get("graded_attempts", 0):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
             graded = {**graded, "timed_answers": pair[0], "timed_seconds": pair[1]}
@@ -214,7 +215,7 @@ def clear_cache():
 def load_full(path):
     """(profile, problem): the profile as {"known", "studied", "quiz"} and "" for a readable or missing file, else an empty profile and why it cannot be used."""
     target = Path(path)
-    empty = {"known": [], "studied": [], "quiz": {}}
+    empty: dict[str, Any] = {"known": [], "studied": [], "quiz": {}}
     try:
         if not target.exists():
             return empty, ""
@@ -411,7 +412,7 @@ def mastery(quiz, now=None):
     from backend import spaced_review
 
     moment = now or spaced_review.now()
-    by_concept = {}
+    by_concept: dict[str, Any] = {}
     for entry in quiz.values():
         by_concept.setdefault(entry["concept"], []).append(entry)
     from backend import mastery_model as _mm
@@ -509,7 +510,8 @@ def update_profile(path, add_known=(), add_studied=(), forget=(), forget_quiz=()
     lists = {"add_known": list(add_known), "add_studied": list(add_studied), "forget": list(forget), "forget_quiz": list(forget_quiz)}
     if any(len(names) > 200 for names in lists.values()):
         raise ProfileInputError("at most 200 concepts can be changed in one request")
-    vocab, problems = vocabulary(), []
+    vocab = vocabulary()
+    problems: list[Any] = []
     canonical = {label: _canonical(names, label, vocab, problems) for label, names in lists.items()}
     if problems:
         raise ProfileInputError("; ".join(problems))
@@ -628,7 +630,7 @@ RECURRING_CONFUSION = 2  # a pair counts as a recurring confusion from this many
 def confusion_pairs(quiz, minimum=RECURRING_CONFUSION):
     """[{concept, confused_with, count, questions}] the concept pairs the learner keeps mixing up: over a profile's quiz entries, the number of wrong answers of `concept` questions that picked the answer of
     `confused_with`, for pairs with at least `minimum` of them, most frequent first. A single wrong answer never changes a mastery estimate; this only reports the pattern."""
-    pairs = {}
+    pairs: dict[Any, Any] = {}
     for identifier, entry in (quiz or {}).items():
         for other, count in (entry.get("confusions") or {}).items():
             row = pairs.setdefault((entry.get("concept"), other), {"concept": entry.get("concept"), "confused_with": other, "count": 0, "questions": []})
@@ -644,7 +646,7 @@ def mastery_graph_view(rows):
     from backend import mastery_graph
     from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner as Planner
 
-    estimates = {row["concept"]: {"p": row["p_mastery"], "mastered": row["status"] == "mastered", "answers": row.get("graded_attempts", 0)} for row in rows if row.get("p_mastery") is not None}
+    estimates: dict[str, Any] = {row["concept"]: {"p": row["p_mastery"], "mastered": row["status"] == "mastered", "answers": row.get("graded_attempts", 0)} for row in rows if row.get("p_mastery") is not None}
     needs_all = Planner._needs()
     needs = {name: sorted(Planner._closure(name, needs_all)) for name in estimates}
     for name in {need for found in needs.values() for need in found}:

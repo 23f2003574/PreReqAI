@@ -9,7 +9,7 @@ _PREFIX = re.compile(r"^(?:\d+(?:\.\d+)*\.?|[IVX]+\.|[A-Z]\.?)\s+")
 
 def body_size(pages):
     """The font size most characters are set in (the body text), or None without layout."""
-    sizes = Counter()
+    sizes: Counter[float] = Counter()
     for page in pages:
         for line in getattr(page, "layout", None) or []:
             sizes[line["size"]] += line["chars"]

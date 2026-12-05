@@ -5,6 +5,7 @@ a thread of its own and answers 202 with a job id; the request is not held open.
 synchronous call returns. `DELETE /api/prerequisites/jobs/{id}` asks for a cancellation, which takes effect at the next pipeline stage (a stage already running finishes first); a finished job cannot be cancelled. Whatever way a job ends (success, failure,
 cancellation, an unexpected error) its slot is released and its staged upload deleted exactly once. Every job is also written to a record in a private shared folder (PREREQAI_JOBS_DIR; at most MAX_JOBS, finished ones for JOB_TTL_SECONDS), so any server worker process can report its status and cancel it, and a job whose process died or restarted is reported as failed (interrupted) instead of running for ever. (Older text: several server processes
 a job is polled from the process that accepted it. The synchronous call (no Prefer header) is unchanged."""
+from typing import Any
 import contextvars
 import json
 import logging
@@ -195,9 +196,9 @@ class JobManager:
                 remaining -= 1
         except OSError:
             pass
-        finished = sorted((j for j in self._jobs.values() if j.status in FINISHED), key=lambda j: j.updated)
-        while len(self._jobs) > MAX_JOBS and finished:
-            del self._jobs[finished.pop(0).id]
+        oldest = sorted((j for j in self._jobs.values() if j.status in FINISHED), key=lambda j: j.updated)
+        while len(self._jobs) > MAX_JOBS and oldest:
+            del self._jobs[oldest.pop(0).id]
 
     def submit(self, work, cleanup):
         """Starts `work()` (returns (http status, body)) on a thread and returns the Job at once. `cleanup()` always runs when the work ends, however it ends; the caller puts the slot release and the staged-file deletion in it."""
@@ -325,7 +326,7 @@ class JobManager:
 
     def counts(self):
         """{state: number of jobs} over the records of every process (a job whose owner is gone counts as failed, as `get` would report it)."""
-        found = {}
+        found: dict[str, Any] = {}
         for path in _directory().glob("*.json"):
             record = _read(path.stem)
             if record:

@@ -4,6 +4,7 @@ Each rule recognises a notation (an expectation, a KL divergence, a gradient, a 
 learner must be able to read it with, the broad subject it belongs to (one PreReqAI already plans and has resources for) and a one-line reason. A recommendation always carries the equations
 that produced it (number, page, section, the matched notation), and subtopics are ranked by how many equations need them. The text layer of a PDF writes mathematics loosely (superscripts and
 Greek letters become plain characters), so the rules match both Unicode and plain spellings; a notation that is not recognised is simply not listed."""
+from typing import Any
 import re
 
 # (subtopic, subject, pattern over the equation text, why a reader needs it)
@@ -50,7 +51,7 @@ def analyse(equations, resource_for=None):
         from backend.resources.learning_resource_recommender import LearningResourceRecommender
 
         resource_for = LearningResourceRecommender.for_concept
-    grouped = {}
+    grouped: dict[str, Any] = {}
     for equation in equations:
         for topic, subject, matched, why in subtopics_of(equation.expression):
             entry = grouped.setdefault(topic, {"subtopic": topic, "subject": subject, "why": why, "equations": []})

@@ -8,6 +8,7 @@ Five groups, reported apart (the fifth, heldout_invariants, is in heldout.py):
 * synthetic_evidence: on the same PDFs, the evidence passages (backend/evidence.py): every annotated concept has one, every one is an exact quotation of the page it cites, none is chart residue;
 * real_papers_provisional: the three CC BY papers of the real-paper benchmark. Their annotations were approved by an AI, not a human, so these floors are PROVISIONAL: they guard against
   regressions on real text but are not validated ground truth, and nothing here counts an annotation that is pending or approved only by an AI as human-reviewed."""
+from typing import Any
 import json
 import tempfile
 from pathlib import Path
@@ -349,7 +350,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     from .pdf_eval import evaluate_pdf
 
     floors = thresholds or load_thresholds()
-    checks = []
+    checks: list[Any] = []
     text = evaluate(str(DEFAULT_FIXTURES))
     group = floors["text_fixtures"]
     _check(checks, "text_fixtures", "concepts_precision", text["concepts"]["precision"], group["concepts_precision"], f"fp={text['concepts']['fp']}")

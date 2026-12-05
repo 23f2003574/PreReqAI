@@ -107,7 +107,7 @@ def validate_annotation(data, where="annotation"):
     from backend.learner_profile import vocabulary
     from backend.concepts import ConceptRegistry
 
-    problems = []
+    problems: list[str] = []
     if not _text(problems, where, data.get("paper_id"), "paper_id"):
         pass
     review = data.get("review")
@@ -132,7 +132,9 @@ def validate_annotation(data, where="annotation"):
         titles[heading_key(item["title"])] = item["title"]
     registry, subjects = {c.name for c in ConceptRegistry().all()}, set(vocabulary().values())
     seen = set()
-    for item in data.get("concepts") if isinstance(data.get("concepts"), list) else (problems.append(f"{where}: 'concepts' must be a list") or []):
+    if not isinstance(data.get("concepts"), list):
+        problems.append(f"{where}: 'concepts' must be a list")
+    for item in data.get("concepts") if isinstance(data.get("concepts"), list) else []:
         name = item.get("name") if isinstance(item, dict) else None
         if name not in registry:
             problems.append(f"{where}: concept {name!r} is not a registry concept")
@@ -150,7 +152,9 @@ def validate_annotation(data, where="annotation"):
             if isinstance(count, bool) or not isinstance(count, int) or count < 1:
                 problems.append(f"{where}: concept {name!r}, section {section!r}: the count must be an integer of at least 1")
     seen = set()
-    for item in data.get("prerequisites") if isinstance(data.get("prerequisites"), list) else (problems.append(f"{where}: 'prerequisites' must be a list") or []):
+    if not isinstance(data.get("prerequisites"), list):
+        problems.append(f"{where}: 'prerequisites' must be a list")
+    for item in data.get("prerequisites") if isinstance(data.get("prerequisites"), list) else []:
         name = item.get("concept") if isinstance(item, dict) else None
         if name not in subjects:
             problems.append(f"{where}: prerequisite {name!r} is not a subject PreReqAI knows")

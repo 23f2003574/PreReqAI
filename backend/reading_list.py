@@ -5,6 +5,7 @@ the Introduction or Background counts most, in Method or another instructional s
 detected concepts the citing sentences mention. Titles, authors and years are those the reference parser found, and an identifier (arXiv id or DOI) is only
 one that appears in the reference text; a reference without one is listed as unresolved, with its text as written, and nothing is looked up or guessed. Nothing
 is downloaded here: the list carries a `source` (the arXiv id or DOI) the learner can send to the analyze endpoint to read that paper next."""
+from typing import Any
 import re
 
 from backend.concepts.concept_registry import ConceptRegistry
@@ -44,7 +45,7 @@ def build_reading_list(paper, limit=MAX_ITEMS):
     related = {item.reference_number: item for item in getattr(paper, "related_papers", []) or []}
     registry = {c.name: c for c in ConceptRegistry().all()}
     detected = [c.name for c in getattr(paper, "concepts", []) or [] if c.name in registry]
-    cited = {}  # reference number -> {"score", "count", "sections": {title: n}, "concepts": {name: n}}
+    cited: dict[str, Any] = {}  # reference number -> {"score", "count", "sections": {title: n}, "concepts": {name: n}}
     for citation in getattr(paper, "citations", []) or []:
         if citation.reference_number not in references:
             continue  # a number the bibliography does not have is not a work that can be listed

@@ -2,6 +2,7 @@
 
 Off by default (a body is never reshaped or refused in normal use). When on, a 200 JSON body of a modelled route is validated before it is sent; a body that does not match its model is replaced by a 500 failure envelope
 (stage `response_validation`) that names the route and, for each problem, the field's location and the kind of error, never the value: a diagnostic that cannot leak learner data. It is meant for tests, CI and staging."""
+from typing import Any
 import json
 import logging
 import os
@@ -49,7 +50,7 @@ class ResponseValidationMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not enabled():
             return await self.app(scope, receive, send)
-        held = {"start": None, "chunks": [], "model": None}
+        held: dict[str, Any] = {"start": None, "chunks": [], "model": None}
 
         async def intercept(message):
             if message["type"] == "http.response.start":

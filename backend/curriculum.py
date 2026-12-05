@@ -6,6 +6,7 @@ laid out once, paper by paper. The next paper is always the one whose still-unsc
 the session id), so shared groundwork comes first and cheap papers are not held up by expensive ones; inside a paper the plan's own order (essential subjects first,
 never before something they depend on) is kept. The deadline, weekdays and hours per day go through the same calendar as a single paper (study_calendar.py).
 Sessions are only read: nothing here changes a session, its report, its quiz history or the profile."""
+from typing import Any
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -46,7 +47,9 @@ def build_curriculum(sessions, profile=None, today=None, deadline=None, hours_pe
     for name in accept_mastered:
         if key(name) in quiz_mastery:
             mastered.setdefault(key(name), "you accepted your quiz mastery of it (your learner profile rates it mastered)")
-    hours, needed_by, excluded = {}, {}, {}
+    hours: dict[str, Any] = {}
+    needed_by: dict[str, Any] = {}
+    excluded: dict[str, Any] = {}
     separate = 0.0
     for view in views:
         own = [step for step in view["steps"] if step.concept not in view["done"]]
@@ -61,13 +64,15 @@ def build_curriculum(sessions, profile=None, today=None, deadline=None, hours_pe
     hints = [{"concept": name, "hours": hours[name], "papers": needed_by[name], "reason": f"your learner profile rates {name} mastered ({quiz_mastery[key(name)]['knew']} of "
              f"{quiz_mastery[key(name)]['attempts']} answers correct over {quiz_mastery[key(name)]['questions']} different questions); it is still in the plan until you accept that"}
              for name in sorted(needed_by) if key(name) in quiz_mastery]
-    scheduled, order, papers = set(), [], []
+    scheduled: set[Any] = set()
+    order = []
+    papers: list[Any] = []
     pending = list(views)
     from backend import paper_citations
 
     cites = paper_citations.find_links(views, sessions)
     circle_of = {paper: index for index, group in enumerate(cites["cycles"]) for paper in group}
-    needs = {}  # a paper after the papers it cites (links inside a circle of papers citing each other are not used)
+    needs: dict[str, Any] = {}  # a paper after the papers it cites (links inside a circle of papers citing each other are not used)
     for link in cites["links"]:
         if circle_of.get(link["citing"], -1) != circle_of.get(link["cited"], -2):
             needs.setdefault(link["citing"], []).append(link)

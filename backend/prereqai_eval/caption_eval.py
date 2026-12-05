@@ -7,6 +7,7 @@ separator) and compared with what the extractors return (which find captions thr
 * figure_located: share of figure captions whose picture or drawing was found (the rest are kept as caption-only figures, never given an invented picture);
 * table_rows: share of table captions for which a ruled grid with rows was found. Most ML-paper tables have no ruling lines; their rows are NOT extracted (detected=False), and this number says how often.
 Provenance: no labels are written by anyone: the references are the PDFs' own text, so this is a structural check, not human validation, and the PDFs are three tuned-on and three held-out papers of one field."""
+from typing import Any, cast
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,8 +41,8 @@ def evaluate(paths=None):
     rows = {}
     for path in paths or pdfs():
         holder = SimpleNamespace(tables=[], figures=[])
-        TableExtractor().extract(str(path), holder)
-        FigureExtractor().extract(str(path), holder)
+        TableExtractor().extract(str(path), cast("Any", holder))
+        FigureExtractor().extract(str(path), cast("Any", holder))
         reference = independent_labels(path)
         tables = {("table", t.label) for t in holder.tables if t.label}
         figures = {("figure", f.label) for f in holder.figures if f.label}

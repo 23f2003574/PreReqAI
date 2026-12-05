@@ -4,6 +4,7 @@
 * introduction: the sentence that leads into the equation (the last sentence of its section's text before the display), when the equation carries no reference.
 * symbols: definitions written as "where X denotes / is / represents ...", "with X the ..." in a sentence near the equation (its own section, the display's page), each a verbatim part of that sentence.
 Every sentence is an exact part of the text of the page it cites (a quotation); nothing is paraphrased. Concepts are those the registry finds in the cited sentences."""
+from typing import Any
 import re
 
 from backend.evidence import quotable_sentences
@@ -77,7 +78,7 @@ def link(paper):
     def exact(sentence, page):
         return page is None or page not in pages or sentence in pages[page]
 
-    cited = {}
+    cited: dict[str, Any] = {}
     for section, sentence, page in sentences:
         for number in numbers_cited(sentence):
             cited.setdefault(number, []).append((section, sentence, page))
@@ -85,7 +86,8 @@ def link(paper):
     for equation in paper.equations:
         tag = str(getattr(equation, "tag", "") or "")
         references = [passage(s, t, p) for s, t, p in cited.get(tag, []) if exact(t, p)][:3] if tag else []
-        symbols, intro = [], None
+        symbols: list[Any] = []
+        intro = None
         near = [(s, t, p) for s, t, p in sentences if s == equation.section and (p is None or equation.page_number is None or abs(p - equation.page_number) <= 1)]
         for section, sentence, page in near:
             for match in _DEFINES.finditer(sentence):
@@ -101,7 +103,7 @@ def link(paper):
 
 def glossary(links):
     """The paper's symbol glossary: [{symbol, meaning, sentence, page_number, section, equations}] over all equations, one entry per symbol and meaning."""
-    seen = {}
+    seen: dict[Any, Any] = {}
     for equation_id, found in sorted(links.items()):
         for item in found["symbols"]:
             key = (item["symbol"], item["meaning"])

@@ -5,6 +5,7 @@ Work is placed on the learner's available weekdays, `hours_per_day` hours a day,
 before something they depend on), so the order never changes whatever happens to the dates. Studied concepts are not scheduled again. A learner who
 missed days asks again with `today` set: the work planned for earlier available days that is not done is reported as moved, and everything still to do is
 laid out again from `today` on. Dates are ISO (YYYY-MM-DD). Without a deadline the calendar only says when the work would end."""
+from typing import Any
 import hashlib
 import math
 from datetime import date, datetime, time, timedelta, timezone
@@ -57,7 +58,10 @@ def plan_inputs(report):
 def _lay_out(steps, importance, daily_hours, weekdays, first_day, limit, reserved=None):
     """([{date, weekday, hours, items}], finish date or None) placing the steps on available days from `first_day`, at most `limit` days ahead. `reserved` ({ISO date: hours}) is time a
     day already owes to something else (spaced reviews): the day's study room is the daily hours less that, never below 0."""
-    days, items, room, day = [], [], daily_hours, first_day
+    days = []
+    items: list[Any] = []
+    room = daily_hours
+    day = first_day
     reserved = reserved or {}
     queue = [[step.concept, float(step.estimated_hours)] for step in schedule_order(steps, importance)]
 
@@ -107,7 +111,7 @@ def build_calendar(steps, importance, daily_hours, today, weekdays=None, deadlin
     if start < today:  # what the original plan put on the days that have passed and is still not done
         original, _ = _lay_out(planned if planned is not None else steps, importance, daily_hours, weekdays, start, (today - start).days, reserved)
         finished = set(studied)
-        later = {}
+        later: dict[str, Any] = {}
         for day in days:
             for item in day["items"]:
                 later.setdefault(item["concept"], day["date"])
@@ -121,6 +125,7 @@ def build_calendar(steps, importance, daily_hours, today, weekdays=None, deadlin
         return result
     usable = sum(1 for offset in range((deadline - today).days + 1) if (today + timedelta(days=offset)).weekday() in weekdays)
     fits = finish is not None and finish <= deadline
+    feasibility: dict[str, Any]
     if fits:
         feasibility = {"status": "achievable", "message": f"The remaining {result['remaining_hours']} h fit before {deadline.isoformat()}: you finish on {finish.isoformat()}."}
     elif usable == 0:
@@ -155,7 +160,8 @@ def _escape(text):
 
 def _fold(line):
     """RFC 5545 line folding: no line longer than 75 octets, continuation lines start with one space (never splitting a UTF-8 character)."""
-    data, out = line.encode("utf-8"), []
+    data = line.encode("utf-8")
+    out: list[Any] = []
     while len(data) > 75:
         cut = 75 if not out else 74
         while data[cut] & 0xC0 == 0x80:

@@ -6,6 +6,7 @@
 * background: every other concept. A background concept the paper uses repeatedly (BACKGROUND_MENTIONS mentions) in at least BACKGROUND_SECTIONS sections, without defining it, is something the reader is
   expected to know already (`background_prerequisites`).
 Rule-based and deterministic; the thresholds are reasoned values checked against six real papers whose prerequisite labels are AI-written and PROVISIONAL, not tuned on human ground truth."""
+from typing import Any
 import re
 
 from backend.evidence import _pattern, quotable_sentences
@@ -47,7 +48,7 @@ def classify(paper):
     title = " ".join(str(getattr(getattr(paper, "metadata", None), "title", "") or "").split())
     sentences = [(section, sentence, page) for _, _, _, section, sentence, page in quotable_sentences(paper)] if getattr(paper, "paragraphs", None) else []
     roles = section_roles([s.title for s in getattr(paper, "sections", [])])
-    where = {}
+    where: dict[str, Any] = {}
     for section, found in (section_mentions(paper) if getattr(paper, "paragraphs", None) else {}).items():
         for name, count in found["concepts"].items():
             where.setdefault(name, []).append((section, roles.get(section) or section_role(section), count))
@@ -55,7 +56,8 @@ def classify(paper):
     result = {}
     for concept in getattr(paper, "concepts", []):
         pattern = _pattern(registry[concept.name]) if concept.name in registry else None
-        mentions = getattr(concept, "occurrences", None) if isinstance(getattr(concept, "occurrences", None), int) else 0
+        occurrences = getattr(concept, "occurrences", None)
+        mentions: int = occurrences if isinstance(occurrences, int) else 0
         places = where.get(concept.name, [])
         evidence, role = [], "background"
         if pattern is not None and title and pattern.search(title):

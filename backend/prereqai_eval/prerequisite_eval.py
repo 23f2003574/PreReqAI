@@ -3,6 +3,7 @@
 A paper's predicted set is the names in `paper.prerequisites`; the annotated set is what a reader needs to follow it. Per paper and micro-averaged: precision, recall, the false positives (recommended but not annotated)
 and the false negatives (annotated but not recommended). These are scores against one AI annotator's judgement of six papers: they guard against regressions and show where the table disagrees, they do not
 validate the prerequisite table."""
+from typing import Any
 import json
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def evaluate(papers, data=None):
         if paper_id not in papers:
             continue
         got, want = {p.concept for p in papers[paper_id].prerequisites}, set(wanted)
-        row = {"tp": len(got & want), "fp": len(got - want), "fn": len(want - got), "false_positives": sorted(got - want), "false_negatives": sorted(want - got)}
+        row: dict[str, Any] = {"tp": len(got & want), "fp": len(got - want), "fn": len(want - got), "false_positives": sorted(got - want), "false_negatives": sorted(want - got)}
         row["precision"] = round(row["tp"] / len(got), 3) if got else 1.0
         row["recall"] = round(row["tp"] / len(want), 3) if want else 1.0
         rows[paper_id] = row

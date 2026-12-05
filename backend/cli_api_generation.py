@@ -74,7 +74,7 @@ def _preflight(config):
     try:
         preflight_output_dir(config.output_dir)
     except Exception as error:
-        error.stage = "preflight"
+        setattr(error, "stage", "preflight")
         raise
 
 

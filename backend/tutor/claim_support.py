@@ -6,6 +6,7 @@ This is RULE-BASED CHECKING, NOT SEMANTIC ENTAILMENT and not a language model. A
 * polarity: its negation (not, no, never, without, cannot...) agrees with the passage sentence it overlaps most, and it does not use the opposite of a word that sentence uses (more/less, higher/lower, increase/decrease, ...: ANTONYMS);
 * scope: a universal or absolute word it uses (always, never, every, only, guarantee, ...) appears in the passages too.
 Keyword overlap alone is never taken as proof: a flipped negation, an antonym, a swapped entity or an added claim fails even when most of the words match. What this cannot do: a paraphrase that changes the meaning without changing any of these (a swapped relation between two entities that are both named, a changed causal direction) passes. A failed claim makes the whole answer ungrounded, so the tutor abstains."""
+from typing import Any
 import re
 
 from backend.sentences import split_sentences
@@ -34,7 +35,7 @@ def _synonym_map():
     from backend.retrieval import SYNONYMS
     from backend.session.context_retriever import _stem
 
-    groups = {}
+    groups: dict[str, Any] = {}
     for group in SYNONYMS:
         stems = frozenset(_stem(word) for word in group)
         for stem in stems:

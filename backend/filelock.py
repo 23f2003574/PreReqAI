@@ -98,11 +98,11 @@ PROCESS_QUERY_LIMITED_INFORMATION, STILL_ACTIVE, ERROR_ACCESS_DENIED, ERROR_INVA
 
 def _windows_api():
     """(OpenProcess, GetExitCodeProcess, CloseHandle, get_last_error) of kernel32; replaced in tests (it exists only on Windows)."""
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]  # Windows-only ctypes API; this branch runs only on Windows
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
-    return kernel.OpenProcess, kernel.GetExitCodeProcess, kernel.CloseHandle, ctypes.get_last_error
+    return kernel.OpenProcess, kernel.GetExitCodeProcess, kernel.CloseHandle, ctypes.get_last_error  # type: ignore[attr-defined]  # Windows-only ctypes API; this branch runs only on Windows
 
 
 def _alive_windows(pid, api=None):

@@ -1,3 +1,4 @@
+from typing import Any
 import re
 
 from backend.models import Paper, Paragraph
@@ -12,7 +13,8 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
 
 def _by_layout(lines, starts):
     """The lines cut into paragraphs wherever a line is one the page's layout says opens a paragraph."""
-    parts, current = [], []
+    parts = []
+    current: list[Any] = []
     for line in lines:
         if current and " ".join(line.split())[:50] in starts:
             parts.append(current)

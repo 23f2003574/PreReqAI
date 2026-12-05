@@ -7,6 +7,7 @@ Input: the analysis report's plan (study_calendar.plan_inputs), the session's as
   questions missed come back as a remediation list (question, correct answer, explanation);
 * otherwise the step is kept as planned (too little evidence is never a reason to change a plan).
 Evidence also comes from the learner's persistent profile (earlier sessions and papers): a concept the profile rates "mastered" by the assessed-answer estimate (backend/learner_profile.mastery) counts as evidence for a step on that concept when this session has none of its own, so a prerequisite already demonstrated is shortened (or, for a mathematical skill, skipped) in a new paper's plan, with the reason saying the evidence is from the profile. A profile concept that is "needs_refresh" (its reviews are long overdue), "progressing", "needs_practice" or self-reported never changes a plan, and this session's own assessed answers always win over the profile's. Self-reported answers are not evidence here. A concept the profile rates "needs_refresh" (mastered once, then lapsed under the forgetting model of backend/mastery_model.py) gets a "refresh" step: REFRESH_FACTOR of the original hours (never below MIN_HOURS or above the original), with the reason naming the probability at the last answer, the days since and the decayed probability, so lapsed knowledge is revisited briefly instead of studied from scratch or ignored; this session's own assessed answers win over it, and a "reject" override restores the full hours. A learner's override ("reject") restores a step to its original hours; "restore" brings the adaptation back. Nothing is saved by this module."""
+from typing import Any
 from math import isfinite
 
 MIN_GRADED, MIN_DISTINCT = 3, 2
@@ -22,7 +23,8 @@ REPEATED_MISCONCEPTION = 2  # the same misconception chosen this many times chan
 
 def evidence_from_attempts(attempts):
     """{concept: {graded, correct, distinct_correct, high_confidence_wrong, missed: [question ids]}} from the assessed attempts only."""
-    found, per_concept = {}, {}
+    found: dict[str, Any] = {}
+    per_concept: dict[str, Any] = {}
     for attempt in attempts:
         if not attempt.get("graded"):
             continue
@@ -201,7 +203,7 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
                                 "reason": f"you said you know {subject}, but you are struggling with {dependent}, which needs it, and no assessed answers show {subject}: it is planned again before {dependent} (a quick check will confirm it)."})
     from backend import learner_profile
 
-    pairs = {}
+    pairs: dict[Any, Any] = {}
     for attempt in attempts:  # this session's wrong graded answers that picked another concept's answer
         if attempt.get("graded") and not attempt.get("correct") and attempt.get("confused_with"):
             pairs[(attempt["concept"], attempt["confused_with"])] = pairs.get((attempt["concept"], attempt["confused_with"]), 0) + 1

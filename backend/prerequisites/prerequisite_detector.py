@@ -1,3 +1,4 @@
+from typing import Any
 import logging
 
 from backend.concepts.concept_registry import ConceptRegistry
@@ -33,7 +34,7 @@ class PrerequisiteDetector:
         from backend.prerequisites.missing_prerequisite_analyzer import section_role, section_roles
 
         roles = section_roles([section.title for section in getattr(paper, "sections", [])])
-        places = {}
+        places: dict[str, Any] = {}
         for title, found in section_mentions(paper).items():
             for name in found["concepts"]:
                 places.setdefault(name, []).append(roles.get(title) or section_role(title))

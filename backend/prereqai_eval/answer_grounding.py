@@ -28,6 +28,7 @@ def evaluate(papers, data=None):
             continue
         total += 1
         session = session_manager.get(papers[question["paper"]])
+        assert session is not None, "the analysed paper has a session"
         result = platform.learning.answer(session=session, paper=session.paper, question=question["question"], mode=TutorMode.INTUITION, topic=None)
         text = " ".join(dataclasses.asdict(r)["answer"] for r in result.get("responses") or [])
         pages = {page.page_number: _flat(page.text) for page in getattr(session.paper, "pages", []) or []}

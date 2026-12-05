@@ -4,6 +4,7 @@ A question the learner knew moves up a ladder of intervals (1, 3, 7, 14, 30 and 
 answered correctly is never due again at once. A missed question drops to the bottom: it is due again in 4 hours, and its streak starts over. A
 question the learner has missed at least as often as they knew is weak: a correct answer to it climbs only to half the rung it earned
 (never below 1 day), so it comes back sooner than a strong one. Times are UTC and stored as ISO 8601 strings ("2026-11-20T10:00:00Z")."""
+from typing import Any
 from datetime import datetime, timedelta, timezone
 
 LADDER_DAYS = (1, 3, 7, 14, 30, 60)
@@ -31,7 +32,7 @@ def interval(streak, knew, missed):
     """The wait after an answer that left `streak` correct answers in a row (0 after a miss), with `knew` and `missed` the totals so far."""
     if streak <= 0:
         return MISSED_RETRY
-    days = LADDER_DAYS[min(streak, len(LADDER_DAYS)) - 1]
+    days: float = LADDER_DAYS[min(streak, len(LADDER_DAYS)) - 1]
     if missed >= knew:  # a weak question comes back sooner
         days = max(1, days / 2)
     return timedelta(days=days)
@@ -153,7 +154,9 @@ def schedule(items, today, cap=10, horizon_days=30, deadlines=None, rank=None):
     for item in items:
         due = parse_time(item["due"])
         pending.append({"item": item, "day": max(today, due.date()) if due else today, "at": due or datetime.max.replace(tzinfo=timezone.utc), "overdue": bool(due and due.date() <= today)})
-    placed, deferred, overdue_days = {}, [], set()
+    placed: dict[Any, Any] = {}
+    deferred = []
+    overdue_days = set()
     day = today
     while pending:
         if (day - today).days > horizon_days:
@@ -195,7 +198,7 @@ def queue(questions, moment, upcoming_limit=10):
     items.sort(key=lambda item: (item["_at"], item["question_id"]))
     due_now = [item for item in items if item["_at"] <= moment]
     later = [item for item in items if item["_at"] > moment][:upcoming_limit]
-    by_concept = {}
+    by_concept: dict[str, Any] = {}
     for item in items:
         by_concept.setdefault(item["concept"], item)
     concepts = [{"concept": name, "next_due": first["due"], "is_due": first["_at"] <= moment} for name, first in sorted(by_concept.items(), key=lambda pair: pair[1]["_at"])]

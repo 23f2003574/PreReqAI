@@ -1,3 +1,4 @@
+from typing import Any
 import difflib
 import logging
 import os
@@ -57,7 +58,7 @@ def _diagnostics(outcome: dict, stage_timings: dict, report, failed_stage=None, 
         "failed_stage": failed_stage if outcome["status"] == "failure" else None,
         "stopped_after": completed[-1] if outcome["status"] in ("cancelled", "limit_exceeded", "timeout") and completed else None,
         "stage_seconds": dict(stage_timings), "total_seconds": round(sum(stage_timings.values()), 6),
-        "slowest_stage": max(stage_timings, key=stage_timings.get) if stage_timings else None,
+        "slowest_stage": max(stage_timings, key=lambda name: stage_timings[name]) if stage_timings else None,
         "download_retries": download_retries,  # transient arXiv/DOI download failures that were retried in this run
         "warnings": list(outcome["warnings"]), "statistics": dict(report["statistics"]) if report else None,
     }
@@ -152,7 +153,7 @@ def _running_text_warning(paper) -> list:
             "before analysis, so they were not counted as mentions of concepts."] if removed else []
 
 
-def _caused_by(exc: BaseException, types) -> bool:
+def _caused_by(exc: BaseException | None, types) -> bool:
     """Whether `exc` is, or was caused by, an exception of `types`. A stage may
     wrap an error in its own ("raise ... from", or as its first argument)."""
     seen = set()
@@ -240,7 +241,7 @@ def _stopped_outcome(exc: Exception, exceeded_limits=None) -> dict:
     )
 
 
-def _download_failure(exc: BaseException) -> tuple:
+def _download_failure(exc: BaseException | None) -> tuple:
     """(detail, hint) for a failed arXiv/DOI download: what the server said, or that it could not be reached, instead of the
     HTTP library's connection-pool dump (still available in the failure's `error`)."""
     seen = set()
@@ -402,7 +403,7 @@ class PreReqAIPlatform:
         session). The default is no limits."""
         from backend.session import session_manager
 
-        retries = {}  # filled by the download retry loop during this run (see RETRY_COUNTER)
+        retries: dict[str, Any] = {}  # filled by the download retry loop during this run (see RETRY_COUNTER)
 
         def with_diagnostics(outcome, timings=None, report=None, failed_stage=None):
             if diagnostics:
@@ -477,7 +478,7 @@ class PreReqAIPlatform:
         known_label, studied_label = labels  # how the caller names these inputs: CLI flags by default, form fields over HTTP
         concept_names = [item["concept"] for item in result.report.get("missing_prerequisites", [])]
         in_plan = {_concept_key(step.concept) for step in result.paper.learning_plan}
-        not_studied = []
+        not_studied: list[Any] = []
         if known:  # the studied concepts are completed inside the one rebuild, not in a second pass
             unmatched = self._personalize(result, known, studied, not_studied)
         else:

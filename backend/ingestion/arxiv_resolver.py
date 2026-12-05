@@ -23,7 +23,7 @@ RETRY_CHECKPOINT: contextvars.ContextVar = contextvars.ContextVar("prereqai_retr
 
 # Set by the platform for the duration of a run: a dict whose "download_retries" counts the transient download failures that
 # were retried (arXiv and DOI), so a flaky source shows up in --diagnose instead of only as a slow stage. Counts only.
-RETRY_COUNTER = contextvars.ContextVar("prereqai_retry_counter", default=None)
+RETRY_COUNTER: contextvars.ContextVar[dict | None] = contextvars.ContextVar("prereqai_retry_counter", default=None)
 
 
 class ArxivResolver(BaseSourceResolver):

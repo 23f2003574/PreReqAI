@@ -1,3 +1,4 @@
+from typing import Any
 """Table rows recovered from word positions, for tables drawn without ruling lines (most ML-paper tables).
 
 Only a table the paper CAPTIONS is searched for, in the region next to its caption (below it, else above it, within the caption's own text column). Words are grouped into lines by vertical position and each line into cells
@@ -13,7 +14,7 @@ PAGE_START = 90.0  # ... and continues on lines this close to the next page's to
 
 def _lines(words):
     """[[word, ...]] sorted top to bottom; a word is (x0, y0, x1, y1, text)."""
-    lines = []
+    lines: list[Any] = []
     for word in sorted(words, key=lambda w: ((w[1] + w[3]) / 2, w[0])):
         centre = (word[1] + word[3]) / 2
         if lines and abs(lines[-1]["centre"] - centre) <= LINE_TOLERANCE:
@@ -25,7 +26,7 @@ def _lines(words):
 
 def _cells(line):
     """[(x0, x1, text, y0, y1)] the cells of one line: consecutive words closer than CELL_GAP belong together."""
-    cells = []
+    cells: list[Any] = []
     for word in line:
         if cells and word[0] - cells[-1][1] < CELL_GAP:
             x0, _, text, y0, y1 = cells[-1]

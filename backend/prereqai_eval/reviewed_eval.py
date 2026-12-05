@@ -3,6 +3,7 @@
 Applicable scorers: the prerequisite recommendations (recall on reviewed `needed` items, false-positive rate on reviewed `not_needed` ones), retrieval (recall@5 on reviewed `valid` questions) and the candidate terms (precision of the returned candidates that have a reviewed label). The claim-grounding and equation label sets have no scorer that takes per-item labels, so they are listed as
 unscored. Each metric carries its sample size and a Wilson interval and names the reviewers (name, kind, date). `real` is true only for the repository's own review store (reviews/); a report computed from any other folder (a test's synthetic reviewers) says it is NOT the repository's record, and nothing here turns synthetic reviewers
 into validation. With no reviewed item every metric says "no reviewed items" and the provisional scores are unchanged."""
+from typing import Any
 from . import review
 from .uncertainty import wilson_interval
 
@@ -69,7 +70,7 @@ def candidates(papers, finder, folder=None):
 def report(folder=None):
     """{"real", "reviewed_total", metrics: {...}, "unscored": [...]} for the review store `folder` (None: the repository's own). The real papers are analysed only when something is reviewed."""
     counts = {name: len(review.consensus(name, folder)) for name in review.LABEL_SETS}
-    out = {"real": folder is None, "source": "the repository's review records" if folder is None else "a custom folder: NOT the repository's record of human review", "reviewed_total": sum(counts.values()), "reviewed_by_set": counts,
+    out: dict[str, Any] = {"real": folder is None, "source": "the repository's review records" if folder is None else "a custom folder: NOT the repository's record of human review", "reviewed_total": sum(counts.values()), "reviewed_by_set": counts,
            "unscored": [name for name in UNSCORED if counts.get(name)], "metrics": {}}
     if not out["reviewed_total"]:
         out["metrics"] = {name: {"reviewed_items": 0, "note": "no reviewed items"} for name in APPLICABLE}

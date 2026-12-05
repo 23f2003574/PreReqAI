@@ -4,6 +4,7 @@ Each question is one of the paper's evidence passages (backend/evidence.py: a se
 that term, and revealing it shows the whole sentence with its page and section, so the learner can check it in the paper. Nothing is generated: a question exists only where a quotable
 sentence names a detected concept exactly once. The questions are kept apart from the global concept questions (their ids start with "paper~", never "Softmax:1"), but their outcomes
 count toward the session's mastery and, with a learner profile, enter spaced review like any other answer."""
+from typing import Any
 import re
 
 MIN_CHARS, MAX_CHARS = 60, 280  # a sentence shorter or longer than this is a fragment or a paragraph, not a question
@@ -89,7 +90,7 @@ def _on_page(session, sentence, page_number):
 def _claims(session, evidence):
     """True/false questions: a verified sentence as written (true) or with its concept's term replaced by another detected concept (false), alternating down the concept list."""
     names = [item["concept"] for item in evidence]
-    made = []
+    made: list[Any] = []
     for position, item in enumerate(evidence):
         for passage in item.get("passages", []):
             sentence, term = " ".join(passage["sentence"].split()), passage.get("matched_term") or ""
@@ -113,7 +114,8 @@ def _claims(session, evidence):
 def _equations(session):
     from backend.parsing.math_subtopics import subtopics_of
 
-    made, used = [], set()
+    made: list[Any] = []
+    used = set()
     for equation in session.paper.equations:
         for topic, subject, matched, why in subtopics_of(equation.expression):
             if subject in MATH_SUBJECTS and subject not in used and len(made) < MAX_EQUATIONS and equation.page_number:
@@ -133,7 +135,7 @@ def _ordering(session):
     """Method-step questions: three consecutive sentences of one paragraph, shown shuffled, to be put back in the paper's order."""
     from backend.prerequisites.missing_prerequisite_analyzer import section_role
 
-    made = []
+    made: list[Any] = []
     for paragraph in session.paper.paragraphs:
         if len(made) >= MAX_ORDER or paragraph.page_number is None or section_role(paragraph.section_title or "") != "instructional":
             continue

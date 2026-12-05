@@ -5,6 +5,7 @@ Each fixture is a layout (one or two columns), a list of blocks and the annotati
 and `covered` (prerequisite subjects the text *teaches* in a Background or Method-like section, so coverage must report them covered).
 The annotations are never adjusted to a run's output. These are texts written for this repository, not published papers: a result on them
 is evidence about the pipeline's logic, not about real papers."""
+from typing import Any
 import textwrap
 
 PAGE = (595, 330)  # small pages, so a short text still spans the 3+ pages a running header needs to be recognised as one
@@ -14,7 +15,7 @@ FILLER = ("We describe the setting in plain terms and note the choices made alon
           "that a reader needs in order to follow the argument and repeat the study.")
 
 # Block kinds: ("title", text), ("h", heading), ("p", paragraph), ("full", paragraph spanning both columns of a two-column page)
-FIXTURES = [
+FIXTURES: list[dict[str, Any]] = [
     {
         "id": "numbered-1col", "title": "Numbered headings, one column", "columns": 1, "header": "A Study of Sequence Models",
         "blocks": [
@@ -96,7 +97,8 @@ def build_pdf(fixture, path):
 
     document = pymupdf.open()
     width, height = PAGE
-    columns, cursor = fixture["columns"], {"page": None, "column": 0, "y": TOP}
+    columns = fixture["columns"]
+    cursor: dict[str, Any] = {"page": None, "column": 0, "y": TOP}
     left = [50] if columns == 1 else [50, 315]
     chars = 92 if columns == 1 else 40
 

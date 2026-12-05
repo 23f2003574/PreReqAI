@@ -1,3 +1,4 @@
+from typing import Any
 import re
 
 from backend.ingestion import RawDocument
@@ -152,7 +153,9 @@ def _layout_matches(document, text, matches, back):
     taken = [(m.start(), m.end()) for m in matches]
     first = matches[0].start() if matches else None
     top_page1 = max((size for number, _, size, _ in found if number == document.pages[0].page_number), default=None)
-    result, used, replaced = [], set(), set()
+    result = []
+    used = set()
+    replaced: set[Any] = set()
     for number, title, size, bold in found:
         if number not in starts:
             continue
@@ -187,7 +190,8 @@ def _layout_matches(document, text, matches, back):
 def _drop_name_lists(text, matches):
     """A numbered list of names ("1. Gordon Chi", "2. Virginia Adams": contributors, annotators) is not a run of sections: three or more numbered name lines in a row with no text
     between them are dropped."""
-    drop, run = set(), []
+    drop = set()
+    run: list[Any] = []
     for index, match in enumerate(matches):
         item = bool(_NAME_LIST_ITEM.match(match.group().strip()))
         nxt = matches[index + 1].start() if index + 1 < len(matches) else len(text)

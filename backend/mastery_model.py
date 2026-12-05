@@ -10,6 +10,7 @@ MASTERED_LOWER, at least MIN_ANSWERS answers were graded and at least MIN_QUESTI
 not enough: the answer minimum is what stops them. The parameters are fixed, reasoned values, NOT fitted to real learners: the probabilities are an explainable ranking of evidence, not calibrated predictions.
 Forgetting (`apply_decay`, used by learner_profile.mastery): without new graded evidence the probability falls toward PRIOR; 90% of the distance above the prior is assumed kept after each review interval (the question's own `interval_hours`, at least a day), counted from the latest graded answer (its schema 3 time, else last_seen). A concept mastered at its last answer lapses to "needs_refresh" once the decayed probability is below REFRESH_P (0.80) and returns to mastered when new graded answers arrive. These numbers are a reasoned heuristic, NOT a forgetting curve fitted to learners and not a calibrated probability.
 A profile keeps each question's counters and its most recent graded answers in order (`graded_history`); `sequence_from_counters` uses those as given and rebuilds only the older answers, which survive as counters, in a canonical order (earlier correct answers, then the misses)."""
+from typing import Any
 from datetime import timedelta
 from math import exp, lgamma, log, sqrt
 
@@ -206,7 +207,10 @@ def estimate(answers, times=None, difficulties=None):
     answers = list(answers)
     if not answers:
         return None
-    p, seen, per_question, items = PRIOR, {}, {}, []
+    p = PRIOR
+    seen: dict[str, Any] = {}
+    per_question: dict[str, Any] = {}
+    items = []
     levels = [difficulty_of(question, difficulties) for _, _, question in answers]
     for (correct, confidence, question), level in zip(answers, levels):
         space = answer_space(question)
@@ -223,7 +227,7 @@ def estimate(answers, times=None, difficulties=None):
     timed = times is not None and any(t is not None for t in times)
     blocks = spaced_blocks(times) if timed else None
     ready_at = last_block_start(times) + timedelta(hours=SPACING_HOURS) if timed else None
-    spaced = not timed or blocks >= MIN_BLOCKS
+    spaced = not timed or (blocks or 0) >= MIN_BLOCKS
     order = sorted(range(n), key=lambda i: (0,) if not timed or times[i] is None else (1, times[i]))  # time order; answers of unknown time are the oldest
     recent_miss = any(not answers[i][0] for i in order[-RECENT_ANSWERS:])
     accuracy_low = wilson_lower(sum(1 for correct, _, _ in answers if correct), n)
@@ -254,9 +258,9 @@ def estimate(answers, times=None, difficulties=None):
         if recent_miss and n >= MIN_ANSWERS:
             need.append(f"one of the last {RECENT_ANSWERS} answers was wrong (recent_miss): answer correctly {RECENT_ANSWERS} times in a row to show the earlier success still holds")
         if not spaced:
-            need.append(f"all answers fall in {blocks} block of evidence (answers at least {SPACING_HOURS:.0f} hours apart start a new block); durable mastery needs {MIN_BLOCKS}: answer again on another day (from {ready_at.strftime('%Y-%m-%d %H:%M')} UTC)")
+            need.append(f"all answers fall in {blocks} block of evidence (answers at least {SPACING_HOURS:.0f} hours apart start a new block); durable mastery needs {MIN_BLOCKS}: answer again on another day (from {ready_at.strftime('%Y-%m-%d %H:%M') if ready_at else ''} UTC)")
         reason = "; ".join(need)
-    return {"p": round(p, 3), "low": round(low, 3), "high": round(high, 3), "posterior": {"model": "ability-grid", "version": MODEL_VERSION, **{k: round(v, 4) for k, v in posterior.items()}}, "p_mastered_ability": round(posterior["p_mastered_ability"], 3), "answers": n, "questions_correct": questions, "mastered": mastered, "recent_miss": recent_miss, "effective_answers": round(weight_total, 2), "accuracy_low": round(accuracy_low, 3), "reason": reason, **({"spaced_blocks": blocks, **({"spacing_ready_at": ready_at.strftime("%Y-%m-%dT%H:%M:%SZ")} if not spaced else {})} if timed else {})}
+    return {"p": round(p, 3), "low": round(low, 3), "high": round(high, 3), "posterior": {"model": "ability-grid", "version": MODEL_VERSION, **{k: round(v, 4) for k, v in posterior.items()}}, "p_mastered_ability": round(posterior["p_mastered_ability"], 3), "answers": n, "questions_correct": questions, "mastered": mastered, "recent_miss": recent_miss, "effective_answers": round(weight_total, 2), "accuracy_low": round(accuracy_low, 3), "reason": reason, **({"spaced_blocks": blocks, **({"spacing_ready_at": ready_at.strftime("%Y-%m-%dT%H:%M:%SZ") if ready_at else None} if not spaced else {})} if timed else {})}
 
 
 _CONFIDENCE_OF_CODE = {"l": "low", "m": "medium", "h": "high"}
@@ -355,7 +359,7 @@ def calibration(attempts):
     if not graded:
         return None
     score = sum((CONFIDENCE_P.get(a.get("confidence"), 0.65) - bool(a["correct"])) ** 2 for a in graded) / len(graded)
-    levels = {}
+    levels: dict[str, Any] = {}
     for a in graded:
         level = levels.setdefault(a.get("confidence") if a.get("confidence") in CONFIDENCE_P else "medium", {"answers": 0, "correct": 0})
         level["answers"] += 1

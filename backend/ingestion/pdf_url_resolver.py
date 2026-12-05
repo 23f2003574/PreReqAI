@@ -59,6 +59,7 @@ def pinned_fetch(scheme, address, port, host, target, timeout):
     import urllib3
 
     wait = urllib3.Timeout(connect=timeout, read=timeout)
+    pool: urllib3.HTTPConnectionPool
     if scheme == "https":
         pool = urllib3.HTTPSConnectionPool(address, port=port, timeout=wait, retries=False, cert_reqs="CERT_REQUIRED",
                                            assert_hostname=host, server_hostname=host)
@@ -121,6 +122,7 @@ class PdfUrlResolver(ArxivResolver):
                     failure = error
             if reply is None:
                 self._raise_network(failure)
+            assert reply is not None
             status, headers, chunks, close = reply
             try:
                 if status in REDIRECT_STATUSES:

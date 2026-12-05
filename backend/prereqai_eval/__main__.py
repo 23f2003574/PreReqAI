@@ -1,4 +1,5 @@
 """python -m backend.prereqai_eval [--pdf | --benchmark [--manifest FILE] | --approve FILE --reviewer NAME | --fixtures FILE] [--json]"""
+from typing import Any
 import argparse
 import json
 from pathlib import Path
@@ -78,7 +79,7 @@ def main(argv=None):
                 print(f"reviewer key for {args.issue_key} (shown once, keep it private): {review.issue_key(args.issue_key)}")
                 return 0
             if args.review_export:
-                flags = {}
+                flags: dict[str, Any] = {}
                 for path in args.flags:
                     for entry in json.loads(Path(path).read_text(encoding="utf-8")).get("flags", []):
                         flags[entry.get("question_id")] = flags.get(entry.get("question_id"), 0) + 1

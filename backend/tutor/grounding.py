@@ -1,6 +1,7 @@
 """Deterministic grounding checks for a model-written tutor answer: the answer must cite the evidence passages it was given, every cited passage id
 and quotation must match the stored passage exactly, and no number in the answer may come from nowhere. Nothing here calls a model; a citation is
 never trusted because the model supplied it."""
+from typing import Any
 import json
 import re
 
@@ -84,7 +85,8 @@ def select_evidence(paper, concept_names, question=None):
     """The evidence passages (see backend.evidence) for a question: for the concepts it names at most PER_CONCEPT each and, when it names none or they have too little, sentences
     found by their words (search_evidence); MAX_EVIDENCE in all, none repeated. Every passage is a stored, verifiable quotation."""
     found = build_evidence(paper, limit=PER_CONCEPT)
-    chosen, seen = [], set()
+    chosen: list[Any] = []
+    seen = set()
 
     def add(passages):
         for passage in passages:

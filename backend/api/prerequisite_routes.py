@@ -387,8 +387,9 @@ async def _submit_job(paper, source, known, studied, diagnostics, hours, plan_te
         if source is not None:
             outcome = _analyze_source(source, known, studied, diagnostics, hours)
             if isinstance(outcome, JSONResponse):  # a refused source: the body it would have been sent with
-                return outcome.status_code, json.loads(outcome.body)
+                return outcome.status_code, json.loads(bytes(outcome.body))
             return 200, _with_request_warnings(finish(outcome), plan_text)
+        assert staged is not None  # without a source, the request carried an upload
         outcome = _analyze_upload(staged, known, studied, diagnostics, hours)
         if outcome["status"] != SUCCESS:
             return HTTP_STATUS[outcome["status"]], outcome

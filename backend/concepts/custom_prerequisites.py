@@ -4,6 +4,7 @@ A sentence proposes "custom concept X needs Y" when a cue stands between the two
 "X is defined in terms of Y", "X is a variant / generalisation / special case of Y". X must be a confirmed custom concept and Y a registry concept or subject the planner has study hours for; X is the
 nearest mention before the cue and Y the nearest after it, each within MAX_GAP characters, so a sentence naming several concepts is not guessed at (the cue must be directly between them).
 Every proposal carries the complete sentence, its page and section. Nothing is stored or planned from a proposal: the learner confirms it (custom_concepts.add_prerequisite)."""
+from typing import Any
 import re
 
 MAX_GAP = 40
@@ -16,7 +17,8 @@ _BACK = re.compile(r"^\s*(?:\d+\.?\s*)?(?:references|bibliography|acknowledg|app
 
 def _mentions(sentence, terms):
     """[(start, end, canonical)] of every whole-word mention of the terms ({term: canonical}), longest terms first so a longer name is not read as a shorter one inside it."""
-    found, taken = [], []
+    found = []
+    taken: list[Any] = []
     for term in sorted(terms, key=len, reverse=True):
         for match in re.finditer(r"(?<![A-Za-z0-9])" + re.escape(term) + r"s?(?![A-Za-z0-9])", sentence, re.IGNORECASE):
             if not any(match.start() < end and start < match.end() for start, end in taken):

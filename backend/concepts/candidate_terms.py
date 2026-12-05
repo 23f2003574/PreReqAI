@@ -5,6 +5,7 @@ Two kinds of evidence, in the paper's own words: a DEFINITION (the paper abbrevi
 word). Each candidate carries the sentence that shows it, its page and section, how often it is mentioned, and why it was proposed; candidates are ranked by definition first, then
 spread and frequency, and phrases the registry already knows (by name or alias) are dropped. Nothing here enters the prerequisite graph: a confirmed concept is detected like any other but has no
 prerequisite rules, which PreReqAI reports as unsupported rather than as needing nothing."""
+from typing import Any
 import re
 
 MIN_MENTIONS, MIN_PARAGRAPHS, MAX_CANDIDATES = 3, 2, 20
@@ -128,7 +129,7 @@ def find(paper, known=None, limit=MAX_CANDIDATES):
     """[{term, score, reason, mentions, sentence, page_number, section}] ranked best first, at most `limit`. `known`: lower-case terms to leave out (default: the registry)."""
     known = _known_terms() if known is None else known
     paragraphs = [p for p in getattr(paper, "paragraphs", []) if not _BACK.match(p.section_title or "")]
-    found = {}
+    found: dict[str, Any] = {}
 
     def add(term, reason, weight, sentence, paragraph, acronym=None):
         term = " ".join(term.split())
@@ -159,7 +160,8 @@ def find(paper, known=None, limit=MAX_CANDIDATES):
             for match in _DEFINED.finditer(sentence):
                 add(match.group(1), "defined by the paper", 3, sentence, paragraph)
     text = [(p, " ".join((p.content or "").lower().replace("­", "").split())) for p in paragraphs]
-    counts, spread = {}, {}
+    counts: dict[str, Any] = {}
+    spread: dict[str, Any] = {}
     for position, (paragraph, lowered) in enumerate(text):
         for chunk in re.split(r"[.,;:!?()\[\]\"\u201c\u201d]", lowered):  # a phrase never runs across punctuation, so it is a real substring of the paragraph
             words = chunk.split()
@@ -234,7 +236,7 @@ def _within(part, whole):
 def merge_variants(ranked):
     """One candidate per term: spellings that normalise alike (plural and singular, hyphen or space: "reward function", "reward functions") are one term. The merged candidate keeps the best-scored spelling's
     sentence and page, the highest score and mention count (a singular's count already includes its plural as a substring, so counts are not added), every reason once, and lists the other spellings as `variants`."""
-    groups = {}
+    groups: dict[str, Any] = {}
     for item in ranked:
         groups.setdefault(_norm(item["term"]), []).append(item)
     merged = []

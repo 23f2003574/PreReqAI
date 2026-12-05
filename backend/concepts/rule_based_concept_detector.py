@@ -368,7 +368,7 @@ def _section_mentions(paper):
     found = {}
     whole = body_text(paper)  # the evidence an ambiguous concept's mentions in a section are judged against
     for title in titles:
-        part = Paper(source_path=getattr(paper, "source_path", ""), metadata=None)
+        part = Paper(source_path=getattr(paper, "source_path", ""), metadata=None)  # type: ignore[arg-type]  # fixtures and tests build a Paper before its metadata is known
         part.paragraphs = [p for p in paper.paragraphs if (p.section_title or "") == title]
         concepts = {c.name: c.occurrences for c in RuleBasedConceptDetector().detect(part, context_text=whole).concepts}
         subjects = {name: count for name, count in subject_mentions(part).items() if count}

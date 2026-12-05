@@ -9,6 +9,7 @@ A reference is matched by the first of these that finds exactly one analysed pap
 contains the paper's arXiv identifier, version ignored, as "arXiv:1706.03762", "arxiv.org/abs/1706.03762", "arxiv.org/pdf/1706.03762.pdf" or the DOI form "10.48550/arXiv.1706.03762"), "title" (above) and "author_year_title" (it names the paper's first author's surname, a year within one of the paper's, and at least
 MIN_TITLE_SHARE of the paper's content words of its title, four of them at least: for a reference that abbreviates or rewords the title). A method that finds two or more papers makes the reference
 AMBIGUOUS: it is listed and never used, and no later method is tried. A paper is "unmatchable" only when it has neither a usable title nor an identifier."""
+from typing import Any
 import re
 
 MIN_TITLE_WORDS, MIN_TITLE_CHARS = 3, 15
@@ -98,7 +99,7 @@ def find_links(views, sessions):
 def citation_cycles(links):
     """The groups of papers that cite each other in a circle, of any length: [[session ids sorted]] sorted, one group per set of papers that can each reach every other by following links
     (A cites B and B cites A, but also A cites B, B cites C, C cites A). A paper outside every circle is in no group."""
-    after = {}
+    after: dict[str, Any] = {}
     for link in links:
         after.setdefault(link["citing"], set()).add(link["cited"])
 
@@ -134,7 +135,8 @@ def shared_references(sessions):
     """References two or more of the papers have in common, each listed once: [{reference, papers: [session ids]}], and the totals {"total": entries across papers, "unique": distinct references}.
     Entries are the same reference when their normalised text is equal or nearly equal (see `_same_reference`); only references of at least MIN_SHARED_CHARS characters are reported as shared
     (a short entry is too easily a different work), and a short entry is counted once however many papers list it."""
-    clusters, total = [], 0
+    clusters: list[Any] = []
+    total = 0
     for session in sessions:
         for _, plain, raw in _entries(session):
             total += 1

@@ -5,6 +5,7 @@ citations of it are checked exactly as before (backend/tutor/grounding.verify). 
 `MIN_LEXICAL`, adds BM25 passages (best first) that pass a conservative gate: they must match at least MIN_TERMS distinct query terms (one when the query has just one) and reach MIN_RELATIVE of
 the best score. A question with no usable terms, or a paper with no quotable sentence, retrieves nothing. BM25 uses k1=1.5, b=0.75 over stemmed content terms; sentences in instructional sections
 (Background, Method...) are weighted ROLE_WEIGHT["instructional"], related-work sentences less; the weights break ties and nudge, they never admit a sentence with no matching term."""
+from typing import Any
 import math
 import re
 import weakref
@@ -63,7 +64,7 @@ def _index(paper):
     candidates = quotable_sentences(paper)
     docs = [_tokens(sentence) for _, _, _, _, sentence, _ in candidates]
     sets = [set(doc) for doc in docs]
-    frequency = {}
+    frequency: dict[str, Any] = {}
     for terms in sets:
         for term in terms:
             frequency[term] = frequency.get(term, 0) + 1
@@ -143,7 +144,8 @@ def _alias_terms(question, query):
 def _feedback_terms(index, ranked, query, weights):
     """Pseudo-relevance feedback, bounded: the terms (not already in the query) that occur in at least two of the best FEEDBACK_DOCS passages and are rare in the paper, most distinctive first, at most FEEDBACK_TERMS: {term: FEEDBACK_WEIGHT}.
     They only re-weigh passages that already match an original query term; they never admit one."""
-    total, counts = len(index["docs"]), {}
+    total = len(index["docs"])
+    counts: dict[str, Any] = {}
     for position in ranked[:FEEDBACK_DOCS]:
         for term in index["sets"][position]:
             if term not in query and term not in weights and len(term) >= RARE_MIN_CHARS:
@@ -238,7 +240,8 @@ def hybrid_search(paper, question, limit=4):
 
     lexical = list(search_evidence(paper, question, limit * POOL))
     statistical = bm25_search(paper, question, limit * POOL)
-    scores, passages = {}, {}
+    scores: dict[str, Any] = {}
+    passages: dict[str, Any] = {}
     for weight, ranking in ((1.0, lexical), (BM25_WEIGHT, statistical)):
         for rank, passage in enumerate(ranking, start=1):
             identifier = passage["passage_id"]

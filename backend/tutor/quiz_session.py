@@ -2,6 +2,7 @@
 mastery summary, all kept on the learning session. Deterministic: the next question depends only on the session's own attempts. The
 text-based quiz of the tutor ("Quiz me on Softmax") is separate and unchanged."""
 
+from typing import Any
 import re
 
 from backend.tutor import provenance
@@ -141,7 +142,7 @@ def next_question(session, concept=None):
         topics = _paper_topics(session)
         if not topics:
             raise QuizError("unsupported", "None of this paper's concepts has practice questions.", "Try the text quiz or another paper.")
-    taken = {}
+    taken: dict[str, Any] = {}
     for attempt in _attempts(session):
         taken[attempt["question_id"]] = taken.get(attempt["question_id"], 0) + 1
     if concept is None:
@@ -192,7 +193,8 @@ def progress(session):
     """{"attempts", "concepts": [{concept, attempts, knew, missed, mastery, status}]} for the concepts attempted so far, by name.
     mastery is the share of attempts that were "knew". status: "mastered" after MASTERY_STREAK "knew" in a row, "progressing" when the
     latest attempt was "knew", "needs_practice" when it was "missed"."""
-    by_concept, questions = {}, {}
+    by_concept: dict[str, Any] = {}
+    questions: dict[str, Any] = {}
     for attempt in _attempts(session):
         by_concept.setdefault(attempt["concept"], []).append(attempt["outcome"])
         questions.setdefault(attempt["concept"], []).append(attempt["question_id"])
@@ -232,7 +234,7 @@ def known_suggestions(session, mastered=None, dismissed=()):
     mastery and the plan are not changed."""
     paper = getattr(session, "paper", None)
     planned = {item.concept for item in getattr(paper, "study_progress", []) if not item.completed}
-    knew_on = {}
+    knew_on: dict[str, Any] = {}
     for attempt in _attempts(session):
         if attempt["outcome"] == "knew":
             knew_on.setdefault(attempt["concept"], set()).add(attempt["question_id"])

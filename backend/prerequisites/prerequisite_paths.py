@@ -9,6 +9,7 @@ with every concept that needs it, in an order that never places a subject before
 (it is listed under `excluded`; what it needs is still shown unless that is known or studied too). A cycle in the table is cut where it closes and
 reported, a rule that points at a subject without study hours is reported, and so is a concept of the paper that has no rule. Deterministic:
 the table and the paper's concept order decide everything."""
+from typing import Any
 from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner
 
 KNOWN_REASON = "Already known (reported by the learner)"
@@ -24,7 +25,9 @@ def build_paths(paper, rules=None, hours=None):
     known = {item.concept for item in getattr(paper, "missing_prerequisites", []) if item.reason == KNOWN_REASON}
     resources = {item.concept: {"title": item.title, "provider": item.provider, "url": item.url, "estimated_hours": item.estimated_hours}
                  for item in getattr(paper, "learning_resources", [])}
-    problems, excluded, seen_problems = [], {}, set()
+    problems = []
+    excluded: dict[str, Any] = {}
+    seen_problems = set()
 
     def problem(text):
         if text not in seen_problems:
@@ -58,7 +61,8 @@ def build_paths(paper, rules=None, hours=None):
         visit(root, [root])
         return steps
 
-    paths, combined = [], {}
+    paths = []
+    combined: dict[str, Any] = {}
     for concept in getattr(paper, "concepts", []):
         if not rules.get(concept.name):
             if concept.name not in rules:

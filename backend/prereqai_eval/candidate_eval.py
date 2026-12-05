@@ -2,6 +2,7 @@
 
 A returned candidate counts as genuine only when it is labelled `term`; one with no label counts as NOT genuine and is reported as unlabelled, so a missing label can only lower the score. The rules were developed on the development papers (DPO, Mixtral,
 Chain-of-Thought) and the held-out papers (GQA, Mistral 7B, Constitutional AI) are reported apart. Recall is the share of the labelled genuine terms the wording filter still accepts (`candidate_terms.accepts`)."""
+from typing import Any
 import json
 from pathlib import Path
 
@@ -12,7 +13,7 @@ HELD_OUT = ("gqa", "mistral-7b", "constitutional-ai")
 
 def labels(path=LABELS):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    merged = {}
+    merged: dict[str, Any] = {}
     for section in ("papers", "papers_returned"):
         for paper, terms in data.get(section, {}).items():
             merged.setdefault(paper, {}).update({term.lower(): label for term, label in terms.items()})

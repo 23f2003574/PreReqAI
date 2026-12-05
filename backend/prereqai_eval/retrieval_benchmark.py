@@ -1,3 +1,4 @@
+from typing import Any
 """A question-to-passage retrieval benchmark made from the evidence PreReqAI already verified, and the measure of the lexical search against the hybrid (lexical plus BM25).
 
 For each of a paper's top evidence passages (one per concept, at most MAX_PER_PAPER) a question is written from the passage's own distinctive words: its QUESTION_TERMS rarest content words
@@ -17,13 +18,13 @@ def make_questions(paper):
     from backend.session.context_retriever import _terms
 
     candidates = [sentence for *_, sentence, _ in quotable_sentences(paper)]
-    document = {}
+    document: dict[str, Any] = {}
     for sentence in candidates:
         for term in set(_terms(sentence)):
             document[term] = document.get(term, 0) + 1
     aliases = {c.name: c for c in ConceptRegistry(custom=True).all()}
     named = {t for c in aliases.values() for term in (c.name, *c.aliases) for t in _terms(term)}  # no question may name a concept, whichever concept it is
-    questions = []
+    questions: list[Any] = []
     for name, passages in build_evidence(paper).items():
         if len(questions) >= MAX_PER_PAPER or name not in aliases:
             continue
@@ -53,7 +54,8 @@ def evaluate(papers, searches=None, k=K):
 
     searches = searches or {"lexical": search_evidence, "hybrid": hybrid_search}
     total, hits, verified, returned, answered = 0, dict.fromkeys(searches, 0), dict.fromkeys(searches, 0), dict.fromkeys(searches, 0), dict.fromkeys(searches, 0)
-    styles, style_hits = {}, {name: {} for name in searches}
+    styles: dict[str, Any] = {}
+    style_hits: dict[str, dict[str, Any]] = {name: {} for name in searches}
     for paper in papers:
         for item in make_questions(paper):
             total += 1

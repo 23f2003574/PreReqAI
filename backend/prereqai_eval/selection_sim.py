@@ -4,6 +4,7 @@ A learner has six concepts of one paper, each known or not, with the prerequisit
 Answers are given one a day. A concept is DECIDED, for good, the first time its mastery estimate says mastered, or clearly not known (at most 0.15 after 4 answers), or a concept it builds on is clearly not known (it cannot be mastered yet). The run ends when every concept is decided; the
 number of answers it took is the measure. The old policy (the least practised concept, then fewest "knew", then name) is kept here as `legacy_policy` for the comparison. This is a simulation with its own assumptions (the dependency is enforced, answer chances are fixed): it measures the
 policy's design, not real learners."""
+from typing import Any
 import random
 from datetime import datetime, timedelta, timezone
 from statistics import median
@@ -28,7 +29,7 @@ def legacy_policy(session):
     """The concept the earlier policy chose: the fewest attempts, then the fewest "knew", then the name; and its least-asked question."""
     progress = {entry["concept"]: entry for entry in quiz_session.progress(session)["concepts"]}
     chosen = min(CONCEPTS, key=lambda name: (progress.get(name, {}).get("attempts", 0), progress.get(name, {}).get("knew", 0), name))
-    taken = {}
+    taken: dict[str, Any] = {}
     for attempt in session.quiz_attempts:
         taken[attempt["question_id"]] = taken.get(attempt["question_id"], 0) + 1
     last = session.quiz_attempts[-1]["question_id"] if session.quiz_attempts else None
@@ -39,7 +40,8 @@ def legacy_policy(session):
 def _knowledge(rng):
     from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner as Planner
 
-    needs, known = Planner._needs(), {}
+    needs = Planner._needs()
+    known: dict[str, Any] = {}
     for name in CONCEPTS:  # the order of CONCEPTS lists the foundations first, so a concept's prerequisites are decided before it
         base = rng.random() < 0.55
         known[name] = base and all(known.get(n, True) for n in Planner._closure(name, needs) if n in CONCEPTS)
@@ -67,7 +69,10 @@ def _latch(session, latched, propagate=False):
 def run_learner(policy, seed):
     """(answers taken until every concept was decided, [concepts decided wrongly], repeats while an unasked question of an undecided concept existed)."""
     rng = random.Random(seed)
-    known, session, repeats, latched = _knowledge(rng), _session(seed), 0, {}
+    known = _knowledge(rng)
+    session = _session(seed)
+    repeats = 0
+    latched: dict[str, Any] = {}
     previous, quiz_session.PROPAGATE = quiz_session.PROPAGATE, policy == "graph"
     try:
         return _run(policy, rng, known, session, repeats, latched)

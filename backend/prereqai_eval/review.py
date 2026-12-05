@@ -7,6 +7,7 @@ This module is the mechanism for that check, not the check: `export_sheet` write
 * disputed: humans disagree (reported with each reviewer's label). An AI reviewer's decision is recorded (kind "ai") and counted nowhere: it can never promote an item. The original AI label is never changed; the consensus is stored beside it.
 Cohen's kappa is reported for every pair of human reviewers over the items both decided. Reviews live in reviews/<label set>.json (append-only per reviewer: a later import by the same reviewer replaces their label and keeps the
 earlier one in `history`). Reviewer tests in this repository use synthetic reviewers and prove only that the mechanism works; today no item has a human review, and every report says so."""
+from typing import Any
 import hashlib
 import json
 import secrets
@@ -186,7 +187,7 @@ def priority_order(label_set, folder=None, flags=None):
     * reported: learners reported the question (`flags`: {question id: reports}) or, for the quiz, an item analysis flagged it.
     Items two or more independent humans agree on are left out. The ranking is deterministic: score, then id."""
     found = items(label_set)
-    sizes = {}
+    sizes: dict[str, Any] = {}
     for item in found:
         sizes[_unit(item)] = sizes.get(_unit(item), 0) + 1
     biggest = max((1 / n for n in sizes.values()), default=1)
@@ -350,7 +351,8 @@ def summarize(label_set, folder=None):
     store = load_store(label_set, folder)["items"]
     counts = {"ai_written_unreviewed": 0, "human_single": 0, "human_reviewed": 0, "disputed": 0}
     agree = reviewed = 0
-    disputes, by_reviewer = [], {}
+    disputes = []
+    by_reviewer: dict[str, Any] = {}
     for item_id, item in everything.items():
         entry = store.get(item_id) or {"ai_label": item["ai_label"], "reviews": []}
         status, consensus = _status(entry)
