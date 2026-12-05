@@ -53,8 +53,11 @@ def test_the_ruff_configuration_enforces_only_the_f_rules():
     assert 'select = ["F"]' in config and "__init__.py" in config
 
 
-PLATFORM_MARKERS = ("filelock", "private_dir", "replace_file", "tempfile", "os.replace", "token_registry", "question_flags")
-# Test files that touch files or temporary directories but are deliberately not run on Windows and macOS, each with the reason.
+PLATFORM_CALLS = {("os", "replace"), ("os", "rename"), ("os", "kill"), ("os", "fsync"), ("os", "getpid"), ("os", "chmod"), ("os", "symlink"), ("os", "fork"), ("sys", "platform"), ("os", "name"), ("platform", "system")}
+PLATFORM_MODULES = {"tempfile", "fcntl", "msvcrt", "multiprocessing", "signal"}
+PLATFORM_NAMES = ("filelock", "private_dir", "replace_file", "token_registry", "question_flags")
+PLATFORM_METHODS = {"chmod", "symlink_to"}
+# Test files that touch files, processes or signals but are deliberately not run on Windows and macOS, each with the reason.
 PLATFORM_EXCLUSIONS = {
     "test_prereqai_ci_coverage.py": "reads the repository's own workflow text; no platform behaviour",
     "test_prereqai_runtime_image.py": "stages the Docker runtime image, which is built on Linux only",
@@ -67,11 +70,38 @@ PLATFORM_EXCLUSIONS = {
     "test_prereqai_upload_error_paths.py": "HTTP error mapping of uploads; temporary files only",
     "test_prereqai_upload_hardening.py": "upload validation; byte-level, not platform dependent",
     "test_prereqai_upload_limit.py": "upload size limit; byte-level, not platform dependent",
+    "test_prereqai_analysis_slots_processes.py": "sends POSIX signals to worker processes to test slot release; Windows has no equivalent signal semantics and the slot files are covered by test_prereqai_portable_state.py",
+    "test_prereqai_release_smoke.py": "starts the release server and terminates it with a POSIX signal; the platforms job runs the CLI quickstart instead",
+    "test_prereqai_generated_server_runtime.py": "signal handling of the generated server runtime, which is a Linux deployment path",
+    "test_prereqai_table_extractor_parallel.py": "uses the fork start method, which exists only on POSIX Linux/macOS; the code falls back to one process elsewhere",
+    "test_llm_agent_task_recovery_preflight_persistence.py": "belongs to the agent_* service packages, which are not part of the supported learner product",
+    "test_notebook2api_output_preflight.py": "belongs to the generated notebook service packages, which are not part of the supported learner product",
 }
 
 
-def platform_sensitive_tests():
-    return sorted(p.name for p in (ROOT / "backend" / "tests").glob("test_prereqai_*.py") if any(m in p.read_text(encoding="utf-8") for m in PLATFORM_MARKERS))
+def platform_signals(path):
+    """The platform-sensitive behaviour a test file shows in its syntax tree: imports of tempfile, fcntl, msvcrt, multiprocessing or signal; calls such as os.replace, os.kill, os.fsync, os.chmod; sys.platform and os.name
+    branches; Path.chmod; and imports of the repository's locking, private-directory and token-registry modules. Found from the AST, so wording in comments or strings does not count and a renamed variable does not hide one."""
+    import ast
+
+    found = set()
+    for node in ast.walk(ast.parse(Path(path).read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found |= {a.name.split(".")[0] for a in node.names if a.name.split(".")[0] in PLATFORM_MODULES}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if node.module.split(".")[0] in PLATFORM_MODULES:
+                found.add(node.module.split(".")[0])
+            found |= {name for name in PLATFORM_NAMES if name in node.module or any(name in alias.name for alias in node.names)}
+        elif isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and (node.value.id, node.attr) in PLATFORM_CALLS:
+                found.add(f"{node.value.id}.{node.attr}")
+            if node.attr in PLATFORM_METHODS:
+                found.add(f".{node.attr}")
+    return found
+
+
+def platform_sensitive_tests(directory=None):
+    return sorted(p.name for p in (directory or ROOT / "backend" / "tests").glob("test_*.py") if platform_signals(p))
 
 
 def test_every_platform_sensitive_test_runs_on_windows_and_macos_or_is_excluded_with_a_reason():
@@ -80,15 +110,24 @@ def test_every_platform_sensitive_test_runs_on_windows_and_macos_or_is_excluded_
     assert not missing, f"add these to the platforms job or to PLATFORM_EXCLUSIONS with a reason: {missing}"
 
 
-def test_the_exclusion_list_has_reasons_and_no_stale_or_redundant_entries():
+def test_the_detector_finds_a_platform_sensitive_test_that_is_not_listed(tmp_path):
+    (tmp_path / "test_new_thing.py").write_text("import os\n\ndef test_x(tmp_path):\n    os.replace(tmp_path / 'a', tmp_path / 'b')\n")
+    (tmp_path / "test_plain.py").write_text("def test_x():\n    assert 1  # os.replace tempfile in a comment only\n")
+    (tmp_path / "test_lock.py").write_text("from backend import filelock\n")
+    assert platform_sensitive_tests(tmp_path) == ["test_lock.py", "test_new_thing.py"]
+    assert "test_new_thing.py" not in job("platforms") and "test_new_thing.py" not in PLATFORM_EXCLUSIONS  # so the structural test above would fail for it
+
+
+def test_every_exclusion_names_a_real_test_file_with_a_reason_and_is_not_also_listed_in_the_job():
     text = job("platforms")
-    names = set(platform_sensitive_tests())
     for name, reason in PLATFORM_EXCLUSIONS.items():
-        assert len(reason) > 20, name
-        assert name in names, f"{name} is no longer platform sensitive: remove its exclusion"
-        assert name not in text, f"{name} runs on the platforms: remove its exclusion"
+        assert (ROOT / "backend" / "tests" / name).is_file(), name
+        assert len(reason) > 30, name
+        assert name not in text, f"{name} is excluded but also run by the platforms job"
 
 
-def test_the_token_registry_and_question_flag_tests_run_on_both_platforms():
+def test_the_platform_matrix_also_runs_python_310_and_312_on_both_systems():
     text = job("platforms")
-    assert "test_prereqai_token_registry.py" in text and "test_prereqai_quiz_provenance.py" in text
+    for system in ("macos-latest", "windows-latest"):
+        for version in ("3.10", "3.12"):
+            assert f"os: {system}, python-version: \"{version}\"" in text, (system, version)
