@@ -59,6 +59,12 @@ class PaperReadinessEngine:
             if progress.concept not in optional
         ]
 
+        if not required:  # nothing is marked essential: every step stays required, so an unstudied plan is never "ready"
+
+            optional = set()
+
+            required = list(paper.study_progress)
+
         optional_left = sum(
             not progress.completed for progress in paper.study_progress
             if progress.concept in optional

@@ -25,3 +25,11 @@ def test_missing_essential_step_still_blocks():
     blocked = _paper(False, True)
     assert blocked.ready_to_read is False and blocked.progress_percent == 50
     assert blocked.optional_remaining == 0
+
+
+def test_a_plan_with_no_essential_step_keeps_every_step_required():
+    paper = Paper(source_path="p.pdf", metadata=None)
+    paper.prerequisites = [Prerequisite("Graphs", "r", 0.3, importance="supporting")]
+    paper.study_progress.append(StudyProgress("Graphs", False, 0))
+    readiness = PaperReadinessEngine().evaluate(paper).readiness
+    assert readiness.ready_to_read is False and readiness.optional_remaining == 0
