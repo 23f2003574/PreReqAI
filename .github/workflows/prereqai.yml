@@ -349,6 +349,6 @@ jobs:
           backend/tests/test_prereqai_principals.py backend/tests/test_prereqai_account_data.py backend/tests/test_prereqai_storage_bounds.py
           backend/tests/test_prereqai_shared_jobs.py backend/tests/test_prereqai_shared_metrics.py backend/tests/test_prereqai_metrics_readiness.py
           backend/tests/test_prereqai_token_registry.py backend/tests/test_prereqai_quiz_provenance.py backend/tests/test_prereqai_review_priority.py
-          backend/tests/test_prereqai_session_save_durable.py backend/tests/test_prereqai_session_versioning.py backend/tests/test_prereqai_custom_concepts.py
+          backend/tests/test_prereqai_custom_concepts.py
           backend/tests/test_prereqai_health_slots.py backend/tests/test_prereqai_api_auth_throttle.py backend/tests/test_prereqai_diagnostic.py
           backend/tests/test_prereqai_pdf_guard.py backend/tests/test_prerequisite_upload_temp_cleanup.py

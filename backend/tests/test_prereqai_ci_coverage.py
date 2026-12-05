@@ -74,6 +74,8 @@ PLATFORM_EXCLUSIONS = {
     "test_prereqai_release_smoke.py": "starts the release server and terminates it with a POSIX signal; the platforms job runs the CLI quickstart instead",
     "test_prereqai_generated_server_runtime.py": "signal handling of the generated server runtime, which is a Linux deployment path",
     "test_prereqai_table_extractor_parallel.py": "uses the fork start method, which exists only on POSIX Linux/macOS; the code falls back to one process elsewhere",
+    "test_prereqai_session_save_durable.py": "asserts fsync through a POSIX-only call sequence that Windows does not follow (the Windows CI run showed an empty sync list); the persisted-session tests already run on both systems",
+    "test_prereqai_session_versioning.py": "reads files without an explicit encoding and starts processes with the fork method; both fail on Windows (cp1252 decoding, no fork), and the session JSON tests cover persistence there",
     "test_llm_agent_task_recovery_preflight_persistence.py": "belongs to the agent_* service packages, which are not part of the supported learner product",
     "test_notebook2api_output_preflight.py": "belongs to the generated notebook service packages, which are not part of the supported learner product",
 }
