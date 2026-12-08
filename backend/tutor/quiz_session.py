@@ -62,14 +62,14 @@ def _estimate(session, name):
 
 
 def _settled(estimate):
-    return estimate is not None and (estimate["mastered"] or (estimate["answers"] >= SETTLED_MIN_ANSWERS and estimate["p"] <= SETTLED_LOW_P))
+    return estimate is not None and (estimate["mastered"] or (estimate["answers"] >= SETTLED_MIN_ANSWERS and estimate.get("p_knows", estimate["p"]) <= SETTLED_LOW_P))
 
 
 def _wanted_level(estimate):
     """The difficulty most informative for what is known so far: Easy for a learner who looks weak, Hard for one who looks strong, Medium otherwise and without any answer."""
     if estimate is None:
         return "Medium"
-    return "Easy" if estimate["p"] < 0.4 else "Hard" if estimate["p"] > 0.7 else "Medium"
+    return "Easy" if estimate.get("p_knows", estimate["p"]) < 0.4 else "Hard" if estimate.get("p_knows", estimate["p"]) > 0.7 else "Medium"
 
 
 def _information(estimate):
@@ -80,7 +80,7 @@ def _information(estimate):
         return 1.0
     from backend import mastery_model
 
-    q = estimate["p"] * (1 - mastery_model.SLIP["medium"]) + (1 - estimate["p"]) * mastery_model.GUESS["medium"]
+    q = estimate.get("p_knows", estimate["p"]) * (1 - mastery_model.SLIP["medium"]) + (1 - estimate.get("p_knows", estimate["p"])) * mastery_model.GUESS["medium"]
     return -(q * log2(q) + (1 - q) * log2(1 - q))
 
 

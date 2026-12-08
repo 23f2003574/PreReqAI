@@ -46,7 +46,7 @@ def evidence_from_attempts(attempts):
 
     for concept, entry in found.items():  # the same estimate the profile uses, over this session's answers in the order they were given
         estimate = mastery_model.estimate_attempts(per_concept[concept])
-        entry.update({"p_mastery": estimate["p"], "mastery_low": estimate["low"], "mastery_high": estimate["high"], "p_mastered_ability": estimate.get("p_mastered_ability", 1.0), "mastered": estimate["mastered"], "spaced": estimate["timed"] and estimate["spaced_blocks"] >= mastery_model.MIN_BLOCKS})
+        entry.update({"p_mastery": estimate["p"], "p_knows": estimate["p_knows"], "mastery_low": estimate["low"], "mastery_high": estimate["high"], "p_mastered_ability": estimate.get("p_mastered_ability", 1.0), "mastered": estimate["mastered"], "spaced": estimate["timed"] and estimate["spaced_blocks"] >= mastery_model.MIN_BLOCKS})
     return found
 
 
@@ -60,7 +60,7 @@ def profile_evidence(quiz, now=None):
         if item["status"] != "mastered" or item.get("evidence") != "assessed":
             continue
         found[item["concept"]] = {"graded": item["graded_attempts"], "correct": item["graded_correct"], "distinct_correct": min(item["questions"], item["graded_correct"]), "high_confidence_wrong": item["high_confidence_wrong"],
-                                  "missed": [], "p_mastery": item["p_mastery"], "mastery_low": item["mastery_low"], "mastery_high": item["mastery_high"], "p_mastered_ability": item.get("p_mastered_ability", 1.0), "mastered": True, "spaced": item.get("spaced_blocks", 0) >= mastery_model.MIN_BLOCKS, "source": "profile"}
+                                  "missed": [], "p_mastery": item["p_mastery"], "p_knows": item.get("p_knows", item["p_mastery"]), "mastery_low": item["mastery_low"], "mastery_high": item["mastery_high"], "p_mastered_ability": item.get("p_mastered_ability", 1.0), "mastered": True, "spaced": item.get("spaced_blocks", 0) >= mastery_model.MIN_BLOCKS, "source": "profile"}
     return found
 
 
@@ -127,15 +127,15 @@ def decide(concept, hours, evidence):
     if repeated:
         record, times = repeated[0]
         return "remediate", REMEDIATE_FACTOR, f"{summary}; you chose the same wrong idea {times} times (\"{record['text']}\"; {record['remediation']}): more time is planned and its correction is listed first (a hypothesis from your choices, written by an AI and not human-reviewed)."
-    if evidence["high_confidence_wrong"] >= 2 or (graded >= 2 and accuracy <= REMEDIATE_ACCURACY and evidence.get("p_mastery", 0.0) < REMEDIATE_P):
+    if evidence["high_confidence_wrong"] >= 2 or (graded >= 2 and accuracy <= REMEDIATE_ACCURACY and evidence.get("p_knows", evidence.get("p_mastery", 0.0)) < REMEDIATE_P):
         why = f"{summary}" + (f", {evidence['high_confidence_wrong']} of the misses with high confidence" if evidence["high_confidence_wrong"] else "")
         return "remediate", REMEDIATE_FACTOR, f"{why}: more time is planned and the questions you missed are listed to review."
     if str(concept).startswith("Math: ") and evidence.get("mastered") and evidence.get("spaced"):  # a mathematical skill the learner has demonstrated (see math_plan.py): the step can be skipped
-        return "skip", 0.0, f"{summary}, estimated {evidence['p_mastery']:.2f} probability of knowing it: mastery is demonstrated, so this step can be skipped (reject to study it anyway)."
+        return "skip", 0.0, f"{summary}, estimated ability {evidence['p_mastery']:.2f}: mastery is demonstrated, so this step can be skipped (reject to study it anyway)."
     if graded >= MIN_GRADED and evidence["distinct_correct"] >= MIN_DISTINCT and accuracy >= COMPRESS_ACCURACY and not evidence["high_confidence_wrong"] \
             and evidence.get("p_mastered_ability", 1.0) >= COMPRESS_ABILITY:
         return "compress", COMPRESS_FACTOR, f"{summary} across {evidence['distinct_correct']} different questions: a short refresher is planned instead of the full study time."
-    return "keep", 1.0, f"{summary}{' (estimated probability of knowing it ' + format(evidence['p_mastery'], '.2f') + ', at least ' + format(evidence['mastery_low'], '.2f') + ')' if 'p_mastery' in evidence else ''}: not yet enough to change the plan (compressing needs {MIN_GRADED} answers on {MIN_DISTINCT} questions at {int(COMPRESS_ACCURACY * 100)}%)."
+    return "keep", 1.0, f"{summary}{' (estimated ability ' + format(evidence['p_mastery'], '.2f') + ', 90% interval ' + format(evidence['mastery_low'], '.2f') + '-' + format(evidence['mastery_high'], '.2f') + ')' if 'p_mastery' in evidence else ''}: not yet enough to change the plan (compressing needs {MIN_GRADED} answers on {MIN_DISTINCT} questions at {int(COMPRESS_ACCURACY * 100)}%)."
 
 
 def propose(report, attempts, overrides=None, calendar=None, profile=None, now=None):

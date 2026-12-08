@@ -12,7 +12,7 @@ def answers(*flags, confidence="medium"):
 
 def test_three_lucky_guesses_are_not_mastery_and_four_answers_on_two_questions_are():
     three, four = m.estimate(answers(True, True, True)), m.estimate(answers(True, True, True, True, True, True))
-    assert three["mastered"] is False and "at least 4" in three["reason"] and three["p"] > 0.9
+    assert three["mastered"] is False and "at least 4" in three["reason"] and three["p_knows"] > 0.9
     assert four["mastered"] is True and four["p_mastered_ability"] >= m.MASTERED_ABILITY_P and four["questions_correct"] == 2
 
 
@@ -21,10 +21,10 @@ def test_one_question_answered_correctly_many_times_is_practice_not_mastery():
 
 
 def test_repeated_confident_wrong_answers_lower_the_estimate_more_than_unsure_ones():
-    start = m.estimate(answers(True, True))["p"]
+    start = m.estimate(answers(True, True))["p_knows"]
     base = answers(True, True)
     sure, unsure = m.estimate(base + [(False, "high", "a"), (False, "high", "b")]), m.estimate(base + [(False, "low", "a"), (False, "low", "b")])
-    assert sure["p"] < unsure["p"] < start and sure["p"] < 0.1
+    assert sure["p_knows"] < unsure["p_knows"] < start and sure["p_knows"] < 0.1
 
 
 def test_recovery_after_confident_misses_needs_more_evidence_than_a_clean_run():
@@ -35,12 +35,12 @@ def test_recovery_after_confident_misses_needs_more_evidence_than_a_clean_run():
 def test_two_confident_misses_block_mastery_even_after_a_long_recovery():
     run = [(False, "high", "a"), (True, "medium", "a"), (True, "medium", "b"), (True, "medium", "a"), (False, "high", "b")] + [(True, "medium", f"r{n}") for n in range(8)]  # eight different questions: repeats of one question would count for less
     estimate = m.estimate(run)
-    assert estimate["p"] > 0.95 and estimate["mastered"] is False and "confidently wrong" in estimate["reason"]
+    assert estimate["p_knows"] > 0.95 and estimate["mastered"] is False and "confidently wrong" in estimate["reason"]
 
 
 def test_the_estimate_is_deterministic_and_explains_itself():
     first = m.estimate(answers(True, False, True, True))
-    assert first == m.estimate(answers(True, False, True, True)) and first["reason"] and 0 <= first["low"] <= first["p"] <= first["high"] <= 1
+    assert first == m.estimate(answers(True, False, True, True)) and first["reason"] and 0 <= first["low"] <= first["p_knows"] <= first["high"] <= 1
     assert m.estimate([]) is None
 
 
@@ -69,7 +69,7 @@ def quiz(*rows):
 def test_profile_mastery_uses_the_estimate_and_old_profiles_load_unchanged():
     graded = {"graded_attempts": 3, "graded_correct": 3, "graded_streak": 3}
     item = mastery_on_day_3(quiz(("Calculus", 1, 3, 3, 3, graded), ("Calculus", 2, 3, 3, 3, graded)))[0]
-    assert item["status"] == "mastered" and item["p_mastery"] >= 0.95 and item["p_mastered_ability"] >= m.MASTERED_ABILITY_P and item["mastery_reason"]
+    assert item["status"] == "mastered" and item["p_knows"] >= 0.95 and item["mastery_low"] <= item["p_mastery"] <= item["mastery_high"] and item["mastery_quantity"] == "ability" and item["p_mastered_ability"] >= m.MASTERED_ABILITY_P and item["mastery_reason"]
     three = mastery_on_day_3(quiz(("Calculus", 1, 2, 2, 2, graded), ("Calculus", 2, 1, 1, 1, {"graded_attempts": 1, "graded_correct": 1, "graded_streak": 1})))[0]
     assert three["status"] == "progressing"
     legacy = mastery_on_day_3(quiz(("Softmax", 1, 2, 2, 2, {}), ("Softmax", 2, 2, 2, 2, {})))[0]

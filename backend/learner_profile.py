@@ -443,7 +443,7 @@ def mastery(quiz, now=None):
         result.append({"concept": concept, "questions": len(entries), "attempts": sum(e["attempts"] for e in entries), "knew": sum(e["knew"] for e in entries),
                        "missed": sum(e["missed"] for e in entries), "status": status, "evidence": "assessed" if graded else "self_reported", "graded_attempts": graded,
                        "graded_correct": sum(e.get("graded_correct", 0) for e in entries), "high_confidence_wrong": confident_wrong, "last_seen": max(e["last_seen"] for e in entries),
-                       **({"p_mastery": estimate["p"], "mastery_low": estimate["low"], "mastery_high": estimate["high"], "p_mastered_ability": estimate.get("p_mastered_ability", 1.0), "mastery_reason": estimate["reason"]} if estimate else {}),
+                       **({"p_mastery": estimate["p"], "p_knows": estimate["p_knows"], "mastery_quantity": "ability", "mastery_low": estimate["low"], "mastery_high": estimate["high"], "p_mastered_ability": estimate.get("p_mastered_ability", 1.0), "mastery_reason": estimate["reason"]} if estimate else {}),
                        **({"spaced_blocks": estimate["spaced_blocks"]} if estimate and "spaced_blocks" in estimate else {}),
                        **({"spacing_ready_at": estimate["spacing_ready_at"]} if estimate and "spacing_ready_at" in estimate else {}),
                        **({"p_at_last_answer": estimate["p_at_last_answer"], "retention": estimate["retention"], "days_since_evidence": estimate["days_since_evidence"]} if estimate and "p_at_last_answer" in estimate else {}),
@@ -476,7 +476,7 @@ def describe_mastery(item):
     line = f"{item['concept']}: {item['status'].replace('_', ' ')} ({item['knew']} knew, {item['missed']} missed over {item['questions']} question(s))"
     if isinstance(item.get("p_mastery"), (int, float)):
         low, high = item.get("mastery_low", item["p_mastery"]), item.get("mastery_high", item["p_mastery"])
-        line += f"; estimated mastery {item['p_mastery']:.2f} (range {low:.2f}-{high:.2f}; a heuristic, not a calibrated probability)"
+        line += f"; estimated ability {item['p_mastery']:.2f} (90% interval {low:.2f}-{high:.2f}; a heuristic, not a calibrated probability)"
     if isinstance(item.get("days_since_evidence"), (int, float)):
         line += f"; last graded answer {'today' if item['days_since_evidence'] < 1 else format(item['days_since_evidence'], '.0f') + ' day(s) ago'}"
     why = item.get("refresh_reason") or item.get("mastery_reason")
@@ -646,7 +646,7 @@ def mastery_graph_view(rows):
     from backend import mastery_graph
     from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner as Planner
 
-    estimates: dict[str, Any] = {row["concept"]: {"p": row["p_mastery"], "mastered": row["status"] == "mastered", "answers": row.get("graded_attempts", 0)} for row in rows if row.get("p_mastery") is not None}
+    estimates: dict[str, Any] = {row["concept"]: {"p": row.get("p_knows", row["p_mastery"]), "mastered": row["status"] == "mastered", "answers": row.get("graded_attempts", 0)} for row in rows if row.get("p_mastery") is not None}
     needs_all = Planner._needs()
     needs = {name: sorted(Planner._closure(name, needs_all)) for name in estimates}
     for name in {need for found in needs.values() for need in found}:

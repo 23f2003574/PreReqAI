@@ -207,7 +207,7 @@ def estimate(answers, times=None, difficulties=None):
     answers = list(answers)
     if not answers:
         return None
-    p = PRIOR
+    p_knows = PRIOR
     seen: dict[str, Any] = {}
     per_question: dict[str, Any] = {}
     items = []
@@ -217,7 +217,7 @@ def estimate(answers, times=None, difficulties=None):
         seen[question] = seen.get(question, 0) + 1
         weight = REPEAT_WEIGHT ** (seen[question] - 1)  # evidence of a question already answered counts less (a partial update toward the full one)
         items.append((correct, *guess_slip(confidence, level or "Medium", space), weight))
-        p, per_question[question] = p + weight * (update(p, correct, confidence, level or "Medium", space) - p), per_question.get(question, 0.0) + weight
+        p_knows, per_question[question] = p_knows + weight * (update(p_knows, correct, confidence, level or "Medium", space) - p_knows), per_question.get(question, 0.0) + weight
     weight_total = sum(min(QUESTION_CAP, value) for value in per_question.values())
     n = len(answers)
     posterior = ability_posterior(items)
@@ -236,13 +236,13 @@ def estimate(answers, times=None, difficulties=None):
     accurate = (right == n and wilson_lower(run, run) >= PERFECT_LOWER) or accuracy_low >= ACCURACY_LOWER  # a history with no miss is judged by the probability and answer-count rules as before; one with misses must also show sustained accuracy
     known_levels = [level for level in levels if level]
     depth = not known_levels or any(correct and level in ("Medium", "Hard") for (correct, _, _), level in zip(answers, levels))  # questions of known difficulty: right answers to Easy ones alone cannot establish mastery
-    mastered = depth and accurate and p >= MASTERED_P and posterior["p_mastered_ability"] >= MASTERED_ABILITY_P and n >= MIN_ANSWERS and questions >= MIN_QUESTIONS and confident_wrong <= MAX_CONFIDENT_WRONG and spaced and not recent_miss and weight_total >= MIN_EFFECTIVE - 1e-9
+    mastered = depth and accurate and p_knows >= MASTERED_P and posterior["p_mastered_ability"] >= MASTERED_ABILITY_P and n >= MIN_ANSWERS and questions >= MIN_QUESTIONS and confident_wrong <= MAX_CONFIDENT_WRONG and spaced and not recent_miss and weight_total >= MIN_EFFECTIVE - 1e-9
     if mastered:
-        reason = f"{p:.2f} probability of knowing it (at least {low:.2f} with some confidence) from {n} graded answers on {questions} different questions"
+        reason = f"estimated ability {posterior['mean']:.2f} (90% credible interval {low:.2f}-{high:.2f}; {posterior['p_mastered_ability']:.2f} chance that it is at least {ABILITY_BAR:.2f}) from {n} graded answers on {questions} different questions"
     else:
         need = []
-        if p < MASTERED_P or posterior["p_mastered_ability"] < MASTERED_ABILITY_P:
-            need.append(f"the estimate is {p:.2f} and the chance that the ability is high is {posterior['p_mastered_ability']:.2f}; mastery needs {MASTERED_P:.2f} and {MASTERED_ABILITY_P:.2f}")
+        if p_knows < MASTERED_P or posterior["p_mastered_ability"] < MASTERED_ABILITY_P:
+            need.append(f"the knowledge probability is {p_knows:.2f} and the chance that the ability is at least {ABILITY_BAR:.2f} is {posterior['p_mastered_ability']:.2f}; mastery needs {MASTERED_P:.2f} and {MASTERED_ABILITY_P:.2f}")
         if n < MIN_ANSWERS:
             need.append(f"only {n} graded answer{'s' if n != 1 else ''} (at least {MIN_ANSWERS} needed)")
         if confident_wrong > MAX_CONFIDENT_WRONG:
@@ -260,7 +260,8 @@ def estimate(answers, times=None, difficulties=None):
         if not spaced:
             need.append(f"all answers fall in {blocks} block of evidence (answers at least {SPACING_HOURS:.0f} hours apart start a new block); durable mastery needs {MIN_BLOCKS}: answer again on another day (from {ready_at.strftime('%Y-%m-%d %H:%M') if ready_at else ''} UTC)")
         reason = "; ".join(need)
-    return {"p": round(p, 3), "low": round(low, 3), "high": round(high, 3), "posterior": {"model": "ability-grid", "version": MODEL_VERSION, **{k: round(v, 4) for k, v in posterior.items()}}, "p_mastered_ability": round(posterior["p_mastered_ability"], 3), "answers": n, "questions_correct": questions, "mastered": mastered, "recent_miss": recent_miss, "effective_answers": round(weight_total, 2), "accuracy_low": round(accuracy_low, 3), "reason": reason, **({"spaced_blocks": blocks, **({"spacing_ready_at": ready_at.strftime("%Y-%m-%dT%H:%M:%SZ") if ready_at else None} if not spaced else {})} if timed else {})}
+    mean = min(max(posterior["mean"], low), high)  # the mean of a grid posterior lies inside its own equal-tailed interval except at a grid edge: it never leaves it
+    return {"p": round(mean, 3), "p_knows": round(p_knows, 3), "quantity": "ability", "low": round(low, 3), "high": round(high, 3), "posterior": {"model": "ability-grid", "version": MODEL_VERSION, **{k: round(v, 4) for k, v in posterior.items()}}, "p_mastered_ability": round(posterior["p_mastered_ability"], 3), "answers": n, "questions_correct": questions, "mastered": mastered, "recent_miss": recent_miss, "effective_answers": round(weight_total, 2), "accuracy_low": round(accuracy_low, 3), "reason": reason, **({"spaced_blocks": blocks, **({"spacing_ready_at": ready_at.strftime("%Y-%m-%dT%H:%M:%SZ") if ready_at else None} if not spaced else {})} if timed else {})}
 
 
 _CONFIDENCE_OF_CODE = {"l": "low", "m": "medium", "h": "high"}
@@ -448,10 +449,11 @@ def apply_decay(result, days, interval_days, rate=RETENTION_AT_INTERVAL):
     if result is None:
         return None
     p, low, high = (round(decay(result[name], days, interval_days, rate), 3) for name in ("p", "low", "high"))
-    lapsed = bool(result["mastered"]) and p < REFRESH_P
-    out = {**result, "p": p, "low": min(low, p), "high": max(high, p), "p_at_last_answer": result["p"], "retention": round(retention(days, interval_days, rate), 3), "retention_rate": round(rate, 3), "days_since_evidence": round(max(0.0, days), 1),
+    knows = round(decay(result.get("p_knows", result["p"]), days, interval_days, rate), 3)
+    lapsed = bool(result["mastered"]) and knows < REFRESH_P
+    out = {**result, "p": p, "low": min(low, p), "high": max(high, p), "p_knows": knows, "p_at_last_answer": result.get("p_knows", result["p"]), "retention": round(retention(days, interval_days, rate), 3), "retention_rate": round(rate, 3), "days_since_evidence": round(max(0.0, days), 1),
            "interval_days": round(max(MIN_INTERVAL_DAYS, interval_days), 1), "lapsed": lapsed, "mastered": bool(result["mastered"]) and not lapsed}
     if lapsed:
-        out["reason"] = (f"it was {result['p']:.2f} at the last graded answer {days:.0f} days ago and the model puts it at {p:.2f} now (assumed {int(RETENTION_AT_INTERVAL * 100)}% retained after each {out['interval_days']:.0f}-day "
+        out["reason"] = (f"it was {result.get('p_knows', result['p']):.2f} at the last graded answer {days:.0f} days ago and the model puts it at {knows:.2f} now (assumed {int(RETENTION_AT_INTERVAL * 100)}% retained after each {out['interval_days']:.0f}-day "
                          f"review interval; mastery lapses below {REFRESH_P:.2f}): answer a few questions again to confirm it")
     return out

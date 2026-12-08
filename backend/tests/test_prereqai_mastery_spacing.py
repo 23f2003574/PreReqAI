@@ -16,7 +16,7 @@ def at(*hours):
 
 def test_four_correct_answers_in_one_moment_are_not_durable_mastery():
     result = mastery_model.estimate(ANSWERS, at(0, 0, 0, 0))
-    assert result["p"] > 0.95 and result["mastered"] is False and result["spaced_blocks"] == 1
+    assert result["p_knows"] > 0.95 and result["mastered"] is False and result["spaced_blocks"] == 1
     assert "block" in result["reason"] and "another day" in result["reason"]
 
 

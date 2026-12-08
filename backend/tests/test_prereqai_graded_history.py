@@ -44,7 +44,7 @@ def test_the_real_order_of_answers_changes_the_estimate_where_counters_could_not
     # The answers of one entry are all to one question, and repeats of a question are discounted (backend/mastery_model.py), which would make the first answer count most; the order effect itself is
     # checked on different questions, where every answer counts the same.
     def estimate(flags):
-        return mastery_model.estimate([(flag, "medium", f"q{n}") for n, flag in enumerate(flags)])["p"]
+        return mastery_model.estimate([(flag, "medium", f"q{n}") for n, flag in enumerate(flags)])["p_knows"]
 
     assert estimate([False, True, True, True, True]) > estimate([True, True, True, True, False])  # a recovery after a miss is better evidence than a miss after the successes
     assert mastery_model.estimate_entries([("Softmax:1", start_wrong)])["answers"] == 5  # the real order is still read from the entry's history
@@ -53,7 +53,7 @@ def test_the_real_order_of_answers_changes_the_estimate_where_counters_could_not
 def test_low_confidence_is_no_longer_read_as_medium():
     low = run([(True, "low")] * 4)
     medium = run([(True, "medium")] * 4)
-    assert mastery_model.estimate_entries([("A:1", low)])["p"] < mastery_model.estimate_entries([("A:1", medium)])["p"]  # a correct answer given with low confidence is likelier a guess
+    assert mastery_model.estimate_entries([("A:1", low)])["p_knows"] < mastery_model.estimate_entries([("A:1", medium)])["p_knows"]  # a correct answer given with low confidence is likelier a guess
 
 
 def test_an_entry_without_history_is_read_exactly_as_before_and_older_answers_are_rebuilt_before_the_history():

@@ -83,7 +83,7 @@ def test_implied_known_names_the_dependent_and_never_includes_a_failing_concept(
 
 def test_the_existing_mastery_estimate_is_unchanged_by_the_module():
     answers = [(True, "medium", f"q{i}") for i in range(6)]
-    assert mm.estimate(answers) == mm.estimate(answers) and mm.estimate(answers)["p"] > 0.9
+    assert mm.estimate(answers) == mm.estimate(answers) and mm.estimate(answers)["p_knows"] > 0.9
 
 
 def test_the_profile_view_shows_inferred_prerequisites_and_caps_with_their_evidence():

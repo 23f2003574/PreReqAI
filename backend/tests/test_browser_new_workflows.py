@@ -282,7 +282,7 @@ def test_the_profile_table_shows_the_estimate_its_range_the_refresh_state_and_su
     page.click("#profileBtn")
     page.wait_for_selector("#profileBody table")
     rows = {row.locator("td").first.inner_text(): row.inner_text() for row in page.locator("#profileBody table tr").all() if row.locator("td").count()}
-    assert "mastered" in rows["Calculus"] and re.search(r"\d+% \(range \d+-\d+%\)", rows["Calculus"]) and "1 day(s) ago" in rows["Calculus"]
+    assert "mastered" in rows["Calculus"] and re.search(r"ability \d+% \(90% interval \d+-\d+%\)", rows["Calculus"]) and "1 day(s) ago" in rows["Calculus"]
     assert "Needs refresh" in rows["Probability"] and "40 days ago" in rows["Probability"] and "answer a few questions again" in rows["Probability"] and "at your last graded answer" in rows["Probability"]
     assert "no graded answers yet" in rows["Softmax"] and "range" not in rows["Softmax"]
     assert "not a calibrated probability" in page.locator("#profileBody").inner_text()

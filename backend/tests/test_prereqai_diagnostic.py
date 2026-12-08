@@ -162,7 +162,7 @@ def test_a_recent_miss_blocks_durable_mastery_even_when_the_probability_stays_hi
         for confidence in ("medium", "high"):
             result = _run(*flags, confidence=confidence)
             assert result["recent_miss"] is True and result["mastered"] is False and "recent_miss" in result["reason"], (flags, confidence)
-    assert _run(*((True,) * 5 + (False,)))["p"] > 0.9  # the probability alone would have said mastered
+    assert _run(*((True,) * 5 + (False,)))["p_knows"] > 0.9  # the probability alone would have said mastered
 
 
 def test_two_correct_answers_after_a_miss_restore_mastery_without_discarding_the_earlier_evidence():

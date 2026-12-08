@@ -216,7 +216,7 @@ function showStatus(kind, text, extra, boxId) {
 // One row of the profile's mastery table. Every estimate field is optional: a profile from before the uncertainty model has none of them, and then only the counts are shown.
 function masteryCells(m) {
   var estimate = typeof m.p_mastery === "number"
-    ? Math.round(m.p_mastery * 100) + "% (range " + Math.round((typeof m.mastery_low === "number" ? m.mastery_low : m.p_mastery) * 100) + "-" + Math.round((typeof m.mastery_high === "number" ? m.mastery_high : m.p_mastery) * 100) + "%)"
+    ? "ability " + Math.round(m.p_mastery * 100) + "% (90% interval " + Math.round((typeof m.mastery_low === "number" ? m.mastery_low : m.p_mastery) * 100) + "-" + Math.round((typeof m.mastery_high === "number" ? m.mastery_high : m.p_mastery) * 100) + "%)"
     : (m.evidence === "assessed" ? "not enough graded answers" : "no graded answers yet");
   var status = m.status === "needs_refresh" ? "Needs refresh" : String(m.status || "").replace(/_/g, " ");
   var why = m.refresh_reason || m.mastery_reason || "";

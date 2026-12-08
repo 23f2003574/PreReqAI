@@ -22,7 +22,7 @@ def test_the_cli_prints_estimate_range_refresh_reason_and_last_evidence(tmp_path
     learner_profile.save(path, [], [], quiz)
     assert cli_main(["prerequisites", "profile", str(path)]) == 0
     out = capsys.readouterr().out
-    assert "Calculus: mastered" in out and "estimated mastery 0." in out and "range 0." in out and "not a calibrated probability" in out and "last graded answer 1 day(s) ago" in out
+    assert "Calculus: mastered" in out and "estimated ability 0." in out and "90% interval 0." in out and "not a calibrated probability" in out and "last graded answer 1 day(s) ago" in out
     assert "Probability: needs refresh" in out and "why: it was" in out and "40 days ago" in out and "answer a few questions again" in out
 
 
