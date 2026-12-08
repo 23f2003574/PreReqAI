@@ -120,3 +120,17 @@ POSITIVE_CONTROLS = {
     "gnn-bare-alias": ["Molecular Property Prediction", "1 Introduction", "Each layer of the GNN performs message passing over the molecular graph. Message passing is repeated for three rounds.",
                        "2 Method", "We train the neural network with stochastic gradient descent."],
 }
+
+
+# Controls for the registry-wide guard on ordinary-word concepts (Tokenization, Fine-Tuning, Large Language Model; ml_expansion.AMBIGUOUS). AI-authored, provisional, few: they show the guard works on these
+# fields, not that every ordinary-word concept of the registry is covered.
+CONTROLS.update({
+    "payments-tokenization": ["Payment Tokenization in Retail", "1 Introduction", "Tokenization replaces card numbers with tokens. The tokenizer service stores the vault mapping and tokenization reduces PCI scope.",
+                              "2 Method", "We evaluate tokenization latency and the fine-tuning of the vault cache. Entropy of the tokens is audited."],
+    "lexicography": ["A Language Model of Old English", "1 Introduction", "Philologists compile a language model of Old English from manuscripts. The BERT manuscript and the GPT of an ancient scribe are described.",
+                     "2 Method", "We fine-tune the engine of a printing press and compare the corpus of manuscripts."],
+})
+POSITIVE_CONTROLS.update({
+    "ml-tokenization": ["Subword Tokenization for Language Models", "1 Introduction", "We train a byte-pair encoding tokenizer on the corpus of a large language model. Subword tokenization of the input text shortens sequences.",
+                        "2 Method", "We then fine-tune the pre-trained language model with supervised fine-tuning on a downstream task."],
+})

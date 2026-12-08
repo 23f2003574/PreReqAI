@@ -230,6 +230,14 @@ AMBIGUOUS = {
     # one of its graph-network phrases or where graph-network evidence (not mere "neural" or "network" words) stands close by.
     "Message Passing": ((r"message[- ]passing (?:neural|layers?|steps?|schemes?|functions?|networks? on|on graphs?|between (?:neighbou?ring )?nodes|in graph)", r"(?:gnn|mpnn)s?\W+message[- ]passing", r"message[- ]passing (?:gnn|mpnn)s?"),
                         (r"graph neural", r"\bgnns?\b", r"\bmpnns?\b", r"node (?:features?|embeddings?|representations?|classification)", r"graph convolution", r"graph attention", r"graph[- ]structured", r"link prediction")),
+    # Systematic guard for core concepts whose names are also ordinary words of other fields (payment-card tokenization, "fine-tuning" an engine or a cache, a lexicographer's "language model", a BERT manuscript).
+    # Each counts only in one of its machine-learning phrases or beside machine-learning evidence of its own; a bare mention elsewhere yields neither the concept nor its prerequisites.
+    "Tokenization": ((r"(?:subword|byte[- ]pair|bpe|wordpiece|sentencepiece|text|input|llm|bert|gpt) tokeni[sz]", r"tokeni[sz]ers? (?:vocabular|splits|trained|maps?|converts?)", r"\bbpe\b", r"\bwordpiece\b", r"byte[- ]pair encoding", r"tokeni[sz]ation (?:of (?:the )?(?:text|input|sentences?|corpus|prompts?)|scheme|vocabulary)"),
+                     (r"language models?", r"\bllms?\b", r"transformer", r"neural", r"subword", r"vocabulary size", r"embedding", r"pre-?train")),
+    "Fine-Tuning": ((r"fine-?tun\w* (?:a |an |the |of )?(?:pre-?trained|language|llm|neural|bert|gpt|foundation)", r"(?:pre-?trained|language|foundation|llm|bert|gpt)(?: models?)? (?:is |are |was |were |can be |that is |that are )?fine-?tun", r"supervised fine-?tuning", r"\bsft\b", r"instruction[- ]tun", r"fine-?tun\w* on (?:a )?(?:downstream|task|labell?ed|human)"),
+                    (r"pre-?train", r"language models?", r"\bllms?\b", r"neural", r"gradient", r"\blora\b", r"downstream task", r"parameters?", r"transformer")),
+    "Large Language Model": ((r"large language models?", r"\bllms?\b", r"(?:bert|gpt)[- ]?\d", r"\b(?:bert|gpt)\b (?:model|architecture|pre-?train|fine-?tun|encoder|decoder)", r"language models? (?:pre-?train|fine-?tun|scal|with \d)"),
+                             (r"transformer", r"neural", r"pre-?train", r"\btokens?\b", r"attention", r"billion parameters", r"fine-?tun", r"perplexity|benchmark")),
     # "CLIP" alone is not an alias of Contrastive Language-Image Pretraining: PPO papers "clip the ratio" and many papers "clip the gradient".
     "AI Alignment": ((r"ai alignment", r"alignment (?:problem|research|tax)", r"value alignment", r"aligned with human (?:values|intent)"),
                      (r"language models?", r"human feedback", r"reward", r"safety", r"preferences?")),
