@@ -10,7 +10,7 @@
   "answer_grounding": {"contains_gold": 23, "citations_verified": 1.0, "max_off_target": 2},
   "math_subtopics": {"precision": 0.97, "recall": 0.97, "equations": 30},
   "math_real": {"precision": 0.95, "recall": 0.95, "extraction_precision": 0.95, "extraction_recall": 0.93, "annotated_equations": 40},
-  "mastery_simulation": {"no_false_mastery_guesser": 0.98, "no_false_mastery_partial": 0.92, "no_false_mastery_crammer": 1.0, "true_mastery_knower": 0.95, "no_false_mastery_partial_mixed": 0.96, "no_false_mastery_guesser_mixed": 0.98, "no_false_mastery_crammer_mixed": 1.0, "true_mastery_knower_mixed": 0.97},
+  "mastery_simulation": {"no_false_mastery_guesser": 0.98, "no_false_mastery_partial": 0.92, "no_false_mastery_crammer": 1.0, "no_false_mastery_high_confidence_guesser": 0.98, "true_mastery_knower": 0.95, "no_false_mastery_partial_mixed": 0.96, "no_false_mastery_guesser_mixed": 0.98, "no_false_mastery_crammer_mixed": 1.0, "true_mastery_knower_mixed": 0.97},
   "prerequisites_real": {"papers": 6, "precision": 0.66, "recall": 0.81},
   "negative_controls": {"clean_share": 1.0},
   "captions": {"label_agreement": 0.97, "phantom_free": 1.0, "figure_located": 0.85, "table_rows": 0.15},

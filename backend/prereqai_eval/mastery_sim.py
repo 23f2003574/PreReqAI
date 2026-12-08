@@ -15,6 +15,7 @@ from backend import mastery_model
 
 START = datetime(2026, 11, 1, 9, tzinfo=timezone.utc)
 KINDS = {"guesser": 0.25, "partial": 0.60, "knower": 0.95, "crammer": 0.95}
+HIGH_CONFIDENCE_GUESSER = 0.25  # a guesser who states "high" confidence on every answer: stated confidence must not buy mastery
 # Mixed-difficulty variant: six questions (two Easy, two Medium, two Hard) and, per kind, the chance of a right answer to each level. These are the SIMULATOR's own numbers, deliberately not the guess and slip factors of
 # mastery_model (a guesser is right a quarter of the time whatever the level; a knower misses a Hard question more often than the model's slip factors assume), so the estimator is not scored on the world it assumes.
 MIXED_QUESTIONS = {"e1": "Easy", "e2": "Easy", "m1": "Medium", "m2": "Medium", "h1": "Hard", "h2": "Hard"}
@@ -31,8 +32,8 @@ def run_learner(kind, seed, days=30, questions=("q1", "q2", "q3"), mixed=False):
             question = MIXED_ORDER[number % len(MIXED_ORDER)]
             chance = MIXED_ACCURACY[kind][MIXED_QUESTIONS[question]]
         else:
-            question, chance = questions[number % len(questions)], KINDS[kind]
-        answers.append((rng.random() < chance, "medium", question))
+            question, chance = questions[number % len(questions)], KINDS.get(kind, HIGH_CONFIDENCE_GUESSER)
+        answers.append((rng.random() < chance, "high" if kind == "high_guesser" else "medium", question))
         times.append(START + (timedelta(minutes=3 * number) if kind == "crammer" else timedelta(days=number)))
         if mastery_model.estimate(answers, times, MIXED_QUESTIONS if mixed else None)["mastered"]:
             return len(answers)
@@ -47,7 +48,8 @@ def evaluate(learners=400, seed=2026, days=30):
     def share(kind, table=None):
         return sum(value is not None for value in (table or reached)[kind]) / learners
 
+    high = sum(run_learner("high_guesser", seed + index, days) is not None for index in range(learners)) / learners
     needed = [value for value in reached["knower"] if value is not None]
-    return {"learners": learners, "days": days, "false_mastery_guesser": share("guesser"), "false_mastery_partial": share("partial"), "false_mastery_crammer": share("crammer"),
+    return {"learners": learners, "days": days, "false_mastery_guesser": share("guesser"), "false_mastery_partial": share("partial"), "false_mastery_crammer": share("crammer"), "false_mastery_high_confidence_guesser": high,
             "true_mastery_knower": share("knower"), "mixed_false_mastery_guesser": share("guesser", mixed), "mixed_false_mastery_partial": share("partial", mixed),
             "mixed_false_mastery_crammer": share("crammer", mixed), "mixed_true_mastery_knower": share("knower", mixed), "median_answers_to_mastery": median(needed) if needed else None}

@@ -20,7 +20,7 @@ DIFFICULTY_GUESS = {"Easy": 1.4, "Medium": 1.0, "Hard": 0.6}  # a question's dif
 DIFFICULTY_SLIP = {"Easy": 0.6, "Medium": 1.0, "Hard": 1.6}  # ... and how likely someone who knows it is to miss it (a hard one is missed by knowers too): a right answer to a hard question, and a miss of an easy one, say the most
 MAX_GUESS, MAX_SLIP = 0.60, 0.40
 RUN_WEIGHT = {"Easy": 0.75, "Medium": 1.0, "Hard": 1.25}
-RUN_CONFIDENCE = {"low": 0.75, "medium": 1.0, "high": 1.75}  # a confident right answer is less likely a guess (GUESS high is 0.15, medium 0.25), so it is worth more of a run
+RUN_CONFIDENCE = {"low": 1.0, "medium": 1.0, "high": 1.0}  # stated confidence earns no extra weight in a perfect run (it was 0.75 / 1.0 / 1.75: four right answers at "high" were mastery, at "medium" they were not)  # a confident right answer is less likely a guess (GUESS high is 0.15, medium 0.25), so it is worth more of a run
 PRIOR, LEARN = 0.30, 0.15
 CREDIBLE_LEVEL = 0.90  # the credible interval of the mastery probability (the lower end is its 5th percentile, the one-sided 95% bound the normal interval used)
 GUESS = {"low": 0.35, "medium": 0.25, "high": 0.15}
@@ -106,9 +106,11 @@ def credible_interval(p, evidence, level=CREDIBLE_LEVEL):
     return min(out[0], p), max(out[1], p)  # a very skewed posterior (little evidence, p near an end) can put its mean outside the equal-tailed interval: the interval always holds the estimate it belongs to
 
 
-def guess_slip(confidence="medium", difficulty="Medium", space=None):
+def guess_slip(confidence="medium", difficulty="Medium", space=None, correct=None):
     """(guess, slip) of one answer: the chance of a right answer without knowing and of a wrong one despite knowing."""
     confidence = confidence if confidence in GUESS else "medium"
+    if correct:
+        confidence = "medium"  # a RIGHT answer earns the same credit whatever certainty was claimed: typing "high" is free, so it must never buy mastery. Only a wrong answer reads the stated confidence (a sure miss says more against knowing it), and that can only lower an estimate
     guess = min(MAX_GUESS, GUESS[confidence] * DIFFICULTY_GUESS.get(difficulty, 1.0))
     guess = max(guess, 1.0 / space) if space and space >= 1.0 else guess  # chance alone is right 1/space of the time, whatever the learner said about confidence
     return guess, min(MAX_SLIP, SLIP[confidence] * DIFFICULTY_SLIP.get(difficulty, 1.0))
@@ -117,7 +119,7 @@ def guess_slip(confidence="medium", difficulty="Medium", space=None):
 def update(p, correct, confidence="medium", difficulty="Medium", space=None):
     """P(knows) after one graded answer to a question of the given difficulty (Easy, Medium or Hard; anything else counts as Medium) and the number of equally likely answers (`answer_space`; None leaves the guess probability as the confidence and difficulty set it)."""
     p = p + (1 - p) * LEARN
-    guess, slip = guess_slip(confidence, difficulty, space)
+    guess, slip = guess_slip(confidence, difficulty, space, correct)
     if correct:
         return p * (1 - slip) / (p * (1 - slip) + (1 - p) * guess)
     return p * slip / (p * slip + (1 - p) * (1 - guess))
@@ -216,7 +218,7 @@ def estimate(answers, times=None, difficulties=None):
         space = answer_space(question)
         seen[question] = seen.get(question, 0) + 1
         weight = REPEAT_WEIGHT ** (seen[question] - 1)  # evidence of a question already answered counts less (a partial update toward the full one)
-        items.append((correct, *guess_slip(confidence, level or "Medium", space), weight))
+        items.append((correct, *guess_slip(confidence, level or "Medium", space, correct), weight))
         p_knows, per_question[question] = p_knows + weight * (update(p_knows, correct, confidence, level or "Medium", space) - p_knows), per_question.get(question, 0.0) + weight
     weight_total = sum(min(QUESTION_CAP, value) for value in per_question.values())
     n = len(answers)

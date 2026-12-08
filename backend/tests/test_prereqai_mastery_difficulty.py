@@ -27,16 +27,16 @@ def test_difficulty_comes_from_the_bank_or_from_the_caller():
 
 def test_right_answers_to_easy_questions_alone_do_not_establish_mastery():
     easy = {f"e{n}": "Easy" for n in range(6)}
-    result = m.estimate([(True, "high", f"e{n}") for n in range(6)], None, easy)
+    result = m.estimate([(True, "medium", f"e{n}") for n in range(6)], None, easy)
     assert result["mastered"] is False and "Easy" in result["reason"]
-    mixed = {**easy, "h1": "Hard", "m1": "Medium"}
-    assert m.estimate([(True, "high", q) for q in ("e0", "e1", "m1", "e2", "h1", "e3")], None, mixed)["mastered"] is True
+    mixed = {**easy, "h1": "Hard", "m1": "Medium", "m2": "Medium", "h2": "Hard"}
+    assert m.estimate([(True, "medium", q) for q in ("e0", "e1", "m1", "e2", "h1", "m2", "h2", "e3")], None, mixed)["mastered"] is True
 
 
 def test_a_run_of_four_medium_answers_is_no_longer_mastery_but_six_are_and_confidence_shortens_the_run():
     medium = [(True, "medium", f"q{n % 3}") for n in range(8)]
     assert m.estimate(medium[:4])["mastered"] is False and m.estimate(medium[:5])["mastered"] is False and m.estimate(medium[:6])["mastered"] is True
-    assert m.estimate([(True, "high", f"q{n % 3}") for n in range(4)])["mastered"] is True
+    assert m.estimate([(True, "medium", f"q{n % 3}") for n in range(4)])["mastered"] is False  # four right answers at ANY stated confidence are not mastery; six are
 
 
 def test_misses_the_recent_miss_guard_and_decay_still_apply():

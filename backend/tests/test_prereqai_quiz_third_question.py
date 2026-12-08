@@ -42,12 +42,12 @@ def test_no_question_has_weak_distractors_and_every_question_is_explained():
 
 
 def test_fresh_distinct_evidence_reaches_the_mastery_threshold_without_repeats():
-    answers = [(True, "high", f"Softmax:{n}") for n in (1, 2, 3)] + [(True, "high", f"Softmax:{n}") for n in (1, 2, 3)]  # three different questions, each answered twice
+    answers = [(True, "medium", f"Softmax:{n}") for n in (1, 2, 3)] * 3  # three different questions, each answered three times
     times = [None] * 6
     from datetime import datetime, timedelta, timezone
 
     start = datetime(2026, 11, 1, tzinfo=timezone.utc)
-    times = [start, start + timedelta(hours=1), start + timedelta(days=2), start + timedelta(days=3), start + timedelta(days=4), start + timedelta(days=5)]
+    times = [start + timedelta(days=n) for n in range(9)]
     result = mastery_model.estimate(answers, times)
     assert result["effective_answers"] >= mastery_model.MIN_EFFECTIVE and result["mastered"], result
     two_questions = mastery_model.estimate([(True, "medium", "Softmax:1"), (True, "medium", "Softmax:2")], times[:2])

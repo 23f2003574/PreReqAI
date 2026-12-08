@@ -60,7 +60,7 @@ def test_the_quiz_flow_the_page_runs_updates_mastery_and_survives_a_reload(sid):
     revealed = client.post(f"/api/session/{sid}/quiz/reveal", json={"question_id": question["question_id"]}).json()
     assert revealed["answer"]
     done = client.post(f"/api/session/{sid}/quiz/outcome", json={"question_id": question["question_id"], "outcome": "knew"}).json()
-    assert done["progress"]["concepts"][0] == {"concept": "Softmax", "attempts": 1, "knew": 1, "missed": 0, "mastery": 1.0, "status": "progressing"}
+    assert done["progress"]["concepts"][0] == {"concept": "Softmax", "attempts": 1, "knew": 1, "missed": 0, "mastery": 1.0, "independent_attempts": 0, "revealed_attempts": 1, "status": "self_reported"}
     session_manager.sessions.clear()  # a reload after a server restart
     restored = client.get(f"/api/session/{sid}").json()
     assert restored["quiz_progress"] == done["progress"]

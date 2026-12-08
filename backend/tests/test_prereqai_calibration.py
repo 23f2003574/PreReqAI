@@ -23,7 +23,7 @@ def test_the_replay_update_is_the_production_update_for_the_production_parameter
         for correct in (True, False):
             for confidence in ("low", "medium", "high"):
                 for difficulty in ("Easy", "Medium", "Hard"):
-                    assert math.isclose(cal.update(knows, correct, confidence, difficulty), mm.update(knows, correct, confidence, difficulty), rel_tol=1e-12)
+                    assert math.isclose(cal.update(knows, correct, confidence, difficulty), mm.update(knows, correct, confidence, difficulty), rel_tol=1e-12), (knows, correct, confidence, difficulty)
 
 
 def test_the_scores_of_known_predictions():

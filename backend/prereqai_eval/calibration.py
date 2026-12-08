@@ -52,6 +52,8 @@ def predict(knows, confidence="medium", difficulty="Medium", params=DEFAULT):
 def update(knows, correct, confidence="medium", difficulty="Medium", params=DEFAULT):
     """P(knows) after one answer: the Bayes step of mastery_model.update with these parameters (identical to it for DEFAULT)."""
     learned = knows + (1 - knows) * params.learn
+    if correct:
+        confidence = "medium"  # as in mastery_model.guess_slip: a right answer earns the same credit at any stated confidence
     guess, slip = _guess(params, confidence, difficulty), _slip(params, confidence, difficulty)
     if correct:
         return learned * (1 - slip) / (learned * (1 - slip) + (1 - learned) * guess)

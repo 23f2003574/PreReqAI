@@ -103,7 +103,7 @@ def predictions(events):
             guess, slip = mm.guess_slip(event.get("confidence", "medium"), mm.difficulty_of(event["question_id"]) or "Medium", space)
             ability = mm.ability_posterior(history[-WINDOW:])["mean"]  # the earlier answers only
             scored.append((learner, concept, ability * (1 - slip) + (1 - ability) * guess, event["correct"]))
-            history.append((event["correct"], guess, slip, 1.0))
+            history.append((event["correct"], *mm.guess_slip(event.get("confidence", "medium"), mm.difficulty_of(event["question_id"]) or "Medium", space, event["correct"]), 1.0))
     return scored
 
 

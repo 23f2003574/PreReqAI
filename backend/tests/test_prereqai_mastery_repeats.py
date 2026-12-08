@@ -35,9 +35,9 @@ def test_a_repeat_moves_the_estimate_less_than_a_new_question_and_one_question_i
 PRIOR_SANITY = m.PRIOR
 
 
-def test_a_repeated_wrong_answer_still_counts_against_the_learner_and_confidence_still_matters():
+def test_a_repeated_wrong_answer_still_counts_against_the_learner_and_stated_confidence_does_not_help_a_right_one():
     sure_right, unsure_right = over_days("abab", "high"), over_days("abab", "low")
-    assert sure_right["p"] > unsure_right["p"]
+    assert sure_right["p"] == unsure_right["p"]
     wrong = m.estimate([(True, "medium", "a"), (True, "medium", "b"), (False, "high", "a")])
     assert wrong["p"] < m.estimate([(True, "medium", "a"), (True, "medium", "b")])["p"]
 

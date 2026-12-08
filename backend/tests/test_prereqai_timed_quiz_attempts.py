@@ -16,8 +16,8 @@ def attempt(question, hours, correct=True, concept="Math: Linear Algebra"):
             "at": spaced_review.stamp(T0 + timedelta(hours=hours))}
 
 
-SITTING = [attempt(q, i / 60) for i, q in enumerate(["a:1", "a:2", "a:1", "a:2", "a:1"])]
-SPACED = [attempt("a:1", 0), attempt("a:2", 0.1), attempt("a:1", 30), attempt("a:2", 30.1)]
+SITTING = [attempt(q, i / 60) for i, q in enumerate(["a:1", "a:2"] * 3)]
+SPACED = [attempt("a:1", 0), attempt("a:2", 0.1), attempt("a:1", 30), attempt("a:2", 30.1), attempt("a:1", 31), attempt("a:2", 31.1)]
 
 
 def test_a_graded_diagnostic_answer_records_when_it_was_given():
