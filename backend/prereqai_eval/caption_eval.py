@@ -34,6 +34,24 @@ def independent_labels(path):
     return found
 
 
+def _integrity(path, tables):
+    """(tables with row provenance, violations of the declared cell-provenance invariants over them): every cell word is one of the cited page's words inside the row's box, every row has the same number of columns and a box
+    (backend/parsing/geometry_tables.integrity_violations). The check reads the PDF's own words, not the extractor's regexes or clustering."""
+    from backend.parsing import geometry_tables
+
+    checked = violations = 0
+    with pymupdf.open(path) as document:
+        for table in tables:
+            provenance = getattr(table, "row_provenance", None)
+            if not table.rows or not provenance:
+                continue
+            checked += 1
+            pages = {p.get("page", table.page_number) for p in provenance}
+            words = {n: [(w[0], w[1], w[2], w[3], w[4]) for w in document[n - 1].get_text("words")] for n in pages if 1 <= n <= document.page_count}
+            violations += len(geometry_tables.integrity_violations(table.rows, [{**p, "page": p.get("page", table.page_number)} for p in provenance], words))
+    return checked, violations
+
+
 def evaluate(paths=None):
     from backend.parsing.figure_extractor import FigureExtractor
     from backend.parsing.table_extractor import TableExtractor
@@ -43,6 +61,7 @@ def evaluate(paths=None):
         holder = SimpleNamespace(tables=[], figures=[])
         TableExtractor().extract(str(path), cast("Any", holder))
         FigureExtractor().extract(str(path), cast("Any", holder))
+        checked, violations = _integrity(path, holder.tables)
         reference = independent_labels(path)
         tables = {("table", t.label) for t in holder.tables if t.label}
         figures = {("figure", f.label) for f in holder.figures if f.label}
@@ -51,10 +70,11 @@ def evaluate(paths=None):
         rows[Path(path).stem] = {
             "reference": len(reference), "extracted": len(ours), "agree": len(ours & reference), "union": len(ours | reference),
             "objects": len(holder.tables) + len(holder.figures), "labelled_objects": len(ours), "phantom": len(ours - reference), "missed": sorted(reference - ours),
-            "table_captions": sum(k == "table" for k, _ in captioned), "tables_with_rows": sum(1 for t in holder.tables if t.label and t.detected),
+            "tables_checked": checked, "cell_violations": violations, "table_captions": sum(k == "table" for k, _ in captioned), "tables_with_rows": sum(1 for t in holder.tables if t.label and t.detected),
             "figure_captions": sum(k == "figure" for k, _ in captioned), "figures_located": sum(1 for f in holder.figures if f.label and f.detected_by != "caption_only"),
         }
     total = {key: sum(r[key] for r in rows.values()) for key in next(iter(rows.values()))if key != "missed"} if rows else {}
     share = lambda a, b: (total[a] / total[b]) if total.get(b) else 1.0  # noqa: E731
     return {"papers": rows, "label_agreement": share("agree", "union"), "phantom_free": 1.0 - share("phantom", "labelled_objects") if total.get("labelled_objects") else 1.0,
-            "figure_located": share("figures_located", "figure_captions"), "table_rows": share("tables_with_rows", "table_captions")}
+            "figure_located": share("figures_located", "figure_captions"), "table_rows": share("tables_with_rows", "table_captions"),
+            "tables_checked": total.get("tables_checked", 0), "cell_violations": total.get("cell_violations", 0), "table_captions": total.get("table_captions", 0), "tables_with_rows": total.get("tables_with_rows", 0)}

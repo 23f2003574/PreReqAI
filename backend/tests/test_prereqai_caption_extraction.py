@@ -120,7 +120,7 @@ def test_the_shipped_papers_agree_with_their_own_captions_and_the_gate_records_t
     assert 0.196 < report["table_rows"] < 0.9  # was 0.196 before ruling-less extraction (backend/parsing/geometry_tables.py); descriptive only, real-paper rows have no reference, and some tables stay unfound
     checks = []
     gate.caption_checks(checks, gate.load_thresholds()["captions"])
-    assert {c["metric"] for c in checks} == {"label_agreement", "phantom_free", "figure_located", "table_rows"} and all(c["passed"] for c in checks)
+    assert {c["metric"] for c in checks} == {"label_agreement", "phantom_free", "figure_located", "table_rows", "cell_provenance"} and all(c["passed"] for c in checks)
 
 
 def test_a_degraded_extraction_fails_the_gate(monkeypatch):

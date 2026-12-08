@@ -10,6 +10,7 @@ MAX_ROW_GAP = 26.0  # a larger vertical gap between lines ends the table
 MIN_ROWS = 2
 PAGE_END = 90.0  # a table whose last line is this close to the page bottom may continue on the next page
 PAGE_START = 90.0  # ... and continues on lines this close to the next page's top
+WINDOW_MARGIN = 12.0  # points added on each side of a narrow caption when the table is searched for inside its horizontal extent
 
 
 def _lines(words):
@@ -36,15 +37,46 @@ def _cells(line):
     return cells
 
 
+def _text_runs_across(words, middle):
+    """Whether some line holds two neighbouring words, one before the centre and one after, closer than a cell gap: running text crosses the centre (one-column prose), which a single word spanning it need not."""
+    for line in _lines(words):
+        for left, right in zip(line, line[1:]):
+            if left[2] <= middle <= right[0] and right[0] - left[2] < CELL_GAP:
+                return True
+    return False
+
+
 def _column_words(words, caption_bbox, page_width):
     """The words in the caption's text column. A page is two-column when words sit on both sides of the centre and none crosses it (prose in one column crosses it on almost every line); the caption's column is then its half. A caption
     spanning 60% of the page or more, or a one-column page, uses every word."""
     middle = page_width / 2
-    crossing = any(w[0] < middle - 6.0 and w[2] > middle + 6.0 for w in words)
+    crossing = any(w[0] < middle - 6.0 and w[2] > middle + 6.0 for w in words) or _text_runs_across(words, middle)
     both = any(w[2] < middle for w in words) and any(w[0] > middle for w in words)
     if crossing or not both or caption_bbox[2] - caption_bbox[0] >= 0.6 * page_width:
         return list(words)
     return [w for w in words if ((w[0] + w[2]) / 2 < middle) == (caption_bbox[0] < middle)]
+
+
+MAX_HEADER_LINES = 3  # a header may be spread over this many single-cell lines ("Benchmark", "MT Bench", "(5-shot)") before the row of cells it belongs to
+
+
+def _header_ahead(lines, index):
+    """Whether the single-cell line at `index` is followed, within MAX_HEADER_LINES short single-cell lines, by a line of at least two cells: it is then part of the table's header, not the prose around it."""
+    for later in lines[index + 1:index + 1 + MAX_HEADER_LINES]:
+        cells = _cells(later)
+        if len(cells) >= 2:
+            return True
+        if cells[0][1] - cells[0][0] >= 160:
+            return False
+    return False
+
+
+PROSE_WORDS = 7  # a cell of this many words or more is a sentence, not a table cell
+
+
+def _prose_rows(run):
+    """How many lines of `run` hold a sentence-long cell."""
+    return sum(1 for cells in run if any(len(cell[2].split()) >= PROSE_WORDS for cell in cells))
 
 
 def _run(lines, upward):
@@ -57,8 +89,8 @@ def _run(lines, upward):
             break
         if len(cells) >= 2:
             run.append(cells)
-        elif run and index + 1 < len(lines) and len(_cells(lines[index + 1])) >= 2 and cells[0][1] - cells[0][0] < 160:
-            run.append(cells)  # a short sub-heading row inside the table
+        elif run and cells[0][1] - cells[0][0] < 160 and _header_ahead(lines, index):
+            run.append(cells)  # a short sub-heading row inside the table, or one line of a header spread over several lines
         else:
             break
         previous = (top, bottom)
@@ -88,18 +120,60 @@ def table_below_or_above(words, caption_bbox, page_width):
     """(rows, provenance) of the table next to a caption on one page, or None. `words` are (x0, y0, x1, y1, text) of the page; provenance is one {bbox} per row."""
     column = _column_words(words, caption_bbox, page_width)
     bottom, top = caption_bbox[3], caption_bbox[1]
-    below = _lines([w for w in column if (w[1] + w[3]) / 2 > bottom])
-    above = list(reversed(_lines([w for w in column if (w[1] + w[3]) / 2 < top])))
-    for lines, upward in ((below, False), (above, True)):
-        run = _run(lines, upward)
-        if len([cells for cells in run if len(cells) >= 2]) >= MIN_ROWS:
-            if upward:
-                run.reverse()
-            columns = _columns(run)
-            rows = [_fit(cells, columns) for cells in run]
-            provenance = [{"bbox": (min(c[0] for c in cells), min(c[3] for c in cells), max(c[1] for c in cells), max(c[4] for c in cells))} for cells in run]
-            return rows, provenance
+    attempts = [column]
+    if caption_bbox[2] - caption_bbox[0] < 0.6 * page_width:  # a narrow caption: the table may sit beside prose (half-width table, text wrapped around it) and is looked for again inside the caption's own horizontal extent
+        attempts.append([w for w in column if w[0] >= caption_bbox[0] - WINDOW_MARGIN and w[2] <= caption_bbox[2] + WINDOW_MARGIN])
+    for words_in in attempts:
+        below = _lines([w for w in words_in if (w[1] + w[3]) / 2 > bottom])
+        above = list(reversed(_lines([w for w in words_in if (w[1] + w[3]) / 2 < top])))
+        for lines, upward in ((below, False), (above, True)):
+            run = _run(lines, upward)
+            if _prose_rows(run) * 2 > len(run):  # most lines carry a sentence-long cell: prose beside a table, not a table
+                continue
+            if len([cells for cells in run if len(cells) >= 2]) >= MIN_ROWS:
+                if upward:
+                    run.reverse()
+                columns = _columns(run)
+                rows = [_fit(cells, columns) for cells in run]
+                provenance = [{"bbox": (min(c[0] for c in cells), min(c[3] for c in cells), max(c[1] for c in cells), max(c[4] for c in cells))} for cells in run]
+                return _flag_duplicates(rows, provenance)
     return None
+
+
+def _flag_duplicates(rows, provenance):
+    """(rows, provenance) where a row identical to an earlier one carries `duplicate_of` (that earlier row's index) in its provenance. Duplicate rows are real in many tables (repeated runs), so none is dropped; the flag lets a reader
+    or a consumer decide. A row seen twice at the SAME position (one set of words read twice) is not a table row at all and cannot occur here, because every row comes from its own line."""
+    first: dict = {}
+    flagged = []
+    for index, (row, where) in enumerate(zip(rows, provenance)):
+        key = tuple(row)
+        flagged.append({**where, "duplicate_of": first[key]} if key in first else dict(where))
+        first.setdefault(key, index)
+    return rows, flagged
+
+
+def integrity_violations(rows, provenance, words_by_page):
+    """The declared cell-provenance invariants of one extracted table, as messages (empty when it holds): every row has a provenance entry with a box and a page; every row has the same number of columns; every word of every
+    cell is one of the extracted words of the cited page (`words_by_page` {page: [(x0, y0, x1, y1, text)]}), inside the row's box. Nothing is inferred: a table that breaks one is dropped by the caller, never repaired."""
+    found = []
+    if len(provenance) != len(rows):
+        return [f"provenance has {len(provenance)} entries for {len(rows)} rows"]
+    width = len(rows[0]) if rows else 0
+    for number, (row, where) in enumerate(zip(rows, provenance)):
+        if len(row) != width:
+            found.append(f"row {number} has {len(row)} columns, not {width}")
+        page, box = where.get("page", 1), where.get("bbox")
+        if not box or len(box) != 4:
+            found.append(f"row {number} has no bounding box")
+            continue
+        available = [w[4] for w in words_by_page.get(page, ()) if box[0] - 1 <= w[0] and w[2] <= box[2] + 1 and box[1] - 1 <= w[1] and w[3] <= box[3] + 1]
+        for cell in row:
+            for token in cell.split():
+                if token in available:
+                    available.remove(token)
+                else:
+                    found.append(f"cell not on the cited page: {token!r} in row {number}")
+    return found
 
 
 def continuation(words, columns_hint, page_height, page_width, caption_bbox):
@@ -138,6 +212,11 @@ def for_captions(pdf_path, captions):
                     if more:
                         rows, provenance = rows + more[0], provenance + [{**p, "page": caption["page"] + 1} for p in more[1]]
             provenance = [{**p, "page": p.get("page", caption["page"])} for p in provenance]
+            words_by_page = {}
+            for number in {p["page"] for p in provenance}:
+                words_by_page[number] = [(w[0], w[1], w[2], w[3], w[4]) for w in document[number - 1].get_text("words")]
+            if integrity_violations(rows, provenance, words_by_page):  # a table whose cells cannot be traced to the page's words is not reported
+                continue
             found[index] = (rows, provenance)
     return found
 

@@ -6,10 +6,11 @@
    "max_off_target": 2
   },
   "captions": {
+   "cell_provenance": 1.0,
    "figure_located": 0.9,
    "label_agreement": 0.97,
    "phantom_free": 1.0,
-   "table_rows": 0.45
+   "table_rows": 0.57
   },
   "claim_grounding": {
    "supported_accepted": 0.9,

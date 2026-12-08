@@ -329,7 +329,10 @@ def caption_checks(checks, floors):
     report = caption_eval.evaluate()
     worst = "; ".join(f"{name}: missed {row['missed']}, phantom {row['phantom']}" for name, row in report["papers"].items() if row["missed"] or row["phantom"])
     for metric in ("label_agreement", "phantom_free", "figure_located", "table_rows"):
-        _check(checks, "captions", metric, report[metric], floors.get(metric, 1.0), worst or f"{len(report['papers'])} papers", n=len(report["papers"]))
+        _check(checks, "captions", metric, report[metric], floors.get(metric, 1.0), worst or f"{len(report['papers'])} papers", n=report.get("table_captions") if metric == "table_rows" else len(report["papers"]))
+    if "cell_provenance" in floors:  # the declared invariants: every cell word is on the cited page inside its row's box, equal column counts, every row has a box (geometry_tables.integrity_violations)
+        violations = report.get("cell_violations")  # a report that did not measure it fails the check rather than passing it
+        _check(checks, "captions", "cell_provenance", 0.0 if violations is None or violations else 1.0, floors["cell_provenance"], f"{violations} violations over {report.get('tables_checked')} tables with row provenance", n=report.get("tables_checked"))
     return report
 
 
