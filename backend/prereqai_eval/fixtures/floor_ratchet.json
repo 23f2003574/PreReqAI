@@ -22,6 +22,16 @@
    "no_short_headings": 1.0,
    "references_extracted": 1.0
   },
+  "mastery_misspecification": {
+   "overall_interval_coverage": 0.85,
+   "overall_no_false_mastery_guesser": 0.97,
+   "overall_no_false_mastery_partial": 0.92,
+   "overall_true_mastery_knower": 0.68,
+   "worst_interval_coverage": 0.68,
+   "worst_no_false_mastery_guesser": 0.92,
+   "worst_no_false_mastery_partial": 0.75,
+   "worst_true_mastery_knower": 0.2
+  },
   "mastery_simulation": {
    "no_false_mastery_crammer": 1.0,
    "no_false_mastery_crammer_mixed": 1.0,

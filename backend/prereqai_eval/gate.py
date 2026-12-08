@@ -357,6 +357,27 @@ def mastery_sim_checks(checks, floors):
     return report
 
 
+def mastery_stress_checks(checks, floors, report=None):
+    """The mastery estimate under misspecification (mastery_stress.py), SYNTHETIC: simulated learners whose true guess (0.25 to 0.50) and slip (0.05 to 0.25) differ from the model's assumptions, and who learn within a session.
+    Floors apply to each metric pooled over the scenarios (`overall`) and to its worst scenario (`worst`), so one scenario cannot degrade unnoticed behind a good average. The floors are set from the measurement
+    (thresholds.json): they pin today's behaviour, including its weaknesses (a learner who guesses half the time is falsely mastered more often), and say nothing about real learners."""
+    from . import mastery_stress
+
+    report = report or mastery_stress.evaluate()
+    note = f"SYNTHETIC; {report['learners_per_cell']} simulated learners per kind in each of {len(report['scenarios'])} guess/slip scenarios; not validation on real learners"
+    names = {"interval_coverage": ("interval_coverage", False), "no_false_mastery_guesser": ("false_mastery_guesser", True), "no_false_mastery_partial": ("false_mastery_partial", True), "true_mastery_knower": ("true_mastery_knower", False)}
+    for scope in ("overall", "worst"):
+        for metric, (source, invert) in names.items():
+            floor_name = f"{scope}_{metric}"
+            if floor_name not in floors:  # no floor configured, no check: a floor is never invented
+                continue
+            value = report[scope][source]["value"] if scope == "overall" else report[scope][source]
+            n = report["overall"][source]["n"] if scope == "overall" else report["learners_per_cell"]
+            worst_name = max(report["scenarios"], key=lambda k: report["scenarios"][k][source]["value"] * (1 if invert else -1)) if scope == "worst" else "pooled"
+            _check(checks, "mastery_misspecification", floor_name, 1.0 - value if invert else value, floors[floor_name], f"{note}; {scope}: {worst_name}", n=n)
+    return report
+
+
 def uncertainty_annotation(checks, retrieval, prerequisites, floors):
     """Adds sample sizes and intervals to the checks (backend/prereqai_eval/uncertainty.py) from the counts the reports carry; a metric whose count is not carried says so and is flagged low-power."""
     from collections import Counter
@@ -441,6 +462,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     caption_checks(checks, floors.get("captions", {}))
     graph_checks(checks, floors.get("prerequisite_graph", {}))
     mastery_sim_checks(checks, floors.get("mastery_simulation", {}))
+    stress = mastery_stress_checks(checks, floors.get("mastery_misspecification", {}))
     claim_grounding_checks(checks, floors.get("claim_grounding", {}))
     math_checks(checks, floors.get("math_subtopics", {}))
     measured = real_retrieval_checks(checks, floors.get("retrieval_real", {}))
@@ -450,7 +472,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     uncertain = uncertainty_annotation(checks, measured, prerequisites, floors)
     from . import review, reviewed_eval
 
-    return {"passed": all(c["passed"] for c in checks), "label_review": review.summary_all(), "human_reviewed": reviewed_eval.report(), "checks": checks, "uncertainty": {"low_power": [list(item) for item in uncertain], "validity": uncertainty.VALIDITY}, "retrieval_real": measured, "answer_grounding": answers, "prerequisites_real": prerequisites, "heldout": held and {"papers": [{k: row[k] for k in ("id", "arxiv_id", "licence", "licence_checked_by", "sha256", "ok")} for row in held["papers"]]},
+    return {"passed": all(c["passed"] for c in checks), "mastery_misspecification": stress, "label_review": review.summary_all(), "human_reviewed": reviewed_eval.report(), "checks": checks, "uncertainty": {"low_power": [list(item) for item in uncertain], "validity": uncertainty.VALIDITY}, "retrieval_real": measured, "answer_grounding": answers, "prerequisites_real": prerequisites, "heldout": held and {"papers": [{k: row[k] for k in ("id", "arxiv_id", "licence", "licence_checked_by", "sha256", "ok")} for row in held["papers"]]},
             "real_papers": {"status": real["status"], "per_paper": [{"id": r["id"], "review_kind": r.get("review_kind"), "headings_f1": r["headings"]["f1"], "concepts_f1": r["concepts"]["f1"]}
                                                                   for r in real["papers"] if r["ok"]],
                             "aggregate": {key: real.get(key) for key in ("headings", "concepts", "coverage", "roles")},

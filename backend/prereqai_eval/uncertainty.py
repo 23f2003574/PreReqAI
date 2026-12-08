@@ -28,6 +28,7 @@ PROVENANCE = {
     "prerequisites_real": "annotations written by an AI assistant, not reviewed by a person (provisional)",
     "negative_controls": "documents written for this repository",
     "prerequisite_graph": "structural validation of a curated table; no labels",
+    "mastery_misspecification": "SYNTHETIC stress test: simulated learners whose true guess and slip differ from the model's assumptions; not validation on real learners",
     "mastery_simulation": "simulated learners whose answer probabilities are assumptions, not data about real learners",
 }
 VALIDITY = ("No score here is validated on real learners or on papers the rules were not developed against: the floors guard against regressions. An interval covers the sampling noise of the items used (items of one paper are treated as correlated where the paper is known), "

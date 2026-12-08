@@ -41,6 +41,7 @@ def main(argv=None):
     parser.add_argument("--calibration", action="store_true", help="how well the mastery estimate predicts answers: replays the exported profiles named with --profile (default: simulated learners, which checks the harness only)")
     parser.add_argument("--item-analysis", action="store_true", help="difficulty, discrimination, unchosen options and possible miskeys of the practice questions from the exported profiles named with --profile")
     parser.add_argument("--predictive", action="store_true", help="predict each answer from the earlier ones only and score it (log-loss, Brier, reliability); --log FILE names attempt logs, default a simulated log")
+    parser.add_argument("--stress", action="store_true", help="the SYNTHETIC misspecification stress test of the mastery estimate (true guess 0.25-0.50, slip 0.05-0.25, within-session learning): interval coverage, false and true mastery per scenario; add --json for the full report")
     parser.add_argument("--export-log", action="store_true", help="write an attempt log (prereqai-attempt-log v1) from the exported learner profiles named with --profile, to --out (default: stdout); learner names become keyed pseudonyms under a random per-export salt unless --salt is given (pseudonymised, NOT anonymous)")
     parser.add_argument("--salt", default=None, help="with --export-log: a salt of your choosing, for reproducible pseudonyms; keep it apart from the file")
     parser.add_argument("--provenance", default="unknown", choices=["real", "synthetic", "unknown"], help="with --export-log: what the answers are (default unknown); real needs --provenance-evidence")
@@ -50,6 +51,16 @@ def main(argv=None):
     parser.add_argument("--profile", action="append", default=[], help="an exported learner profile (JSON) for --calibration, repeatable")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     args = parser.parse_args(argv)
+    if args.stress:
+        from . import mastery_stress
+
+        report = mastery_stress.evaluate()
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            print(f"{report['note']}\n" + "\n".join(f"{key}: coverage {row['interval_coverage']['value']} false mastery guesser {row['false_mastery_guesser']['value']} partial {row['false_mastery_partial']['value']} true mastery {row['true_mastery_knower']['value']}" for key, row in report["scenarios"].items())
+                  + f"\nworst {report['worst']}\noverall " + ", ".join(f"{k} {v['value']} [{v['low']}, {v['high']}]" for k, v in report["overall"].items()))
+        return 0
     if args.export_log:
         from . import predictive
 
