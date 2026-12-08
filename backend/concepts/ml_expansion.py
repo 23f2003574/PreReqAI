@@ -226,6 +226,10 @@ AMBIGUOUS = {
                     (r"self-attention", r"multi-head attention", r"attention mechanism", r"\battention\b(?! (?:to|from|of|deficit|span|paid))", r"\btokens?\b", r"encoder-decoder", r"\bbert\b", r"\bgpt", r"neural net", r"language models?", r"deep learning", r"machine learning")),
     "Regularization": ((r"l[12][- ]regulari[sz]ation", r"regulari[sz]ation (?:term|strength|coefficient|parameter|loss|penalty)", r"weight decay", r"l[12] penalty", r"(?:dropout|label smoothing|early stopping) (?:as|is) (?:a )?regulari[sz]"),
                        (r"loss", r"overfit", r"generali[sz]ation", r"training (?:set|data)", r"parameters?", r"model")),
+    # "message passing" is also how processes exchange data in high-performance computing ("the Message Passing Interface", MPI) and in actor and distributed-systems papers. It counts as the graph-network operation only in
+    # one of its graph-network phrases or where graph-network evidence (not mere "neural" or "network" words) stands close by.
+    "Message Passing": ((r"message[- ]passing (?:neural|layers?|steps?|schemes?|functions?|networks? on|on graphs?|between (?:neighbou?ring )?nodes|in graph)", r"(?:gnn|mpnn)s?\W+message[- ]passing", r"message[- ]passing (?:gnn|mpnn)s?"),
+                        (r"graph neural", r"\bgnns?\b", r"\bmpnns?\b", r"node (?:features?|embeddings?|representations?|classification)", r"graph convolution", r"graph attention", r"graph[- ]structured", r"link prediction")),
     # "CLIP" alone is not an alias of Contrastive Language-Image Pretraining: PPO papers "clip the ratio" and many papers "clip the gradient".
     "AI Alignment": ((r"ai alignment", r"alignment (?:problem|research|tax)", r"value alignment", r"aligned with human (?:values|intent)"),
                      (r"language models?", r"human feedback", r"reward", r"safety", r"preferences?")),

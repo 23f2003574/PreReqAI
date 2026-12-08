@@ -88,9 +88,35 @@ CONTROLS.update({
                   "Peptides are separated by gradient elution. The attention of the analyst, the optimization of the column and the probability of co-elution matter.",
                   "2 Method", "We fit a regression model of retention time."],
 })
+# Cross-domain controls added after an HPC paper on the Message Passing Interface was read as a graph-network paper (the concept "Message Passing"): documents from computing, physics and other fields that reuse a registry
+# name or alias in another sense. Hand-written (AI-authored, provisional); they guard against a regression, they do not measure generalisation.
+def _doc(title, *sentences):
+    return [title, "1 Introduction", *sentences, "2 Method", "We evaluate the approach on benchmarks and report the results."]
+
+
+CONTROLS.update({
+    "hpc-mpi": _doc("Scalable Stencil Codes on Clusters", "We parallelise a stencil code with the Message Passing Interface on a cluster. Each rank exchanges halo cells by message passing.",
+                    "The Message Passing Interface collectives dominate the runtime. Message passing latency limits the speed-up."),
+    "distributed-actors": _doc("Reliable Message Passing in Distributed Systems", "Message passing between processes needs reliable delivery. Message passing semantics, message ordering and agents are studied.",
+                               "Agent based message passing in actors."),
+    "os-kernel": _doc("Kernel Scheduling in Operating Systems", "The Linux kernel schedules threads. Kernel modules and the kernel scheduler affect latency; the kernel page cache is tuned.", "Kernel preemption and kernel locks are studied."),
+    "thermodynamics": _doc("Entropy Production in Heat Engines", "Entropy production in a heat engine bounds efficiency. The entropy of the working fluid rises; entropy flux across the wall is measured.",
+                           "Free energy and entropy balance are derived."),
+    "database-pooling": _doc("Connection Pooling in Databases", "Connection pooling reduces latency. A pooling layer manages the pool of connections; pooling size and batch size are tuned.",
+                             "Batch processing of queries and caching are studied."),
+    "signal-filters": _doc("Convolution in Digital Filters", "Convolution of a signal with a filter kernel is computed by FFT. The convolution theorem and the kernel size matter; the filter kernel is symmetric.",
+                           "Convolution and pooling of samples reduce noise."),
+    "graph-theory": _doc("Planar Graphs and Colouring", "A graph is planar when it embeds in the plane. Node colouring and edge colouring of the graph are studied; message passing between nodes is a routing model.",
+                         "Graph nodes and edges, the graph Laplacian."),
+    "cooking": _doc("Reinforcement of Dough Structure", "Gluten reinforcement of dough improves texture. The training of bakers and the gradient of oven temperature matter; attention to proofing is key.", "Dropout of bubbles."),
+})
 POSITIVE_CONTROLS = {
     "ml-short": ["Fine-Tuning a Transformer Language Model", "1 Introduction",
                  "We fine-tune a pre-trained transformer model with the Adam optimizer and stochastic gradient descent on the training set.",
                  "Self-attention layers and softmax outputs are trained with the cross-entropy loss and a small learning rate.",
                  "2 Method", "Backpropagation updates the parameters of the neural network, and dropout reduces overfitting."],
+    "gnn-short": ["Graph Neural Networks for Molecules", "1 Introduction", "We use a graph neural network whose layers perform message passing between neighbouring nodes. Message passing aggregates node features.",
+                  "Node embeddings are learned by message passing with a learning rate of 0.01 and the Adam optimizer.", "2 Method", "Training uses backpropagation and a cross-entropy loss."],
+    "gnn-bare-alias": ["Molecular Property Prediction", "1 Introduction", "Each layer of the GNN performs message passing over the molecular graph. Message passing is repeated for three rounds.",
+                       "2 Method", "We train the neural network with stochastic gradient descent."],
 }
