@@ -4,7 +4,7 @@ Every success body is the shared envelope `SuccessEnvelope` (status, feature, st
 checked against real responses by the contract tests and, in the test suite and the CI server jobs, by runtime validation (PREREQAI_VALIDATE_RESPONSES=1, off by default for users: a body is never reshaped or filtered), and every model allows extra keys, so adding a key to a response is
 compatible. Failures share `FailureEnvelope` (backend/api/workflow_result.py).
 Regenerate the snapshot after an intended API change with: python -m backend.openapi_contract"""
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -216,6 +216,31 @@ class ExportedProfile(_Open):
     name: str
 
 
+class RemediationQuestion(_Open):
+    """A missed question to review, with its correct answer."""
+
+    kind: Literal["question"] = "question"
+    question_id: str
+    question: str
+    answer: str
+    explanation: str = ""
+
+
+class RemediationCorrection(_Open):
+    """The correction of a wrong belief the learner chose repeatedly (a hypothesis written by an AI assistant, see `reviewed`); it has no question or answer of its own."""
+
+    kind: Literal["correction"] = "correction"
+    misconception_id: str
+    misconception: str
+    correction: str
+    times_chosen: int = 0
+    provenance: Optional[str] = None
+    reviewed: bool = False
+
+
+RemediationItem = Annotated[Union[RemediationQuestion, RemediationCorrection], Field(discriminator="kind")]
+
+
 def _model(model_name, doc, /, **fields):
     """A SuccessEnvelope subclass `name` with the typed `fields` ({key: (type, default)})."""
     annotations = {key: spec[0] for key, spec in fields.items()}
@@ -238,7 +263,7 @@ Quiz = _model("QuizResponse", "A quiz question, its verdict or the learner's pro
               weak_distractors=(Optional[bool], None), confidence_levels=(Optional[list[str]], None), graded=(Optional[bool], None), verdict=(Optional[Verdict], None), assessed=(Optional[dict[str, Any]], None),
               questions=(Optional[list[PaperQuestion]], None), note=(Optional[str], None), answer=(Optional[str], None), explanation=(Optional[str], None), quotation=(Optional[str], None), page_number=(Optional[int], None),
               section=(Optional[str], None), suggest_known=(Optional[list[dict[str, Any]]], None), topics=(Optional[list[Topic]], None))
-Adaptive = _model("AdaptivePlanResponse", "The adaptive study plan and what it is based on.", session_id=(Optional[str], None), adaptation_confirmed=(Optional[bool], None), overrides=(Optional[dict[str, Any]], None), plan=(Optional[list[PlanStep]], None))
+Adaptive = _model("AdaptivePlanResponse", "The adaptive study plan and what it is based on.", session_id=(Optional[str], None), adaptation_confirmed=(Optional[bool], None), overrides=(Optional[dict[str, Any]], None), plan=(Optional[list[PlanStep]], None), remediation=(Optional[dict[str, list[RemediationItem]]], None))
 Suggestions = _model("SuggestionsResponse", "Concepts the learner may already know.", session_id=(str, ...), concept=(str, ...), dismissed=(bool, ...), suggest_known=(list[dict[str, Any]], Field(default_factory=list)))
 Answer = _model("TutorAnswerResponse", "An answer to a learner's question about the paper.", question=(Optional[TutorQuestion], None), workflow_plan=(list[str], Field(default_factory=list)), responses=(list[TutorResponse], Field(default_factory=list)))
 Profiles = _model("ProfilesResponse", "The learner profiles this server keeps.", profiles=(list[ProfileRow], ...))

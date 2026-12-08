@@ -76,6 +76,38 @@
             "default": null,
             "title": "Plan"
           },
+          "remediation": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "discriminator": {
+                      "mapping": {
+                        "correction": "#/components/schemas/RemediationCorrection",
+                        "question": "#/components/schemas/RemediationQuestion"
+                      },
+                      "propertyName": "kind"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/RemediationQuestion"
+                      },
+                      {
+                        "$ref": "#/components/schemas/RemediationCorrection"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Remediation"
+          },
           "session_id": {
             "anyOf": [
               {
@@ -2612,6 +2644,95 @@
           "target"
         ],
         "title": "Relationship",
+        "type": "object"
+      },
+      "RemediationCorrection": {
+        "additionalProperties": true,
+        "description": "The correction of a wrong belief the learner chose repeatedly (a hypothesis written by an AI assistant, see `reviewed`); it has no question or answer of its own.",
+        "properties": {
+          "correction": {
+            "title": "Correction",
+            "type": "string"
+          },
+          "kind": {
+            "const": "correction",
+            "default": "correction",
+            "title": "Kind",
+            "type": "string"
+          },
+          "misconception": {
+            "title": "Misconception",
+            "type": "string"
+          },
+          "misconception_id": {
+            "title": "Misconception Id",
+            "type": "string"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provenance"
+          },
+          "reviewed": {
+            "default": false,
+            "title": "Reviewed",
+            "type": "boolean"
+          },
+          "times_chosen": {
+            "default": 0,
+            "title": "Times Chosen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "misconception_id",
+          "misconception",
+          "correction"
+        ],
+        "title": "RemediationCorrection",
+        "type": "object"
+      },
+      "RemediationQuestion": {
+        "additionalProperties": true,
+        "description": "A missed question to review, with its correct answer.",
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "explanation": {
+            "default": "",
+            "title": "Explanation",
+            "type": "string"
+          },
+          "kind": {
+            "const": "question",
+            "default": "question",
+            "title": "Kind",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "question",
+          "answer"
+        ],
+        "title": "RemediationQuestion",
         "type": "object"
       },
       "Resource": {

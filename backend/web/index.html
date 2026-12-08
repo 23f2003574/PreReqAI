@@ -1100,7 +1100,10 @@ async function adShowPlan() {
   body.adjustments.forEach(function (a) {
     var card = el("div", null, "card");
     card.appendChild(el("p", a.concept + ": " + a.original_hours + " h to " + a.adjusted_hours + " h (" + a.action + (a.overridden ? ", changed back by you" : "") + (a.before ? ", studied before " + a.before : "") + "). " + a.reason));
-    (body.remediation[a.concept] || []).forEach(function (item) { card.appendChild(el("p", "Review: " + item.question + " " + item.answer + (item.explanation ? " " + item.explanation : ""), "meta")); });
+    (body.remediation[a.concept] || []).forEach(function (item) {
+      if (item.kind === "correction") card.appendChild(el("p", "A belief to correct: \u201c" + item.misconception + "\u201d (chosen " + item.times_chosen + " times). " + item.correction + " (a hypothesis from your choices, written by an AI and not reviewed by a person)", "meta"));
+      else if (item.question) card.appendChild(el("p", "Review: " + item.question + " " + (item.answer || "") + (item.explanation ? " " + item.explanation : ""), "meta"));
+    });
     if (a.can_override) {
       var undo = el("button", a.overridden ? "Adapt this step again" : "Keep my original hours", "small"); undo.type = "button";
       undo.addEventListener("click", async function () {

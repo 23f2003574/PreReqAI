@@ -106,9 +106,9 @@ def _remediation(question_ids, evidence=None):
             concept, _, item = _lookup(identifier)
         except QuizError:
             continue
-        items.append({"question_id": identifier, "question": item["question"], "answer": item["answer"], "explanation": QUIZ_EXPLANATIONS.get((concept, item["question"]), "")})
+        items.append({"kind": "question", "question_id": identifier, "question": item["question"], "answer": item["answer"], "explanation": QUIZ_EXPLANATIONS.get((concept, item["question"]), "")})
     for record, times in repeated_misconceptions(evidence):  # the correction of a belief chosen again and again comes first
-        items.insert(0, {"misconception_id": record["id"], "misconception": record["text"], "times_chosen": times, "correction": record["remediation"], "provenance": record["provenance"], "reviewed": record["reviewed"]})
+        items.insert(0, {"kind": "correction", "misconception_id": record["id"], "misconception": record["text"], "times_chosen": times, "correction": record["remediation"], "provenance": record["provenance"], "reviewed": record["reviewed"]})
     return items
 
 
