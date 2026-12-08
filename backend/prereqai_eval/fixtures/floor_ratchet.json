@@ -1,0 +1,111 @@
+{
+ "floors": {
+  "answer_grounding": {
+   "citations_verified": 1.0,
+   "contains_gold": 23,
+   "max_off_target": 2
+  },
+  "captions": {
+   "figure_located": 0.9,
+   "label_agreement": 0.97,
+   "phantom_free": 1.0,
+   "table_rows": 0.45
+  },
+  "claim_grounding": {
+   "supported_accepted": 0.9,
+   "unsupported_rejected": 0.9
+  },
+  "heldout_invariants": {
+   "evidence_quotations_verified": 1.0,
+   "no_bibliography_only_concepts": 1.0,
+   "no_duplicate_headings": 1.0,
+   "no_short_headings": 1.0,
+   "references_extracted": 1.0
+  },
+  "mastery_simulation": {
+   "no_false_mastery_crammer": 1.0,
+   "no_false_mastery_crammer_mixed": 1.0,
+   "no_false_mastery_guesser": 0.98,
+   "no_false_mastery_guesser_mixed": 0.98,
+   "no_false_mastery_high_confidence_guesser": 0.98,
+   "no_false_mastery_partial": 0.92,
+   "no_false_mastery_partial_mixed": 0.96,
+   "true_mastery_knower": 0.95,
+   "true_mastery_knower_mixed": 0.97
+  },
+  "math_real": {
+   "annotated_equations": 40,
+   "extraction_precision": 0.95,
+   "extraction_recall": 0.93,
+   "precision": 0.97,
+   "recall": 0.95
+  },
+  "math_subtopics": {
+   "equations": 30,
+   "precision": 0.97,
+   "recall": 0.97
+  },
+  "negative_controls": {
+   "clean_share": 1.0
+  },
+  "prerequisite_graph": {
+   "graph_valid": 1.0,
+   "rule_coverage": 0.98
+  },
+  "prerequisites_real": {
+   "papers": 6,
+   "precision": 0.68,
+   "recall": 0.86
+  },
+  "real_papers_provisional": {
+   "concepts_precision": 0.97,
+   "concepts_recall": 0.97,
+   "evaluated_papers": 3,
+   "headings_f1": 0.95,
+   "headings_precision": 0.95,
+   "roles_accuracy": 0.9
+  },
+  "retrieval_real": {
+   "blinded_hybrid_mrr": 0.7,
+   "blinded_hybrid_recall_at_k": 0.82,
+   "cot_holdout_hybrid_recall_at_k": 0.5,
+   "hybrid_mrr": 0.61,
+   "hybrid_recall_at_k": 0.78,
+   "hybrid_recall_by_paper": {
+    "chain-of-thought": 0.3,
+    "constitutional-ai": 0.8,
+    "dpo": 0.8,
+    "gqa": 0.8,
+    "mistral-7b": 0.95,
+    "mixtral": 0.95
+   },
+   "no_fusion_loss": 1.0,
+   "questions": 30
+  },
+  "synthetic_evidence": {
+   "concept_coverage": 0.95,
+   "exact_quotation": 1.0,
+   "mentions_concept": 1.0,
+   "page_known": 1.0,
+   "residue_free": 1.0
+  },
+  "synthetic_pdf": {
+   "concepts_precision": 0.98,
+   "concepts_recall": 0.98,
+   "coverage_f1": 0.88,
+   "coverage_recall": 0.95,
+   "headings_f1": 0.98,
+   "pipeline_success": 1.0,
+   "roles_accuracy": 0.95
+  },
+  "text_fixtures": {
+   "concepts_precision": 0.95,
+   "concepts_recall": 0.98,
+   "prerequisites_precision": 0.72,
+   "prerequisites_recall": 0.98
+  }
+ },
+ "format": "prereqai-floor-ratchet",
+ "justified_decreases": {},
+ "note": "The floors of thresholds.json at the commit that last raised them. test_prereqai_gate_statistics fails when a floor in thresholds.json is below its value here, unless the metric is listed in `justified_decreases` with a reason; raising a floor means updating this file in the same commit."
+}

@@ -26,8 +26,22 @@ def load_thresholds(path=THRESHOLDS):
     return data
 
 
-def _check(checks, group, metric, value, floor, detail=""):
-    checks.append({"group": group, "metric": metric, "value": round(value, 3), "threshold": floor, "passed": value >= floor, "detail": detail})
+STRUCTURAL = "an all-or-nothing invariant or a count, not a rate over sampled items"
+
+
+def _check(checks, group, metric, value, floor, detail="", n=None, n_note=None):
+    """One check. `n` is the number of items the value rests on; a check with no sampled items says why in `n_note` (it is never left blank, see test_prereqai_gate_statistics)."""
+    entry = {"group": group, "metric": metric, "value": round(value, 3), "threshold": floor, "passed": value >= floor, "detail": detail}
+    if n:
+        entry["n"] = int(n)
+    else:
+        entry["n_note"] = n_note or STRUCTURAL
+    checks.append(entry)
+
+
+def _pr(part, *keys):
+    """The number of items a precision/recall/f1 count dict rests on: tp + fp (precision), tp + fn (recall), all three (f1)."""
+    return sum(part.get(key, 0) for key in keys)
 
 
 def evidence_scores(fixtures=None):
@@ -62,7 +76,7 @@ def evidence_scores(fixtures=None):
                     paged += passage["page_number"] is not None
     share = lambda part, whole: part / whole if whole else 1.0
     return {"concept_coverage": share(found, wanted), "exact_quotation": share(exact, passages), "residue_free": share(clean, passages), "mentions_concept": share(mentions, passages),
-            "page_known": share(paged, passages), "missing": missing, "passages": passages}
+            "page_known": share(paged, passages), "missing": missing, "passages": passages, "concepts": wanted}
 
 
 def heldout_checks(checks, floors, manifest=None):
@@ -77,10 +91,10 @@ def heldout_checks(checks, floors, manifest=None):
         return None
     for name in heldout.INVARIANTS:
         broken = [f"{row['id']}: {message}" for row in report["papers"] for message in row["violations"][name]]
-        _check(checks, "heldout_invariants", name, report["invariants"][name], floors.get(name, 1.0), "; ".join(broken[:6]) + (f"; and {len(broken) - 6} more" if len(broken) > 6 else ""))
+        _check(checks, "heldout_invariants", name, report["invariants"][name], floors.get(name, 1.0), "; ".join(broken[:6]) + (f"; and {len(broken) - 6} more" if len(broken) > 6 else ""), n=len(report["papers"]))
     caught = [flag for row in report["papers"] for flag in (row.get("self_test") or {}).values()]
     missed = [f"{row['id']}: {name} was not reported" for row in report["papers"] for name, flag in (row.get("self_test") or {}).items() if not flag]
-    _check(checks, "heldout_invariants", "gate_detects_degradation", (sum(caught) / len(caught)) if caught else 0.0, 1.0, "; ".join(missed) or "no paper passed, so the degradation self-test did not run")
+    _check(checks, "heldout_invariants", "gate_detects_degradation", (sum(caught) / len(caught)) if caught else 0.0, 1.0, "; ".join(missed) or "no paper passed, so the degradation self-test did not run", n=len(caught))
     return report
 
 
@@ -99,8 +113,8 @@ def retrieval_checks(checks, manifest=None):
     lexical, hybrid = report["systems"]["lexical"], report["systems"]["hybrid"]
     detail = (f"{report['questions']} questions: lexical recall@{report['k']} {lexical['recall_at_k']:.3f}, hybrid {hybrid['recall_at_k']:.3f}; by style lexical {lexical['recall_by_style']}, "
               f"hybrid {hybrid['recall_by_style']}")
-    _check(checks, "retrieval", "hybrid_recall_not_below_lexical", round(hybrid["recall_at_k"], 3), round(lexical["recall_at_k"], 3), detail)  # both rounded as the report prints them, so the check and the report agree
-    _check(checks, "retrieval", "quotations_verified", min(lexical["quotations_verified"], hybrid["quotations_verified"]), 1.0, detail)
+    _check(checks, "retrieval", "hybrid_recall_not_below_lexical", round(hybrid["recall_at_k"], 3), round(lexical["recall_at_k"], 3), detail, n=report["questions"])  # both rounded as the report prints them, so the check and the report agree
+    _check(checks, "retrieval", "quotations_verified", min(lexical["quotations_verified"], hybrid["quotations_verified"]), 1.0, detail, n_note="the share of returned passages that are exact quotations; the passage count is not kept")
     _check(checks, "retrieval", "questions_generated", float(report["questions"]), 6.0, detail)
     return report
 
@@ -113,11 +127,49 @@ def absolute_retrieval_checks(checks, report, floors):
     detail = f"{report['questions']} AI-written, unreviewed questions; hybrid recall@{report['k']} {hybrid['recall_at_k']:.3f}, MRR {hybrid['mrr']:.3f}"
     for metric, value in (("hybrid_recall_at_k", hybrid["recall_at_k"]), ("hybrid_mrr", hybrid["mrr"])):
         if metric in floors:  # no floor configured, no check: a floor is never invented
-            _check(checks, "retrieval_real", metric, value, floors[metric], detail)
+            _check(checks, "retrieval_real", metric, value, floors[metric], detail, n=report["questions"])
     for paper_id, floor in sorted((floors.get("hybrid_recall_by_paper") or {}).items()):
         row = hybrid["by_paper"].get(paper_id)
         if row is not None:
-            _check(checks, "retrieval_real", f"hybrid_recall:{paper_id}", row["recall_at_k"], floor, f"{paper_id}: {row['questions']} questions, recall@{report['k']} {row['recall_at_k']}, MRR {row['mrr']}; {detail}")
+            _check(checks, "retrieval_real", f"hybrid_recall:{paper_id}", row["recall_at_k"], floor, f"{paper_id}: {row['questions']} questions, recall@{report['k']} {row['recall_at_k']}, MRR {row['mrr']}; {detail}", n=row["questions"])
+
+
+BASELINE_OUTCOMES = Path(__file__).resolve().parent / "fixtures" / "baseline_outcomes.json"
+REGRESSION_MARGIN = 3  # a net loss of this many baseline hits fails the gate: 3 of 36 questions is the smallest change the gate is built to see (about 8 points of recall)
+ALPHA = 0.05
+
+
+def paired_outcome_check(checks, group, outcomes, path=BASELINE_OUTCOMES, key="retrieval_real"):
+    """Paired comparison with the recorded per-question outcomes (fixtures/baseline_outcomes.json): the same questions, the same search, so each question is one pair. `lost` = answered at the baseline and
+    not now, `gained` = the reverse. The check fails when `lost - gained` reaches REGRESSION_MARGIN, or when the exact McNemar test (uncertainty.mcnemar_exact, one-sided) gives p <= ALPHA. The margin exists because with
+    this few discordant pairs the test alone cannot flag 3 lost questions (one-sided p 0.125); the retrieval is deterministic, so a lost question is a change in the code, not sampling noise. Both numbers are reported and
+    a p above ALPHA is never described as evidence of no change. A question missing from `outcomes` counts as lost."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))["groups"].get(key, {}).get(group)
+    if data is None:
+        checks.append({"group": "retrieval_real", "metric": f"paired_vs_baseline:{group}", "value": 0.0, "threshold": 1.0, "passed": False, "detail": f"no recorded baseline for {group}", "n_note": "no baseline"})
+        return None
+    base = data["outcomes"]
+    lost = sorted(i for i, hit in base.items() if hit and not outcomes.get(i, False))
+    gained = sorted(i for i, hit in outcomes.items() if hit and not base.get(i, False))
+    test = uncertainty.mcnemar_exact(len(lost), len(gained))
+    failed = len(lost) - len(gained) >= REGRESSION_MARGIN or test["p_one_sided"] <= ALPHA
+    detail = (f"{len(base)} paired questions; lost {len(lost)} {lost}, gained {len(gained)} {gained}; exact McNemar one-sided p {test['p_one_sided']}, two-sided {test['p_two_sided']} (fails at net loss >= "
+              f"{REGRESSION_MARGIN} or p <= {ALPHA}; with {test['discordant']} changed questions a p above {ALPHA} is not evidence that nothing changed)")
+    checks.append({"group": "retrieval_real", "metric": f"paired_vs_baseline:{group}", "value": 0.0 if failed else 1.0, "threshold": 1.0, "passed": not failed, "detail": detail, "n": len(base), "paired": {"lost": lost, "gained": gained, **test}})
+    return test
+
+
+def record_baseline(path=BASELINE_OUTCOMES):
+    """Writes the current per-question outcomes of the hybrid search as the new baseline (run after a deliberate, reviewed change: python -c "from backend.prereqai_eval import gate; gate.record_baseline()")."""
+    from . import retrieval_real
+
+    main = retrieval_real.load()
+    blinded = retrieval_real.load(retrieval_real.BLINDED_QUESTIONS)
+    groups = {}
+    for name, data in (("main", main), ("blinded", blinded)):
+        report = retrieval_real.evaluate(_real_papers({q["paper"] for q in data["questions"]}), data)
+        groups[name] = {"system": "hybrid", "k": report["k"], "outcomes": report["systems"]["hybrid"]["outcomes"]}
+    Path(path).write_text(json.dumps({"format": "prereqai-baseline-outcomes", "note": "Per-question hit@k of the hybrid search on AI-written, unreviewed questions (provisional labels, not independent ground truth). The gate compares the current run with these pairwise.", "groups": {"retrieval_real": groups}}, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
 _PAPERS: dict = {}
@@ -170,25 +222,28 @@ def real_retrieval_checks(checks, floors, searches=None):
         return None
     report = retrieval_real.evaluate(papers, data, searches=searches)
     absolute_retrieval_checks(checks, report, floors)
+    if searches is None and "outcomes" in report["systems"]["hybrid"]:  # a stand-in report without per-question outcomes (a test double) has nothing to pair
+        paired_outcome_check(checks, "main", report["systems"]["hybrid"]["outcomes"])
     lexical, hybrid = report["systems"]["lexical"], report["systems"]["hybrid"]
     detail = (f"{report['questions']} questions over {len(report['papers'])} papers, recall@{report['k']} lexical {lexical['recall_at_k']:.3f} hybrid {hybrid['recall_at_k']:.3f}, MRR lexical "
               f"{lexical['mrr']:.3f} hybrid {hybrid['mrr']:.3f}, gold phrase in extracted text {report['gold_in_text']:.3f}")
     for paper_id in report["papers"]:
         a, b = lexical["by_paper"][paper_id]["recall_at_k"], hybrid["by_paper"][paper_id]["recall_at_k"]
-        _check(checks, "retrieval_real", f"hybrid_not_below_lexical:{paper_id}", b, a, f"{paper_id}: lexical {a}, hybrid {b}; {detail}")
-    _check(checks, "retrieval_real", "quotations_verified", min(lexical["quotations_verified"], hybrid["quotations_verified"]), 1.0, detail)
+        _check(checks, "retrieval_real", f"hybrid_not_below_lexical:{paper_id}", b, a, f"{paper_id}: lexical {a}, hybrid {b}; {detail}", n=hybrid["by_paper"][paper_id].get("questions"))
+    _check(checks, "retrieval_real", "quotations_verified", min(lexical["quotations_verified"], hybrid["quotations_verified"]), 1.0, detail, n_note="the share of returned passages that are exact quotations; the passage count is not kept")
     if "no_fusion_loss" in floors and searches is None:  # a gold sentence that one search ranks in the first k must not be lost by the fusion (retrieval_real.classify_failures)
         lost = [row for row in retrieval_real.classify_failures(papers, data) if row["class"] == "fusion_loss"]
-        _check(checks, "retrieval_real", "no_fusion_loss", 0.0 if lost else 1.0, floors["no_fusion_loss"], "; ".join(f"{row['paper']}: {row['question']}" for row in lost) or "no question is lost by the fusion")
+        _check(checks, "retrieval_real", "no_fusion_loss", 0.0 if lost else 1.0, floors["no_fusion_loss"], "; ".join(f"{row['paper']}: {row['question']}" for row in lost) or "no question is lost by the fusion", n=report["questions"])
     _check(checks, "retrieval_real", "questions", float(report["questions"]), float(floors.get("questions", 30)), "the real-paper question set must not shrink: " + detail)
     if searches is None and "cot_holdout_hybrid_recall_at_k" in floors:  # 12 Chain-of-Thought questions nobody tuned against (the 6 tune-set ones are that paper's worst)
         held = retrieval_real.evaluate_holdout()
-        _check(checks, "retrieval_real", "cot_holdout_hybrid_recall_at_k", held["systems"]["hybrid"]["recall_at_k"], floors["cot_holdout_hybrid_recall_at_k"], "12 untuned Chain-of-Thought questions: " + "; ".join(m["question"] for m in held["misses"]))
-        _check(checks, "retrieval_real", "cot_holdout_quotations_verified", held["systems"]["hybrid"]["quotations_verified"], 1.0, "every returned passage is an exact quotation")
+        _check(checks, "retrieval_real", "cot_holdout_hybrid_recall_at_k", held["systems"]["hybrid"]["recall_at_k"], floors["cot_holdout_hybrid_recall_at_k"], "12 untuned Chain-of-Thought questions: " + "; ".join(m["question"] for m in held["misses"]), n=held["questions"])
+        _check(checks, "retrieval_real", "cot_holdout_quotations_verified", held["systems"]["hybrid"]["quotations_verified"], 1.0, "every returned passage is an exact quotation", n_note="the share of returned passages that are exact quotations; the passage count is not kept")
     if searches is None and "blinded_hybrid_recall_at_k" in floors:  # the blinded questions (24, written before the query expansion and never tuned against)
         blinded = retrieval_real.evaluate(_real_papers({q["paper"] for q in retrieval_real.load(retrieval_real.BLINDED_QUESTIONS)["questions"]}), retrieval_real.load(retrieval_real.BLINDED_QUESTIONS))["systems"]["hybrid"]
-        _check(checks, "retrieval_real", "blinded_hybrid_recall_at_k", blinded["recall_at_k"], floors["blinded_hybrid_recall_at_k"], "24 blinded questions on the three held-out papers")
-        _check(checks, "retrieval_real", "blinded_hybrid_mrr", blinded["mrr"], floors.get("blinded_hybrid_mrr", 0.0), "24 blinded questions on the three held-out papers")
+        _check(checks, "retrieval_real", "blinded_hybrid_recall_at_k", blinded["recall_at_k"], floors["blinded_hybrid_recall_at_k"], "24 blinded questions on the three held-out papers", n=24)
+        paired_outcome_check(checks, "blinded", blinded["outcomes"])
+        _check(checks, "retrieval_real", "blinded_hybrid_mrr", blinded["mrr"], floors.get("blinded_hybrid_mrr", 0.0), "24 blinded questions on the three held-out papers", n=24)
     return report
 
 
@@ -199,8 +254,8 @@ def math_checks(checks, floors):
 
     report = math_eval.evaluate()
     detail = f"{report['equations']} equations ({report['status']}); false positives {report['false_positives'][:5]}; false negatives {report['false_negatives'][:5]}"
-    _check(checks, "math_subtopics", "precision", report["precision"], floors.get("precision", 0.97), detail)
-    _check(checks, "math_subtopics", "recall", report["recall"], floors.get("recall", 0.97), detail)
+    _check(checks, "math_subtopics", "precision", report["precision"], floors.get("precision", 0.97), detail, n=report["equations"])
+    _check(checks, "math_subtopics", "recall", report["recall"], floors.get("recall", 0.97), detail, n=report["equations"])
     _check(checks, "math_subtopics", "equations", float(report["equations"]), float(floors.get("equations", 30)), "the labelled equation set must not shrink")
 
 
@@ -210,8 +265,8 @@ def claim_grounding_checks(checks, floors):
 
     report = answer_grounding.evaluate_claims()
     detail = f"{report['cases']} cases ({report['status']}); false rejects {report['false_rejects']}, missed {report['missed']}"
-    _check(checks, "claim_grounding", "supported_accepted", report["supported_accepted"], floors.get("supported_accepted", 0.9), detail)
-    _check(checks, "claim_grounding", "unsupported_rejected", report["unsupported_rejected"], floors.get("unsupported_rejected", 0.9), detail)
+    _check(checks, "claim_grounding", "supported_accepted", report["supported_accepted"], floors.get("supported_accepted", 0.9), detail, n=report["supported"])
+    _check(checks, "claim_grounding", "unsupported_rejected", report["unsupported_rejected"], floors.get("unsupported_rejected", 0.9), detail, n=report["unsupported"])
     return report
 
 
@@ -230,7 +285,7 @@ def answer_grounding_checks(checks, floors):
     detail = (f"{report['questions']} questions ({report['status']}): {report['contains_gold']} contain the gold phrase, {report['abstained']} abstained, {report['quoted_without_gold']} quote without it, "
               f"{report['off_target']} off target; {report['citations']} quotations")
     _check(checks, "answer_grounding", "contains_gold", float(report["contains_gold"]), float(floors.get("contains_gold", 0)), detail)
-    _check(checks, "answer_grounding", "citations_verified", report["citations_verified"], float(floors.get("citations_verified", 1.0)), detail)
+    _check(checks, "answer_grounding", "citations_verified", report["citations_verified"], float(floors.get("citations_verified", 1.0)), detail, n=report["citations"])
     _check(checks, "answer_grounding", "no_off_target", float(-report["off_target"]), float(-floors.get("max_off_target", 36)), detail)
     return report
 
@@ -263,7 +318,7 @@ def negative_control_checks(checks, floors):
 
     report = negative_controls.evaluate()
     leaked = "; ".join(f"{name}: {row['concepts']} {row['prerequisites']}" for name, row in report["controls"].items() if row["concepts"] or row["prerequisites"])
-    _check(checks, "negative_controls", "clean_share", report["clean"], floors.get("clean_share", 1.0), leaked or f"{len(report['controls'])} controls, all clean")
+    _check(checks, "negative_controls", "clean_share", report["clean"], floors.get("clean_share", 1.0), leaked or f"{len(report['controls'])} controls, all clean", n=len(report["controls"]))
     return report
 
 
@@ -274,7 +329,7 @@ def caption_checks(checks, floors):
     report = caption_eval.evaluate()
     worst = "; ".join(f"{name}: missed {row['missed']}, phantom {row['phantom']}" for name, row in report["papers"].items() if row["missed"] or row["phantom"])
     for metric in ("label_agreement", "phantom_free", "figure_located", "table_rows"):
-        _check(checks, "captions", metric, report[metric], floors.get(metric, 1.0), worst or f"{len(report['papers'])} papers")
+        _check(checks, "captions", metric, report[metric], floors.get(metric, 1.0), worst or f"{len(report['papers'])} papers", n=len(report["papers"]))
     return report
 
 
@@ -286,7 +341,7 @@ def graph_checks(checks, floors):
     problems = prerequisite_graph.validate(prerequisite_graph.entries())
     _check(checks, "prerequisite_graph", "graph_valid", 0.0 if problems else 1.0, floors.get("graph_valid", 1.0), "; ".join(problems[:6]))
     covered = prerequisite_graph.coverage()
-    _check(checks, "prerequisite_graph", "rule_coverage", covered["ratio"], floors.get("rule_coverage", 0.98), f"{covered['with_rules']} of {covered['concepts']} registry concepts have a rule; without: {covered['without_rules']}")
+    _check(checks, "prerequisite_graph", "rule_coverage", covered["ratio"], floors.get("rule_coverage", 0.98), f"{covered['with_rules']} of {covered['concepts']} registry concepts have a rule; without: {covered['without_rules']}", n=covered["concepts"])
 
 
 def mastery_sim_checks(checks, floors):
@@ -298,7 +353,7 @@ def mastery_sim_checks(checks, floors):
                           ("no_false_mastery_crammer", 1.0 - report["false_mastery_crammer"]), ("no_false_mastery_high_confidence_guesser", 1.0 - report["false_mastery_high_confidence_guesser"]), ("true_mastery_knower", report["true_mastery_knower"]),
                           ("no_false_mastery_partial_mixed", 1.0 - report["mixed_false_mastery_partial"]), ("no_false_mastery_guesser_mixed", 1.0 - report["mixed_false_mastery_guesser"]),
                           ("no_false_mastery_crammer_mixed", 1.0 - report["mixed_false_mastery_crammer"]), ("true_mastery_knower_mixed", report["mixed_true_mastery_knower"])):
-        _check(checks, "mastery_simulation", metric, value, floors.get(metric, 1.0), f"{report['learners']} simulated learners of each kind over {report['days']} days")
+        _check(checks, "mastery_simulation", metric, value, floors.get(metric, 1.0), f"{report['learners']} simulated learners of each kind over {report['days']} days", n=report["learners"])
     return report
 
 
@@ -353,33 +408,33 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     checks: list[Any] = []
     text = evaluate(str(DEFAULT_FIXTURES))
     group = floors["text_fixtures"]
-    _check(checks, "text_fixtures", "concepts_precision", text["concepts"]["precision"], group["concepts_precision"], f"fp={text['concepts']['fp']}")
-    _check(checks, "text_fixtures", "concepts_recall", text["concepts"]["recall"], group["concepts_recall"], f"fn={text['concepts']['fn']}")
-    _check(checks, "text_fixtures", "prerequisites_recall", text["prerequisites"]["recall"], group["prerequisites_recall"], f"fn={text['prerequisites']['fn']}")
-    _check(checks, "text_fixtures", "prerequisites_precision", text["prerequisites"]["precision"], group["prerequisites_precision"], f"fp={text['prerequisites']['fp']}")
+    _check(checks, "text_fixtures", "concepts_precision", text["concepts"]["precision"], group["concepts_precision"], f"fp={text['concepts']['fp']}", n=_pr(text["concepts"], "tp", "fp"))
+    _check(checks, "text_fixtures", "concepts_recall", text["concepts"]["recall"], group["concepts_recall"], f"fn={text['concepts']['fn']}", n=_pr(text["concepts"], "tp", "fn"))
+    _check(checks, "text_fixtures", "prerequisites_recall", text["prerequisites"]["recall"], group["prerequisites_recall"], f"fn={text['prerequisites']['fn']}", n=_pr(text["prerequisites"], "tp", "fn"))
+    _check(checks, "text_fixtures", "prerequisites_precision", text["prerequisites"]["precision"], group["prerequisites_precision"], f"fp={text['prerequisites']['fp']}", n=_pr(text["prerequisites"], "tp", "fp"))
     pdf = evaluate_pdf()
     group = floors["synthetic_pdf"]
-    _check(checks, "synthetic_pdf", "headings_f1", pdf["headings"]["f1"], group["headings_f1"], "; ".join(f"{r['id']}: missed {r['headings'].get('missed', [])} spurious {r['headings'].get('spurious', [])}" for r in pdf["fixtures"] if r["ok"] and (r["headings"].get("missed") or r["headings"].get("spurious"))))
-    _check(checks, "synthetic_pdf", "concepts_precision", pdf["concepts"]["precision"], group["concepts_precision"])
-    _check(checks, "synthetic_pdf", "concepts_recall", pdf["concepts"]["recall"], group["concepts_recall"])
-    _check(checks, "synthetic_pdf", "roles_accuracy", pdf["roles"]["accuracy"], group["roles_accuracy"])
-    _check(checks, "synthetic_pdf", "coverage_recall", pdf["coverage"]["recall"], group["coverage_recall"])
-    _check(checks, "synthetic_pdf", "coverage_f1", pdf["coverage"]["f1"], group["coverage_f1"])
-    _check(checks, "synthetic_pdf", "pipeline_success", pdf["pipeline"]["succeeded"] / max(1, pdf["pipeline"]["total"]), group["pipeline_success"])
+    _check(checks, "synthetic_pdf", "headings_f1", pdf["headings"]["f1"], group["headings_f1"], "; ".join(f"{r['id']}: missed {r['headings'].get('missed', [])} spurious {r['headings'].get('spurious', [])}" for r in pdf["fixtures"] if r["ok"] and (r["headings"].get("missed") or r["headings"].get("spurious"))), n=_pr(pdf["headings"], "tp", "fp", "fn"))
+    _check(checks, "synthetic_pdf", "concepts_precision", pdf["concepts"]["precision"], group["concepts_precision"], n=_pr(pdf["concepts"], "tp", "fp"))
+    _check(checks, "synthetic_pdf", "concepts_recall", pdf["concepts"]["recall"], group["concepts_recall"], n=_pr(pdf["concepts"], "tp", "fn"))
+    _check(checks, "synthetic_pdf", "roles_accuracy", pdf["roles"]["accuracy"], group["roles_accuracy"], n=pdf["roles"]["total"])
+    _check(checks, "synthetic_pdf", "coverage_recall", pdf["coverage"]["recall"], group["coverage_recall"], n=_pr(pdf["coverage"], "tp", "fn"))
+    _check(checks, "synthetic_pdf", "coverage_f1", pdf["coverage"]["f1"], group["coverage_f1"], n=_pr(pdf["coverage"], "tp", "fp", "fn"))
+    _check(checks, "synthetic_pdf", "pipeline_success", pdf["pipeline"]["succeeded"] / max(1, pdf["pipeline"]["total"]), group["pipeline_success"], n=pdf["pipeline"]["total"])
     evidence = evidence_scores()
     group = floors["synthetic_evidence"]
     for metric in ("concept_coverage", "exact_quotation", "residue_free", "mentions_concept", "page_known"):
-        _check(checks, "synthetic_evidence", metric, evidence[metric], group[metric], f"missing: {evidence['missing']}" if metric == "concept_coverage" and evidence["missing"] else "")
+        _check(checks, "synthetic_evidence", metric, evidence[metric], group[metric], f"missing: {evidence['missing']}" if metric == "concept_coverage" and evidence["missing"] else "", n=evidence["concepts"] if metric == "concept_coverage" else evidence["passages"])
     real = benchmark.evaluate_benchmark(benchmark_manifest or benchmark.DEFAULT_MANIFEST)
     group = floors["real_papers_provisional"]
     _check(checks, "real_papers_provisional", "evaluated_papers", real["counts"]["evaluated"], group["evaluated_papers"], "a paper drops out when its licence, PDF hash or approved annotation is lost")
     if real["counts"]["evaluated"]:
         worst = lambda key, field: "; ".join(f"{r['id']}: {field} {r[key][field]}" for r in real["papers"] if r["ok"] and r[key][field])
-        _check(checks, "real_papers_provisional", "headings_f1", real["headings"]["f1"], group["headings_f1"], worst("headings", "missed") + (" | spurious " + worst("headings", "spurious") if worst("headings", "spurious") else ""))
-        _check(checks, "real_papers_provisional", "headings_precision", real["headings"]["precision"], group["headings_precision"], "spurious headings: " + worst("headings", "spurious"))
-        _check(checks, "real_papers_provisional", "concepts_precision", real["concepts"]["precision"], group["concepts_precision"], "false positives: " + worst("concepts", "spurious"))
-        _check(checks, "real_papers_provisional", "concepts_recall", real["concepts"]["recall"], group["concepts_recall"], "false negatives: " + worst("concepts", "missed"))
-        _check(checks, "real_papers_provisional", "roles_accuracy", real["roles"]["accuracy"], group["roles_accuracy"], "wrong roles: " + worst("roles", "wrong"))
+        _check(checks, "real_papers_provisional", "headings_f1", real["headings"]["f1"], group["headings_f1"], worst("headings", "missed") + (" | spurious " + worst("headings", "spurious") if worst("headings", "spurious") else ""), n=_pr(real["headings"], "tp", "fp", "fn"))
+        _check(checks, "real_papers_provisional", "headings_precision", real["headings"]["precision"], group["headings_precision"], "spurious headings: " + worst("headings", "spurious"), n=_pr(real["headings"], "tp", "fp"))
+        _check(checks, "real_papers_provisional", "concepts_precision", real["concepts"]["precision"], group["concepts_precision"], "false positives: " + worst("concepts", "spurious"), n=_pr(real["concepts"], "tp", "fp"))
+        _check(checks, "real_papers_provisional", "concepts_recall", real["concepts"]["recall"], group["concepts_recall"], "false negatives: " + worst("concepts", "missed"), n=_pr(real["concepts"], "tp", "fn"))
+        _check(checks, "real_papers_provisional", "roles_accuracy", real["roles"]["accuracy"], group["roles_accuracy"], "wrong roles: " + worst("roles", "wrong"), n=real["roles"]["total"])
     held = heldout_checks(checks, floors.get("heldout_invariants", {}))
     retrieval_checks(checks)
     negative_control_checks(checks, floors.get("negative_controls", {}))

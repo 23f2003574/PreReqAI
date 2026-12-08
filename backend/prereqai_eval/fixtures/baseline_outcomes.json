@@ -1,0 +1,80 @@
+{
+ "format": "prereqai-baseline-outcomes",
+ "groups": {
+  "retrieval_real": {
+   "blinded": {
+    "k": 5,
+    "outcomes": {
+     "constitutional-ai-b1": false,
+     "constitutional-ai-b2": true,
+     "constitutional-ai-b3": true,
+     "constitutional-ai-b4": true,
+     "constitutional-ai-b5": true,
+     "constitutional-ai-b6": true,
+     "constitutional-ai-b7": false,
+     "constitutional-ai-b8": true,
+     "gqa-b1": true,
+     "gqa-b2": true,
+     "gqa-b3": true,
+     "gqa-b4": true,
+     "gqa-b5": true,
+     "gqa-b6": true,
+     "gqa-b7": true,
+     "gqa-b8": false,
+     "mistral-7b-b1": true,
+     "mistral-7b-b2": true,
+     "mistral-7b-b3": true,
+     "mistral-7b-b4": false,
+     "mistral-7b-b5": true,
+     "mistral-7b-b6": true,
+     "mistral-7b-b7": true,
+     "mistral-7b-b8": true
+    },
+    "system": "hybrid"
+   },
+   "main": {
+    "k": 5,
+    "outcomes": {
+     "chain-of-thought-13": false,
+     "chain-of-thought-14": false,
+     "chain-of-thought-15": false,
+     "chain-of-thought-16": false,
+     "chain-of-thought-17": true,
+     "chain-of-thought-18": true,
+     "constitutional-ai-19": true,
+     "constitutional-ai-20": true,
+     "constitutional-ai-21": true,
+     "constitutional-ai-22": true,
+     "constitutional-ai-23": false,
+     "constitutional-ai-24": true,
+     "dpo-1": true,
+     "dpo-2": true,
+     "dpo-3": true,
+     "dpo-4": true,
+     "dpo-5": true,
+     "dpo-6": false,
+     "gqa-25": true,
+     "gqa-26": true,
+     "gqa-27": true,
+     "gqa-28": true,
+     "gqa-29": false,
+     "gqa-30": true,
+     "mistral-7b-31": true,
+     "mistral-7b-32": true,
+     "mistral-7b-33": true,
+     "mistral-7b-34": true,
+     "mistral-7b-35": true,
+     "mistral-7b-36": true,
+     "mixtral-10": true,
+     "mixtral-11": true,
+     "mixtral-12": true,
+     "mixtral-7": true,
+     "mixtral-8": true,
+     "mixtral-9": true
+    },
+    "system": "hybrid"
+   }
+  }
+ },
+ "note": "Per-question hit@k of the hybrid search on AI-written, unreviewed questions (provisional labels, not independent ground truth). The gate compares the current run with these pairwise."
+}

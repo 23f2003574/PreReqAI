@@ -70,6 +70,7 @@ def evaluate(papers, data=None, k=K, searches=None):
         quotes = 0
         passages_total = 0
         per: dict[str, Any] = {}
+        outcomes: dict[str, bool] = {}
         for q in questions:
             found = list(search(papers[q["paper"]], q["question"], k))[:k]
             rank = rank_of(found, q["gold"])
@@ -78,12 +79,13 @@ def evaluate(papers, data=None, k=K, searches=None):
             row["hits"] += rank is not None
             row["rr"] += 1 / rank if rank else 0.0
             hits += rank is not None
+            outcomes[q["id"]] = rank is not None
             reciprocal += 1 / rank if rank else 0.0
             for passage in found:
                 passages_total += 1
                 quotes += passage["sentence"] in pages[q["paper"]].get(passage.get("page_number"), "")
         share = lambda a, b: a / b if b else 1.0
-        systems[name] = {"recall_at_k": share(hits, len(questions)), "mrr": share(reciprocal, len(questions)), "quotations_verified": share(quotes, passages_total),
+        systems[name] = {"recall_at_k": share(hits, len(questions)), "mrr": share(reciprocal, len(questions)), "quotations_verified": share(quotes, passages_total), "outcomes": outcomes,
                          "by_paper": {pid: {"questions": r["questions"], "recall_at_k": round(r["hits"] / r["questions"], 3), "mrr": round(r["rr"] / r["questions"], 3)} for pid, r in sorted(per.items())}}
     styles: dict[str, Any] = {}
     for q in questions:

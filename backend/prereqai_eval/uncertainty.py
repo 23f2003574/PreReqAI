@@ -110,9 +110,9 @@ def annotate(checks, sizes, notes=None, clusters=None):
         if value > 1.0 or floor > 1.0 or floor < 0.0:  # a count or a size floor, not a share
             entry.update(kind="count", n=None, note="a size floor, not a rate")
         elif (group, metric) in notes:
-            entry.update(kind="not_a_rate", n=sizes.get((group, metric)), note=notes[(group, metric)])
+            entry.update(kind="not_a_rate", n=sizes.get((group, metric), check.get("n")), note=notes[(group, metric)])
         else:
-            n = sizes.get((group, metric))
+            n = sizes.get((group, metric), check.get("n"))
             spread = interval(value, n, group, metric)
             entry.update(kind="rate", **spread)
             reasons = []
@@ -130,7 +130,9 @@ def annotate(checks, sizes, notes=None, clusters=None):
                 else:
                     entry.update(clusters=len([1 for _, b in per_paper if b]), effective_n=None)
                     reasons.append("one paper only: the correlation between its items cannot be estimated, so the interval counts them as independent")
-            if not n:
+            if not n and check.get("n_note"):
+                entry["n_note"] = check["n_note"]
+            elif not n:
                 reasons.append("the number of items is not recorded")
             elif n < MIN_ITEMS:
                 reasons.append(f"only {n} items (under {MIN_ITEMS})")
@@ -161,3 +163,19 @@ def render(checks):
     lines.append("label provenance: " + "; ".join(f"{g}: {PROVENANCE.get(g, 'unrecorded')}" for g in groups))
     lines.append(VALIDITY)
     return lines
+
+
+def mcnemar_exact(lost, gained):
+    """Exact McNemar test for paired binary outcomes: `lost` items that passed at the baseline and fail now, `gained` the reverse; items that did not change carry no information. Under no change each discordant
+    pair is equally likely to go either way, so `lost` ~ Binomial(lost + gained, 1/2). Returns the discordant count, the one-sided p of a regression at least this large (the gate's direction) and the two-sided p.
+    With few discordant pairs these p-values stay large even for a real change (3 lost, 0 gained: one-sided 0.125): they are reported, never turned into a claim of significance."""
+    from math import comb
+
+    n = lost + gained
+    if n == 0:
+        return {"discordant": 0, "p_one_sided": 1.0, "p_two_sided": 1.0}
+    tail = lambda k: sum(comb(n, i) for i in range(k, n + 1)) / 2 ** n
+    low = lambda k: sum(comb(n, i) for i in range(0, k + 1)) / 2 ** n
+    one = tail(lost)
+    two = min(1.0, 2 * min(tail(lost), low(lost)))
+    return {"discordant": n, "p_one_sided": round(one, 4), "p_two_sided": round(two, 4)}
