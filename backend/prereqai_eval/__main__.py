@@ -50,8 +50,7 @@ def main(argv=None):
 
         try:
             logs = [json.loads(Path(path).read_text(encoding="utf-8")) for path in args.log] or [predictive.simulate()]
-            merged = {**logs[0], "events": [event for item in logs for event in (item.get("events") if isinstance(item, dict) else None) or []]}
-            report = predictive.evaluate(merged)
+            report = predictive.evaluate(predictive.merge(logs))
         except (OSError, ValueError) as error:  # LogError is a ValueError
             print(f"cannot evaluate: {error}", file=sys.stderr)
             return 2

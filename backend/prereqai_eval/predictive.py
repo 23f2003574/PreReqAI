@@ -129,13 +129,37 @@ def evaluate(log_):
             k = sum(ok for _, ok in members)
             bins.append({"bin": f"{b / BINS:.1f}-{(b + 1) / BINS:.1f}", "answers": len(members), "mean_predicted": round(sum(p for p, _ in members) / len(members), 3), "observed": round(k / len(members), 3),
                          "observed_95_interval": [round(x, 3) for x in _wilson(k, len(members))]})
-    claimed = log_.get("provenance") if log_.get("provenance") in _PROVENANCE else "unknown"
-    real = claimed == "real" and bool(str(log_.get("provenance_evidence") or "").strip()) and learners >= MIN_REAL_LEARNERS and len(pairs) >= MIN_REAL_ANSWERS
-    label = "real" if real else ("synthetic" if claimed == "synthetic" else "unknown")
+    sources = log_.get("sources")
+    if not isinstance(sources, list) or not sources:
+        sources = [{"provenance": log_.get("provenance"), "provenance_evidence": log_.get("provenance_evidence"), "learners": learners, "answers": len(pairs)}]
+    kinds = []
+    for source in sources:
+        claimed_source = source.get("provenance") if source.get("provenance") in _PROVENANCE else "unknown"
+        kinds.append("real" if claimed_source == "real" and str(source.get("provenance_evidence") or "").strip() else ("synthetic" if claimed_source == "synthetic" else "unknown"))
+    by_provenance: dict[str, Any] = {}
+    for source, kind in zip(sources, kinds):
+        entry = by_provenance.setdefault(kind, {"sources": 0, "learners": 0, "answers": 0})
+        entry["sources"] += 1
+        entry["learners"] += int(source.get("learners", 0))
+        entry["answers"] += int(source.get("answers", 0))
+    claimed = kinds[0] if len(set(kinds)) == 1 else "mixed"
+    # conservative: real only when EVERY contributing log is real with evidence, and the whole reaches the size floors
+    real = set(kinds) == {"real"} and learners >= MIN_REAL_LEARNERS and len(pairs) >= MIN_REAL_ANSWERS
+    label = "real" if real else (claimed if claimed in ("synthetic", "mixed") else "unknown")
     note = "Scores on real learners." if real else ("SIMULATED answers: this shows the harness works, not that the model predicts people." if label == "synthetic" else
-                                                    f"Provenance is not validated real-learner data (claimed {claimed!r}; needs real provenance evidence, {MIN_REAL_LEARNERS}+ learners and {MIN_REAL_ANSWERS}+ answers): nothing here validates the model on real learners.")
-    return {"format": "prereqai-predictive-report", "version": VERSION, "provenance": label, "validated_on_real_learners": real, "note": note, "learners": learners, "model": scored and _scores(pairs),
+                                                    f"Provenance is not validated real-learner data (claimed {claimed!r}; every input log needs real provenance evidence, and the whole needs {MIN_REAL_LEARNERS}+ learners and {MIN_REAL_ANSWERS}+ answers): nothing here validates the model on real learners.")
+    return {"format": "prereqai-predictive-report", "version": VERSION, "provenance": label, "validated_on_real_learners": real, "note": note, "learners": learners, "by_provenance": by_provenance, "model": scored and _scores(pairs),
             "baseline_half": _scores([(0.5, ok) for _, ok in pairs]), "baseline_running_rate": _scores([(min(1 - EPS, max(EPS, p)), ok) for p, ok in base]), "reliability": bins}
+
+
+def merge(logs):
+    """One attempt log from several: learner ids are namespaced per source log (no cross-log collisions) and each source keeps its own provenance, evidence and counts in `sources`; `evaluate` calls the whole real only if every source is."""
+    events, sources = [], []
+    for number, item in enumerate(logs):
+        found = validate(item)
+        events += [{**e, "learner": f"{number}:{e['learner']}"} for e in found]
+        sources.append({"provenance": item.get("provenance"), "provenance_evidence": item.get("provenance_evidence"), "learners": len({e["learner"] for e in found}), "answers": len(found)})
+    return {"format": FORMAT, "version": VERSION, "provenance": "mixed" if len({str(x["provenance"]) for x in sources}) > 1 else sources[0]["provenance"], "provenance_evidence": "", "sources": sources, "events": events}
 
 
 def simulate(learners=40, answers=12, seed=11):
