@@ -67,6 +67,21 @@ def _choices(entry, graded):
     return dict(sorted(found.items(), key=lambda item: (-item[1], item[0])))
 
 
+ANSWER_FORMATS = ("choice", "text", "self_graded")
+MAX_FORMATS = len(ANSWER_FORMATS)
+
+
+def _formats(entry, graded):
+    """{answer format: assessed answers given in it}, an optional entry field (no version bump): the format of each assessed answer is what the learner actually did ("choice": picked one served option), counted so the attempt
+    log can state it instead of assuming it. An answer that names no format counts as "choice", the only assessed format the product serves today; a self-reported answer only carries the counts over."""
+    found = {k: v for k, v in (entry.get("answer_formats") or {}).items() if k in ANSWER_FORMATS and isinstance(v, int) and v > 0}
+    if graded:
+        name = graded.get("answer_format", "choice")
+        name = name if name in ANSWER_FORMATS else "choice"
+        found[name] = found.get(name, 0) + 1
+    return dict(sorted(found.items()))
+
+
 def _timing(entry, graded):
     """{timed_answers, timed_seconds}: how many assessed answers had a response time and their total, each answer counted at most MAX_SECONDS. Carried over when this answer has none."""
     answers, seconds = entry.get("timed_answers", 0), entry.get("timed_seconds", 0)
@@ -78,8 +93,8 @@ def _timing(entry, graded):
 
 def _graded(entry, graded, moment=None):
     result = _graded_counters(entry, graded, moment)
-    confusions, choices = _confusions(entry, graded), _choices(entry, graded)
-    return {**result, **({"confusions": confusions} if confusions else {}), **({"choices": choices} if choices else {}), **_timing(entry, graded)}
+    confusions, choices, formats = _confusions(entry, graded), _choices(entry, graded), _formats(entry, graded)
+    return {**result, **({"confusions": confusions} if confusions else {}), **({"choices": choices} if choices else {}), **({"answer_formats": formats} if formats else {}), **_timing(entry, graded)}
 
 
 def _graded_counters(entry, graded, moment=None):

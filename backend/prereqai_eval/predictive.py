@@ -8,7 +8,9 @@ Provenance: a log is `real` only when it says so AND carries non-empty `provenan
 says that nothing has been validated on real learners. With no log the evaluator runs on a SIMULATED log generated from known probabilities, which shows the harness recovers them, not that the model is right for people."""
 from typing import Any
 import hashlib
+import hmac
 import json
+import secrets
 import random
 from datetime import datetime, timezone
 from math import log, sqrt
@@ -20,26 +22,53 @@ FORMAT, VERSION = "prereqai-attempt-log", 1
 MIN_REAL_LEARNERS, MIN_REAL_ANSWERS, BINS, WINDOW = 30, 300, 10, 40
 EPS = 1e-6
 _PROVENANCE = ("synthetic", "real", "unknown")
+ANSWER_FORMATS = ("choice", "text", "self_graded", "mixed", "unknown")
 
 
 class LogError(ValueError):
     pass
 
 
-def pseudonym(name, salt=""):
-    return hashlib.sha256(f"{salt}|{name}".encode("utf-8")).hexdigest()[:12]
+def new_salt():
+    """A fresh random salt (128 bits) for one export."""
+    return secrets.token_hex(16)
 
 
-def export_profiles(paths, provenance="unknown", provenance_evidence="", salt=""):
-    """An attempt log from exported learner profiles (docs/learner-profile-format.md); learner names become pseudonyms and no other personal field is copied."""
-    events = []
+def pseudonym(name, salt):
+    """A keyed pseudonym of `name`: HMAC-SHA256 under `salt`, 16 hex digits (64 bits). Without the salt the pseudonym cannot be recomputed from a guessed name (an unsalted hash of a name can); an empty salt is refused
+    so no caller falls back to a predictable identity hash. This is PSEUDONYMISATION: whoever holds the salt and a candidate name can re-link them, and the answers themselves may identify a learner."""
+    if not salt:
+        raise LogError("a pseudonym needs a salt")
+    return hmac.new(str(salt).encode("utf-8"), str(name).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
+PSEUDONYMISATION_NOTE = ("Learner names are replaced by keyed pseudonyms (HMAC-SHA256 under a salt that is NOT stored in this file). This is pseudonymisation, not anonymisation: with the salt and a candidate name the "
+                         "pseudonym can be recomputed, and the combination of concepts, questions and times may identify a person. Treat the file as personal data, keep the salt (if you chose one) apart from it, and do not publish it.")
+
+
+def export_profiles(paths, provenance="unknown", provenance_evidence="", salt=None):
+    """An attempt log from exported learner profiles (docs/learner-profile-format.md); learner names become pseudonyms and no other personal field is copied.
+    `salt` None draws a fresh random salt for this export (two exports of one profile then share no pseudonym and the salt is discarded unless the caller keeps it); an explicit salt gives reproducible pseudonyms.
+    The `export` block records the schema, the generator and how the pseudonyms were made, never the salt. The answer format of an event is the one the profile recorded for its question: "choice", "text" or
+    "self_graded" when one format was recorded, "mixed" when several were, "unknown" for a profile saved before formats were recorded (it is not assumed)."""
+    documents = []
     for number, path in enumerate(paths):
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
-            quiz = data.get("quiz", {})
+            data.get("quiz", {})
         except (OSError, ValueError, AttributeError):
             continue
-        learner = pseudonym(data.get("name") or f"profile-{number}", salt)
+        documents.append((data.get("name") or f"profile-{number}", data))
+    return export_documents(documents, provenance, provenance_evidence, salt)
+
+
+def export_documents(documents, provenance="unknown", provenance_evidence="", salt=None):
+    """`export_profiles` for [(learner name, profile document)] already in memory (the API endpoint uses this: nothing is written to disk)."""
+    chosen = salt if salt else new_salt()
+    events = []
+    for name, data in documents:
+        quiz = data.get("quiz", {})
+        learner = pseudonym(name, chosen)
         for question_id, entry in (quiz.items() if isinstance(quiz, dict) else []):
             if not isinstance(entry, dict):
                 continue
@@ -47,11 +76,15 @@ def export_profiles(paths, provenance="unknown", provenance_evidence="", salt=""
                 sequence, moments = mm.timed_sequence_from_counters(entry, question_id)
             except Exception:  # an entry this version cannot read adds nothing
                 continue
+            formats = [k for k in (entry.get("answer_formats") or {}) if isinstance(k, str)]
+            answer_format = formats[0] if len(formats) == 1 else "mixed" if formats else "unknown"
             for index, (ok, confidence, *_rest) in enumerate(sequence):
                 when = moments[index] if index < len(moments) else None
                 events.append({"learner": learner, "concept": entry.get("concept", question_id.split(":")[0]), "question_id": question_id, "time": when.isoformat() if when else None,
-                               "correct": bool(ok), "confidence": confidence, "answer_format": "choice"})
-    return {"format": FORMAT, "version": VERSION, "provenance": provenance, "provenance_evidence": provenance_evidence, "events": events}
+                               "correct": bool(ok), "confidence": confidence, "answer_format": answer_format})
+    return {"format": FORMAT, "version": VERSION, "provenance": provenance, "provenance_evidence": provenance_evidence, "events": events,
+            "export": {"schema": f"{FORMAT}/{VERSION}", "generator": "prereqai export_profiles", "source": "learner profiles (prereqai-learner-profile)",
+                       "pseudonymisation": {"method": "hmac-sha256, 16 hex digits", "salt": "caller-supplied" if salt else "random per export", "salt_stored": False, "anonymous": False, "note": PSEUDONYMISATION_NOTE}}}
 
 
 def validate(log_):
@@ -66,6 +99,8 @@ def validate(log_):
     for number, event in enumerate(events):
         if not isinstance(event, dict) or not all(k in event for k in ("learner", "concept", "question_id", "correct")) or not isinstance(event["correct"], bool):
             raise LogError(f"event {number} is incomplete")
+        if event.get("answer_format", "choice") not in ANSWER_FORMATS:
+            raise LogError(f"event {number} has an unknown answer_format")
         if event.get("time") is not None:
             try:
                 datetime.fromisoformat(str(event["time"]).replace("Z", "+00:00"))

@@ -64,7 +64,10 @@ def test_export_keeps_format_and_time_and_hides_the_name(tmp_path):
     path = tmp_path / "p.json"
     path.write_text(json.dumps(profile))
     log = predictive.export_profiles([path], salt="s")
-    assert "Ada" not in json.dumps(log) and [e["correct"] for e in log["events"]] == [True, False] and log["events"][0]["time"].startswith("2026-11-01") and log["events"][0]["answer_format"] == "choice"
+    assert "Ada" not in json.dumps(log) and [e["correct"] for e in log["events"]] == [True, False] and log["events"][0]["time"].startswith("2026-11-01") and log["events"][0]["answer_format"] == "unknown"  # a profile that recorded no format is not assumed to be multiple choice
+    profile["quiz"]["Attention:1"]["answer_formats"] = {"choice": 2}
+    path.write_text(json.dumps(profile))
+    assert {e["answer_format"] for e in predictive.export_profiles([path], salt="s")["events"]} == {"choice"}
     assert log["provenance"] == "unknown" and predictive.evaluate(log)["provenance"] == "unknown"
 
 

@@ -21,6 +21,16 @@ A learner profile is one JSON file, `<name>.json`, in `PREREQAI_PROFILE_DIR` (or
 * An entry that has had answers the system graded itself also carries `graded_attempts`, `graded_correct`, `graded_streak`, `high_confidence_right`, `high_confidence_wrong` and `graded_history`: the last 20 graded answers in order (the growth policy: older answers survive only as the counters, so a profile holds at most 5000 questions x 20 short codes). Each code is correct `1` or `0`, the confidence `l`, `m` or `h`, and from version 3 `@` and the UTC time the answer was given: `1h@2026-11-23T13:03:48Z`. A bare `1h` comes from a version 2 profile and has no known time (it is never given one).
 * A file is rejected, and never overwritten, when it is not valid JSON, has another `format`, a newer `schema_version`, a malformed entry, more than 2000 names or 5000 questions, or is larger than 1 MiB.
 
+* An entry may carry `answer_formats`, `{format: assessed answers given in it}` (format is `choice`, `text` or `self_graded`). It is optional and needs no version bump; an entry saved before it existed has none, and an export then says `unknown` instead of assuming `choice`.
+
+## Exporting attempts for the predictive evaluation
+
+`python -m backend.prereqai_eval --export-log --profile FILE [--profile FILE ...] [--out LOG.json] [--salt SALT] [--provenance real --provenance-evidence "how the answers were collected"]` writes a `prereqai-attempt-log` (version 1) file that `python -m backend.prereqai_eval --predictive --log LOG.json` reads as it is. A running server with API tokens offers the same through `POST /api/profiles/{name}/attempt-log` (body: optional `salt`, `provenance`, `provenance_evidence`); it needs authentication to be on and reaches only the caller's own profiles.
+
+* Learner names become keyed pseudonyms (HMAC-SHA256 under a salt, 16 hex digits). Without `--salt` a fresh random salt is drawn for every export, so two exports share no pseudonym and nothing can be joined across them; with a salt you keep, exports are reproducible. The salt is never written to the file; the `export` block records only how the pseudonyms were made.
+* This is pseudonymisation, not anonymisation. Whoever holds the salt and a candidate name can recompute the pseudonym, and the concepts, questions and times together may identify a person. Treat the file as personal data, keep a chosen salt apart from it and do not publish it.
+* `provenance` stays `unknown` unless you say otherwise; `real` is refused without evidence, and the evaluation reports a log as real only with evidence and enough learners and answers (see the module docstring of `backend/prereqai_eval/predictive.py`).
+
 ## Managing a profile
 
 | | API (needs `PREREQAI_PROFILE_DIR`) | CLI | Page |

@@ -297,6 +297,162 @@
         "title": "AnalysisResponse",
         "type": "object"
       },
+      "AttemptLogExportResponse": {
+        "additionalProperties": true,
+        "description": "A learner's graded answers as a pseudonymised prereqai-attempt-log (version 1): pseudonymised, not anonymous.",
+        "properties": {
+          "events": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Events"
+          },
+          "export": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Export"
+          },
+          "feature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The feature that answered, e.g. Spaced Review",
+            "title": "Feature"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Format"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provenance"
+          },
+          "provenance_evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provenance Evidence"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stage"
+          },
+          "status": {
+            "const": "success",
+            "default": "success",
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Version"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "title": "AttemptLogExportResponse",
+        "type": "object"
+      },
+      "AttemptLogRequest": {
+        "properties": {
+          "provenance": {
+            "default": "unknown",
+            "description": "what the answers are; `real` needs provenance_evidence",
+            "pattern": "^(real|synthetic|unknown)$",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "provenance_evidence": {
+            "default": "",
+            "description": "how the answers were collected (source, consent), recorded in the file",
+            "maxLength": 2000,
+            "title": "Provenance Evidence",
+            "type": "string"
+          },
+          "salt": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a salt of your choosing for reproducible pseudonyms (kept out of the URL and the file); omit it for a fresh random salt per export",
+            "title": "Salt"
+          }
+        },
+        "title": "AttemptLogRequest",
+        "type": "object"
+      },
       "Body_analyze_prerequisites_api_prerequisites_analyze_post": {
         "properties": {
           "async": {
@@ -4667,6 +4823,59 @@
           }
         },
         "summary": "Change Profile",
+        "tags": [
+          "Learner profiles"
+        ]
+      }
+    },
+    "/api/profiles/{name}/attempt-log": {
+      "post": {
+        "description": "The profile's graded answers as a pseudonymised attempt log (prereqai-attempt-log v1) that `python -m backend.prereqai_eval --predictive --log FILE` reads as it is. Needs API authentication to be on; the\nprofile is the caller's own (a named token only reaches the profiles of its own principal, see backend/principal.py). The learner's name becomes a keyed pseudonym: pseudonymised, NOT anonymous.",
+        "operationId": "export_attempt_log_api_profiles__name__attempt_log_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptLogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptLogExportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailureEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Export Attempt Log",
         "tags": [
           "Learner profiles"
         ]

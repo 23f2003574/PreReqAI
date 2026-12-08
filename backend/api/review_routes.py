@@ -92,7 +92,7 @@ def answer_review(body: ReviewAnswer):
     if isinstance(body.choice, bool) or not 0 <= body.choice < len(options):
         return failure_response(422, "review", f"choice must be a number from 0 to {len(options) - 1}, the position of the option picked.", hint="Send the index of one of the served options.")
     correct = options[body.choice] == item["answer"]
-    graded = {"correct": correct, "confidence": body.confidence}
+    graded = {"correct": correct, "confidence": body.confidence, "answer_format": "choice"}
     if not correct and (origin := diagnostic.option_origin(options[body.choice], concept)):
         graded["confused_with"] = origin
     grade = derive_grade(correct, body.confidence)

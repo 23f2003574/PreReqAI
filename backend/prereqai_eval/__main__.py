@@ -41,10 +41,35 @@ def main(argv=None):
     parser.add_argument("--calibration", action="store_true", help="how well the mastery estimate predicts answers: replays the exported profiles named with --profile (default: simulated learners, which checks the harness only)")
     parser.add_argument("--item-analysis", action="store_true", help="difficulty, discrimination, unchosen options and possible miskeys of the practice questions from the exported profiles named with --profile")
     parser.add_argument("--predictive", action="store_true", help="predict each answer from the earlier ones only and score it (log-loss, Brier, reliability); --log FILE names attempt logs, default a simulated log")
+    parser.add_argument("--export-log", action="store_true", help="write an attempt log (prereqai-attempt-log v1) from the exported learner profiles named with --profile, to --out (default: stdout); learner names become keyed pseudonyms under a random per-export salt unless --salt is given (pseudonymised, NOT anonymous)")
+    parser.add_argument("--salt", default=None, help="with --export-log: a salt of your choosing, for reproducible pseudonyms; keep it apart from the file")
+    parser.add_argument("--provenance", default="unknown", choices=["real", "synthetic", "unknown"], help="with --export-log: what the answers are (default unknown); real needs --provenance-evidence")
+    parser.add_argument("--provenance-evidence", default="", help="with --export-log --provenance real: how the answers were collected (consent, source), recorded in the file")
+    parser.add_argument("--out", default=None, help="with --export-log: the file to write")
     parser.add_argument("--log", action="append", default=[], help="an attempt log (JSON) for --predictive, repeatable")
     parser.add_argument("--profile", action="append", default=[], help="an exported learner profile (JSON) for --calibration, repeatable")
     parser.add_argument("--json", action="store_true", help="print the full report as JSON")
     args = parser.parse_args(argv)
+    if args.export_log:
+        from . import predictive
+
+        if not args.profile:
+            print("--export-log needs at least one --profile FILE", file=sys.stderr)
+            return 2
+        if args.provenance == "real" and not args.provenance_evidence.strip():
+            print("--provenance real needs --provenance-evidence saying how the answers were collected", file=sys.stderr)
+            return 2
+        document = predictive.export_profiles(args.profile, args.provenance, args.provenance_evidence, args.salt)
+        if not document["events"]:
+            print("no assessed answers were found in the given profiles; nothing was exported", file=sys.stderr)
+            return 1
+        text = json.dumps(document, indent=1)
+        if args.out:
+            Path(args.out).write_text(text + "\n", encoding="utf-8")
+            print(f"wrote {len(document['events'])} events to {args.out}; pseudonymised, NOT anonymous: treat the file as personal data", file=sys.stderr)
+        else:
+            print(text)
+        return 0
     if args.predictive:
         from . import predictive
 

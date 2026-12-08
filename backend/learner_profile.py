@@ -124,6 +124,12 @@ def _quiz_entries(value):
                     or not all(isinstance(k, str) and re.fullmatch(r"k|other|[0-9a-f]{8}", k) and isinstance(v, int) and not isinstance(v, bool) and 0 < v <= 10**6 for k, v in found.items())):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
             graded = {**graded, "choices": dict(found)}
+        if "answer_formats" in entry:  # {format: assessed answers given in it}, an optional field (no version bump); see spaced_review._formats
+            found = entry["answer_formats"]
+            if (not isinstance(found, dict) or not found or not all(k in spaced_review.ANSWER_FORMATS and isinstance(v, int) and not isinstance(v, bool) and 0 < v <= 10**6 for k, v in found.items())
+                    or sum(found.values()) > graded.get("graded_attempts", 0)):
+                raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
+            graded = {**graded, "answer_formats": dict(found)}
         if "timed_answers" in entry or "timed_seconds" in entry:  # the response times of assessed answers: a count and a total of seconds
             pair: list[Any] = [entry.get("timed_answers"), entry.get("timed_seconds")]
             if not all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 10**8 for n in pair) or pair[1] > pair[0] * spaced_review.MAX_SECONDS or pair[0] > graded.get("graded_attempts", 0):

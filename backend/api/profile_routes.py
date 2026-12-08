@@ -105,6 +105,37 @@ def export_profile(name: str):
     return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{path.stem}.prereqai-profile.json"'})
 
 
+class AttemptLogRequest(BaseModel):
+    salt: str | None = Field(default=None, max_length=256, description="a salt of your choosing for reproducible pseudonyms (kept out of the URL and the file); omit it for a fresh random salt per export")
+    provenance: str = Field(default="unknown", pattern="^(real|synthetic|unknown)$", description="what the answers are; `real` needs provenance_evidence")
+    provenance_evidence: str = Field(default="", max_length=2000, description="how the answers were collected (source, consent), recorded in the file")
+
+
+@router.post("/{name}/attempt-log")
+def export_attempt_log(name: str, body: AttemptLogRequest):
+    """The profile's graded answers as a pseudonymised attempt log (prereqai-attempt-log v1) that `python -m backend.prereqai_eval --predictive --log FILE` reads as it is. Needs API authentication to be on; the
+    profile is the caller's own (a named token only reaches the profiles of its own principal, see backend/principal.py). The learner's name becomes a keyed pseudonym: pseudonymised, NOT anonymous."""
+    from backend import api_auth
+    from backend.prereqai_eval import predictive
+
+    if not api_auth.auth_on():
+        return failure_response(403, "profiles", "Exporting a learner's attempts needs API authentication to be on.", hint="Start the server with PREREQAI_API_TOKENS=name:token (one token per learner), or use the command line: python -m backend.prereqai_eval --export-log.")
+    path, failure = _located(name)
+    if failure:
+        return failure
+    if not path.exists():
+        return failure_response(404, "profiles", f"There is no profile named {name!r}.")
+    if body.provenance == "real" and not body.provenance_evidence.strip():
+        return failure_response(422, "profiles", "provenance real needs provenance_evidence.", hint="Say how the answers were collected.")
+    profile, problem = learner_profile.load_full(path)
+    if problem:
+        return failure_response(409, "profiles", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
+    document = predictive.export_documents([(path.stem, profile)], body.provenance, body.provenance_evidence, body.salt)
+    if not document["events"]:
+        return failure_response(404, "profiles", "The profile has no assessed answers to export.", hint="Answer graded questions first.")
+    return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{path.stem}.attempt-log.json"', "Cache-Control": "no-store"})
+
+
 @router.post("/{name}/import")
 async def import_profile(name: str, request: Request, replace: bool = False):
     """Create the profile from an exported document (version 1 or 2). An existing profile is not overwritten unless `replace=true`; an invalid or newer document changes nothing."""
