@@ -47,7 +47,7 @@ def test_a_real_claim_needs_evidence_and_enough_learners():
         report = predictive.evaluate({**source, "provenance": provenance, "provenance_evidence": evidence})
         assert report["validated_on_real_learners"] is False and report["provenance"] == "unknown"
     big = predictive.simulate(learners=predictive.MIN_REAL_LEARNERS, answers=10)
-    assert predictive.evaluate({**big, "provenance": "real", "provenance_evidence": "study 7, consent on file"})["validated_on_real_learners"] is True
+    assert predictive.evaluate({**big, "provenance": "real", "provenance_evidence": "study 7", "consent": {"statement": "consent form 7 signed", "recorded_on": "2026-12-01"}})["validated_on_real_learners"] is True
     assert predictive.evaluate({k: v for k, v in log.items() if k != "provenance"})["provenance"] == "unknown"
 
 

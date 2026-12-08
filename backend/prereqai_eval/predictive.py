@@ -12,7 +12,7 @@ import hmac
 import json
 import secrets
 import random
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from math import log, sqrt
 from pathlib import Path
 
@@ -42,11 +42,73 @@ def pseudonym(name, salt):
     return hmac.new(str(salt).encode("utf-8"), str(name).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
 
 
-PSEUDONYMISATION_NOTE = ("Learner names are replaced by keyed pseudonyms (HMAC-SHA256 under a salt that is NOT stored in this file). This is pseudonymisation, not anonymisation: with the salt and a candidate name the "
+KEY_ENV, KEY_FILE = "PREREQAI_EXPORT_KEY_DIR", "export-key"
+
+
+def _key_directory():
+    import os
+
+    from backend import learner_profile
+
+    configured = (os.environ.get(KEY_ENV) or "").strip()
+    if configured:
+        return Path(configured)
+    profiles = learner_profile.configured_directory()
+    return Path(profiles) if profiles else Path.home() / ".prereqai"
+
+
+def installation_key():
+    """The secret under which this installation pseudonymises learners: 256 random bits created once in a private (0600) file next to the profiles, so one learner keeps one pseudonym in every export. It is never
+    written to an export; losing it only means later exports no longer match earlier ones, and anyone holding it and a candidate name can re-link them."""
+    import os
+
+    from backend.private_dir import private_dir
+
+    directory = private_dir(_key_directory())
+    path = directory / KEY_FILE
+    if not path.exists():
+        try:
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(secrets.token_hex(32))
+        except FileExistsError:
+            pass  # another process created it first
+    key = path.read_text(encoding="utf-8").strip()
+    if len(key) < 32:
+        raise LogError("the export key file is damaged; remove it to start new pseudonyms")
+    return key
+
+
+def key_id(key):
+    """A public identifier of a key (8 hex digits of an HMAC of a constant): exports made under one key carry it so a merge knows their pseudonyms name the same learners; it does not reveal the key."""
+    return hmac.new(str(key).encode("utf-8"), b"prereqai-export-key-id", hashlib.sha256).hexdigest()[:8]
+
+
+def consent_record(statement, recorded_on):
+    """The consent a `real` log must carry: what the learners agreed to and the date it was recorded (YYYY-MM-DD). LogError for an empty statement or a date that is not one."""
+    statement = str(statement or "").strip()
+    try:
+        date.fromisoformat(str(recorded_on or "").strip())
+    except ValueError:
+        raise LogError("consent needs the date it was recorded as YYYY-MM-DD") from None
+    if len(statement) < 10:
+        raise LogError("consent needs a statement of what the learners agreed to (at least 10 characters)")
+    return {"statement": statement, "recorded_on": str(recorded_on).strip()}
+
+
+def _consent_ok(consent):
+    try:
+        consent_record(consent.get("statement"), consent.get("recorded_on")) if isinstance(consent, dict) else consent_record("", "")
+    except LogError:
+        return False
+    return True
+
+
+PSEUDONYMISATION_NOTE = ("Learner names are replaced by keyed pseudonyms (HMAC-SHA256 under this installation's secret key, or a salt you chose; neither is stored in this file). This is pseudonymisation, not anonymisation: with the salt and a candidate name the "
                          "pseudonym can be recomputed, and the combination of concepts, questions and times may identify a person. Treat the file as personal data, keep the salt (if you chose one) apart from it, and do not publish it.")
 
 
-def export_profiles(paths, provenance="unknown", provenance_evidence="", salt=None):
+def export_profiles(paths, provenance="unknown", provenance_evidence="", salt=None, consent=None):
     """An attempt log from exported learner profiles (docs/learner-profile-format.md); learner names become pseudonyms and no other personal field is copied.
     `salt` None draws a fresh random salt for this export (two exports of one profile then share no pseudonym and the salt is discarded unless the caller keeps it); an explicit salt gives reproducible pseudonyms.
     The `export` block records the schema, the generator and how the pseudonyms were made, never the salt. The answer format of an event is the one the profile recorded for its question: "choice", "text" or
@@ -59,16 +121,21 @@ def export_profiles(paths, provenance="unknown", provenance_evidence="", salt=No
         except (OSError, ValueError, AttributeError):
             continue
         documents.append((data.get("name") or f"profile-{number}", data))
-    return export_documents(documents, provenance, provenance_evidence, salt)
+    return export_documents(documents, provenance, provenance_evidence, salt, consent)
 
 
-def export_documents(documents, provenance="unknown", provenance_evidence="", salt=None):
+def export_documents(documents, provenance="unknown", provenance_evidence="", salt=None, consent=None):
     """`export_profiles` for [(learner name, profile document)] already in memory (the API endpoint uses this: nothing is written to disk)."""
-    chosen = salt if salt else new_salt()
+    if provenance == "real" and not _consent_ok(consent):
+        raise LogError("provenance real needs a recorded consent (statement and date); a label and free-text evidence are not enough")
+    chosen = salt if salt else installation_key()
+    pseudonyms: dict[str, str] = {}
     events = []
     for name, data in documents:
         quiz = data.get("quiz", {})
         learner = pseudonym(name, chosen)
+        if pseudonyms.setdefault(learner, str(name)) != str(name):
+            raise LogError("two learners received the same pseudonym; export them separately")
         for question_id, entry in (quiz.items() if isinstance(quiz, dict) else []):
             if not isinstance(entry, dict):
                 continue
@@ -82,9 +149,9 @@ def export_documents(documents, provenance="unknown", provenance_evidence="", sa
                 when = moments[index] if index < len(moments) else None
                 events.append({"learner": learner, "concept": entry.get("concept", question_id.split(":")[0]), "question_id": question_id, "time": when.isoformat() if when else None,
                                "correct": bool(ok), "confidence": confidence, "answer_format": answer_format})
-    return {"format": FORMAT, "version": VERSION, "provenance": provenance, "provenance_evidence": provenance_evidence, "events": events,
-            "export": {"schema": f"{FORMAT}/{VERSION}", "generator": "prereqai export_profiles", "source": "learner profiles (prereqai-learner-profile)",
-                       "pseudonymisation": {"method": "hmac-sha256, 16 hex digits", "salt": "caller-supplied" if salt else "random per export", "salt_stored": False, "anonymous": False, "note": PSEUDONYMISATION_NOTE}}}
+    return {"format": FORMAT, "version": VERSION, "provenance": provenance, "provenance_evidence": provenance_evidence, **({"consent": consent_record(consent["statement"], consent["recorded_on"])} if provenance == "real" else {}), "events": events,
+            "export": {**({"key_id": key_id(chosen)} if not salt else {}), "schema": f"{FORMAT}/{VERSION}", "generator": "prereqai export_profiles", "source": "learner profiles (prereqai-learner-profile)",
+                       "pseudonymisation": {"method": "hmac-sha256, 16 hex digits", "salt": "caller-supplied" if salt else "installation key (stable across exports)", "salt_stored": False, "anonymous": False, "note": PSEUDONYMISATION_NOTE}}}
 
 
 def validate(log_):
@@ -166,11 +233,11 @@ def evaluate(log_):
                          "observed_95_interval": [round(x, 3) for x in _wilson(k, len(members))]})
     sources = log_.get("sources")
     if not isinstance(sources, list) or not sources:
-        sources = [{"provenance": log_.get("provenance"), "provenance_evidence": log_.get("provenance_evidence"), "learners": learners, "answers": len(pairs)}]
+        sources = [{"provenance": log_.get("provenance"), "provenance_evidence": log_.get("provenance_evidence"), "consent": log_.get("consent"), "learners": learners, "answers": len(pairs)}]
     kinds = []
     for source in sources:
         claimed_source = source.get("provenance") if source.get("provenance") in _PROVENANCE else "unknown"
-        kinds.append("real" if claimed_source == "real" and str(source.get("provenance_evidence") or "").strip() else ("synthetic" if claimed_source == "synthetic" else "unknown"))
+        kinds.append("real" if claimed_source == "real" and str(source.get("provenance_evidence") or "").strip() and _consent_ok(source.get("consent")) else ("synthetic" if claimed_source == "synthetic" else "unknown"))
     by_provenance: dict[str, Any] = {}
     for source, kind in zip(sources, kinds):
         entry = by_provenance.setdefault(kind, {"sources": 0, "learners": 0, "answers": 0})
@@ -188,12 +255,21 @@ def evaluate(log_):
 
 
 def merge(logs):
-    """One attempt log from several: learner ids are namespaced per source log (no cross-log collisions) and each source keeps its own provenance, evidence and counts in `sources`; `evaluate` calls the whole real only if every source is."""
-    events, sources = [], []
+    """One attempt log from several. Logs exported under the same installation key (`export.key_id`) share their pseudonyms, so a learner who appears in two exports is ONE learner and an event present in both is kept once; logs without a
+    key id (a chosen salt, older exports) are namespaced per source so unrelated learners never collide. Each source keeps its own provenance, consent, evidence and counts in `sources`; `evaluate` calls the whole real only if every source is."""
+    events, sources, seen = [], [], set()
     for number, item in enumerate(logs):
         found = validate(item)
-        events += [{**e, "learner": f"{number}:{e['learner']}"} for e in found]
-        sources.append({"provenance": item.get("provenance"), "provenance_evidence": item.get("provenance_evidence"), "learners": len({e["learner"] for e in found}), "answers": len(found)})
+        shared = (item.get("export") or {}).get("key_id")
+        prefix = f"key-{shared}" if shared else str(number)
+        for e in found:
+            event = {**e, "learner": f"{prefix}:{e['learner']}"}
+            identity = (event["learner"], event["question_id"], event.get("time"), event["correct"], event.get("confidence"))
+            if shared and event.get("time") is not None and identity in seen:
+                continue  # the same answer exported twice
+            seen.add(identity)
+            events.append(event)
+        sources.append({"provenance": item.get("provenance"), "provenance_evidence": item.get("provenance_evidence"), "consent": item.get("consent"), "learners": len({e["learner"] for e in found}), "answers": len(found)})
     return {"format": FORMAT, "version": VERSION, "provenance": "mixed" if len({str(x["provenance"]) for x in sources}) > 1 else sources[0]["provenance"], "provenance_evidence": "", "sources": sources, "events": events}
 
 

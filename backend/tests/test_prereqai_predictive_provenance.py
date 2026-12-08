@@ -9,6 +9,7 @@ pytestmark = pytest.mark.prereqai
 def _real(learners=30, answers=12, seed=1, evidence="consented export"):
     log = p.simulate(learners=learners, answers=answers, seed=seed)
     log["provenance"], log["provenance_evidence"] = "real", evidence
+    log["consent"] = {"statement": "learners agreed to research use", "recorded_on": "2026-12-01"}
     return log
 
 

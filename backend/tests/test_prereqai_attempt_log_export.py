@@ -59,10 +59,10 @@ def test_exported_attempts_validate_and_evaluate_without_editing(server):
     assert report["learners"] >= 1 and report["provenance"] != "real" and report["validated_on_real_learners"] is False  # an export with no evidence is never reported as real learner validation
 
 
-def test_two_exports_do_not_share_pseudonyms_but_a_supplied_salt_reproduces_them(server):
+def test_two_exports_share_the_installation_pseudonym_and_a_supplied_salt_gives_another(server):
     seed(server, A)
     first, second = export(server, A).json(), export(server, A).json()
-    assert {e["learner"] for e in first["events"]}.isdisjoint({e["learner"] for e in second["events"]})
+    assert {e["learner"] for e in first["events"]} == {e["learner"] for e in second["events"]}  # one learner, one pseudonym in every export
     same_a, same_b = export(server, A, salt="my-secret-salt").json(), export(server, A, salt="my-secret-salt").json()
     assert same_a["events"] == same_b["events"] and same_a["events"][0]["learner"] != first["events"][0]["learner"]
     assert "my-secret-salt" not in json.dumps(same_a) and same_a["export"]["pseudonymisation"]["salt_stored"] is False and same_a["export"]["pseudonymisation"]["anonymous"] is False
@@ -95,7 +95,8 @@ def test_without_authentication_the_endpoint_refuses(tmp_path, monkeypatch):
 def test_real_provenance_needs_evidence_and_an_empty_profile_exports_nothing(server):
     seed(server, A)
     assert export(server, A, provenance="real").status_code == 422
-    assert export(server, A, provenance="real", provenance_evidence="classroom pilot, consent form 7").json()["provenance"] == "real"
+    assert export(server, A, provenance="real", provenance_evidence="classroom pilot, consent form 7").status_code == 422  # a label and free text are not a recorded consent
+    assert export(server, A, provenance="real", provenance_evidence="classroom pilot", consent_statement="learners agreed to anonymous research use", consent_recorded_on="2026-12-01").json()["provenance"] == "real"
     assert export(server, A, "nobody").status_code == 404
 
 
@@ -104,7 +105,7 @@ def test_the_command_line_exports_a_profile_file_and_round_trips_into_the_evalua
     profile = tmp_path / "profile.json"
     profile.write_text(json.dumps({**server.get("/api/profiles/me/export", headers=A).json(), "name": "learner-one"}), encoding="utf-8")
     out = tmp_path / "log.json"
-    run = lambda *a: subprocess.run([sys.executable, "-m", "backend.prereqai_eval", *a], capture_output=True, text=True, cwd=str(__import__("pathlib").Path(__file__).resolve().parents[2]))
+    run = lambda *a: subprocess.run([sys.executable, "-m", "backend.prereqai_eval", *a], capture_output=True, text=True, env={**__import__("os").environ, "PREREQAI_EXPORT_KEY_DIR": str(tmp_path / "keys")}, cwd=str(__import__("pathlib").Path(__file__).resolve().parents[2]))
     done = run("--export-log", "--profile", str(profile), "--out", str(out))
     assert done.returncode == 0 and "NOT anonymous" in done.stderr
     log = json.loads(out.read_text(encoding="utf-8"))

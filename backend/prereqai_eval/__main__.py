@@ -46,6 +46,8 @@ def main(argv=None):
     parser.add_argument("--salt", default=None, help="with --export-log: a salt of your choosing, for reproducible pseudonyms; keep it apart from the file")
     parser.add_argument("--provenance", default="unknown", choices=["real", "synthetic", "unknown"], help="with --export-log: what the answers are (default unknown); real needs --provenance-evidence")
     parser.add_argument("--provenance-evidence", default="", help="with --export-log --provenance real: how the answers were collected (consent, source), recorded in the file")
+    parser.add_argument("--consent-statement", default="", help="with --export-log --provenance real: what the learners agreed to (recorded in the file)")
+    parser.add_argument("--consent-date", default="", help="with --export-log --provenance real: the date that consent was recorded, YYYY-MM-DD")
     parser.add_argument("--out", default=None, help="with --export-log: the file to write")
     parser.add_argument("--log", action="append", default=[], help="an attempt log (JSON) for --predictive, repeatable")
     parser.add_argument("--profile", action="append", default=[], help="an exported learner profile (JSON) for --calibration, repeatable")
@@ -70,7 +72,14 @@ def main(argv=None):
         if args.provenance == "real" and not args.provenance_evidence.strip():
             print("--provenance real needs --provenance-evidence saying how the answers were collected", file=sys.stderr)
             return 2
-        document = predictive.export_profiles(args.profile, args.provenance, args.provenance_evidence, args.salt)
+        consent = {"statement": args.consent_statement, "recorded_on": args.consent_date}
+        if args.provenance == "real":
+            try:
+                predictive.consent_record(args.consent_statement, args.consent_date)
+            except predictive.LogError as error:
+                print(f"--provenance real needs a recorded consent: {error} (--consent-statement, --consent-date)", file=sys.stderr)
+                return 2
+        document = predictive.export_profiles(args.profile, args.provenance, args.provenance_evidence, args.salt, consent)
         if not document["events"]:
             print("no assessed answers were found in the given profiles; nothing was exported", file=sys.stderr)
             return 1

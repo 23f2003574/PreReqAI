@@ -422,6 +422,20 @@
       },
       "AttemptLogRequest": {
         "properties": {
+          "consent_recorded_on": {
+            "default": "",
+            "description": "the date the consent was recorded, YYYY-MM-DD",
+            "maxLength": 10,
+            "title": "Consent Recorded On",
+            "type": "string"
+          },
+          "consent_statement": {
+            "default": "",
+            "description": "what the learners agreed to; `real` needs it together with consent_recorded_on",
+            "maxLength": 2000,
+            "title": "Consent Statement",
+            "type": "string"
+          },
           "provenance": {
             "default": "unknown",
             "description": "what the answers are; `real` needs provenance_evidence",
@@ -431,7 +445,7 @@
           },
           "provenance_evidence": {
             "default": "",
-            "description": "how the answers were collected (source, consent), recorded in the file",
+            "description": "how the answers were collected (source), recorded in the file",
             "maxLength": 2000,
             "title": "Provenance Evidence",
             "type": "string"

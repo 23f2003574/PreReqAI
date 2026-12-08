@@ -108,7 +108,9 @@ def export_profile(name: str):
 class AttemptLogRequest(BaseModel):
     salt: str | None = Field(default=None, max_length=256, description="a salt of your choosing for reproducible pseudonyms (kept out of the URL and the file); omit it for a fresh random salt per export")
     provenance: str = Field(default="unknown", pattern="^(real|synthetic|unknown)$", description="what the answers are; `real` needs provenance_evidence")
-    provenance_evidence: str = Field(default="", max_length=2000, description="how the answers were collected (source, consent), recorded in the file")
+    provenance_evidence: str = Field(default="", max_length=2000, description="how the answers were collected (source), recorded in the file")
+    consent_statement: str = Field(default="", max_length=2000, description="what the learners agreed to; `real` needs it together with consent_recorded_on")
+    consent_recorded_on: str = Field(default="", max_length=10, description="the date the consent was recorded, YYYY-MM-DD")
 
 
 @router.post("/{name}/attempt-log")
@@ -130,7 +132,10 @@ def export_attempt_log(name: str, body: AttemptLogRequest):
     profile, problem = learner_profile.load_full(path)
     if problem:
         return failure_response(409, "profiles", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
-    document = predictive.export_documents([(path.stem, profile)], body.provenance, body.provenance_evidence, body.salt)
+    try:
+        document = predictive.export_documents([(path.stem, profile)], body.provenance, body.provenance_evidence, body.salt, {"statement": body.consent_statement, "recorded_on": body.consent_recorded_on})
+    except predictive.LogError as error:
+        return failure_response(422, "profiles", str(error), hint="Send consent_statement and consent_recorded_on (YYYY-MM-DD) with provenance real.")
     if not document["events"]:
         return failure_response(404, "profiles", "The profile has no assessed answers to export.", hint="Answer graded questions first.")
     return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{path.stem}.attempt-log.json"', "Cache-Control": "no-store"})
