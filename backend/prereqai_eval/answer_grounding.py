@@ -48,6 +48,7 @@ def evaluate(papers, data=None):
 
 
 CLAIMS = retrieval_real.HERE / "fixtures" / "claim_grounding.json"
+CLAIMS_HELDOUT = retrieval_real.HERE / "fixtures" / "claim_grounding_heldout.json"  # written after the rules were tuned on CLAIMS and never used to choose a rule or a threshold
 
 
 def evaluate_claims(data=None):

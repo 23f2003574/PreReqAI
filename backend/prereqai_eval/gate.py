@@ -270,6 +270,19 @@ def claim_grounding_checks(checks, floors):
     return report
 
 
+def claim_grounding_heldout_checks(checks, floors):
+    """The same verifier on cases written after its rules were tuned (fixtures/claim_grounding_heldout.json): reported apart so a gain on the tuning cases is never reported as a gain. Few cases, wide intervals."""
+    import json
+
+    from . import answer_grounding
+
+    report = answer_grounding.evaluate_claims(json.loads(answer_grounding.CLAIMS_HELDOUT.read_text(encoding="utf-8")))
+    detail = f"{report['cases']} held-out cases ({report['status']}); false rejects {report['false_rejects']}, missed {report['missed']}"
+    _check(checks, "claim_grounding_heldout", "supported_accepted", report["supported_accepted"], floors.get("supported_accepted", 0.75), detail, n=report["supported"])
+    _check(checks, "claim_grounding_heldout", "unsupported_rejected", report["unsupported_rejected"], floors.get("unsupported_rejected", 0.6), detail, n=report["unsupported"])
+    return report
+
+
 def answer_grounding_checks(checks, floors):
     """The real-paper questions through the tutor's whole answer path (answer_grounding.py): how many answers show the gold phrase, how many are built-in text with no quotation, and that every quotation is exact."""
     from . import answer_grounding, retrieval_real
@@ -467,6 +480,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     mastery_sim_checks(checks, floors.get("mastery_simulation", {}))
     stress = mastery_stress_checks(checks, floors.get("mastery_misspecification", {}))
     claim_grounding_checks(checks, floors.get("claim_grounding", {}))
+    claim_grounding_heldout_checks(checks, floors.get("claim_grounding_heldout", {}))
     math_checks(checks, floors.get("math_subtopics", {}))
     measured = real_retrieval_checks(checks, floors.get("retrieval_real", {}))
     answers = answer_grounding_checks(checks, floors.get("answer_grounding", {}))

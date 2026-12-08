@@ -22,7 +22,7 @@ _CAPITALISED = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+(?:-[A-Z][a-z]+)*\b")
 ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("increase", "decrease"), ("increases", "decreases"), ("better", "worse"), ("faster", "slower"), ("before", "after"),
             ("close", "far"), ("closer", "farther"), ("improve", "degrade"), ("improves", "degrades"), ("large", "small"), ("high", "low"), ("add", "remove"), ("adds", "removes"), ("freeze", "update"),
             ("freezes", "updates"), ("frozen", "updated"), ("modest", "large"), ("well", "poorly"), ("generalizes", "overfits"), ("training", "inference"), ("shares", "separate"), ("shares", "own"), ("share", "own"), ("keeps", "pushes"),
-            ("prevents", "pushes"), ("directly", "first"), ("without", "with"), ("smaller", "larger"))
+            ("prevents", "pushes"), ("directly", "first"), ("without", "with"), ("smaller", "larger"), ("concatenate", "add"), ("concatenate", "adds"), ("concatenates", "adds"), ("block", "flow"), ("blocks", "flows"), ("blocks", "carries"), ("ignores", "uses"), ("ignore", "use"))
 
 
 def _terms(text):
@@ -60,12 +60,40 @@ def _acronym_ok(entity, support, registry_aliases):
     return any("".join(w[0].lower() for w in words[i:i + len(letters)]) == letters for i in range(len(words)))
 
 
+_PREVENTS = re.compile(r"\b(?:prevents?|avoids?|stops?|keeps?\s+\w+\s+from|prohibits?|rules? out)\b", re.IGNORECASE)
+_EXPLICIT_NOT = re.compile(r"\b(?:not|never|no|cannot)\b|n't\b", re.IGNORECASE)
+
+
+def _clash_cancelled(clash, claim, claim_list, best_list):
+    """An antonym clash is a double negation, not a contradiction, when the claim negates the opposite word it uses: a preventing verb before it ("prevents ... moving far" for "keeps ... close"), or an explicit
+    negation in a claim that also uses the passage's own word ("does not generalize" for "generalizes poorly")."""
+    pair = clash.split("/")
+    used_by_claim = [w for w in pair if w in claim_list]
+    used_by_best = [w for w in pair if w in best_list]
+    if _PREVENTS.search(claim) and used_by_claim and not _PREVENTS.search(" ".join(best_list)):
+        return True
+    return bool(_EXPLICIT_NOT.search(claim)) and any(len(w) >= 5 and any(c[:5] == w[:5] for c in claim_list) for w in used_by_best if w not in used_by_claim or True) and bool(_NEGATION.search(" ".join(best_list)))
+
+
+_WH = re.compile(r"\b(?:how|what|which|whether|why)\s+([^,.;]+)", re.IGNORECASE)
+
+
+def _wh_mismatch(claim, support_terms, synonyms):
+    """The content terms of a claim's how/what/which/whether clause that the passages do not have ("predict how long a response is" for "predict which of two responses humans prefer"): the object of a
+    verb changed while the verb and its subject are kept. Empty when the clause is absent or every term of it occurs in the passages."""
+    match = _WH.search(claim)
+    if not match:
+        return ""
+    missing = sorted(t for t in _terms(match.group(1)) if not _present(t, support_terms, synonyms))
+    return ", ".join(missing)
+
+
 def claims_of(answer):
     """The sentences of an answer that make a claim: not a question and with at least MIN_TERMS content terms."""
     return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?") and len(_terms(sentence)) >= MIN_TERMS]
 
 
-_IGNORED = frozenset({"ones", "one", "ones", "thing", "things", "something"})  # stand-ins for a noun the sentence already named
+_IGNORED = frozenset({"ones", "one", "ones", "thing", "things", "something", "moving", "move", "moves"})  # stand-ins for a noun the sentence already named
 _COMPARATOR = re.compile(r"\b(?:than|but|whereas|while|versus|rather)\b", re.IGNORECASE)
 _QUANTITY = re.compile(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|single|pair)\b", re.IGNORECASE)
 _ALL_OF = re.compile(r"\ball\s+of\b", re.IGNORECASE)
@@ -105,10 +133,17 @@ def check(answer, passages, known_text=""):
         clash = next((f"{a}/{b}" for a, b in ANTONYMS if (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
                       and (claim_list.count(a), claim_list.count(b)) != (best_list.count(a), best_list.count(b))), None)
         flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(claim) and _COMPARATOR.search(best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
+        if clash and _clash_cancelled(clash, claim, claim_list, best_list):
+            clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
         if clash or flipped:
             problems.append(f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
-        novel = [t for t in terms if t not in covered]
+        wh = _wh_mismatch(claim, support_terms, synonyms)
+        if wh:
+            problems.append(f"{claim!r} says what is predicted or decided with terms the passages do not give for it ({wh})")
+            continue
+        negated_opposite = {t for t in terms if _PREVENTS.search(claim) and any(t == a[:len(t)] or a.startswith(t) for a, b in ANTONYMS for w in (a, b) if w.startswith(t) and _present(b if w == a else a, support_terms, synonyms))}
+        novel = [t for t in terms if t not in covered and t not in negated_opposite]
         if len(novel) / len(terms) > MAX_NOVEL:
             problems.append(f"{claim!r} adds terms the passages do not have ({', '.join(sorted(novel))})")
             continue

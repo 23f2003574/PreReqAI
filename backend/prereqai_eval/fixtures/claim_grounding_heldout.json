@@ -1,0 +1,119 @@
+{
+ "format": "prereqai-claim-grounding",
+ "status": "ai_written_unreviewed",
+ "provenance": "HELD-OUT cases written on 2026-12-09 after the rules were tuned on claim_grounding.json; never used to choose a rule or a threshold. AI-written, not reviewed by a person.",
+ "cases": [
+  {
+   "id": "h1s",
+   "passage": "Dropout randomly sets a fraction of activations to zero during training.",
+   "answer": "During training, dropout zeroes a random fraction of the activations.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "h2s",
+   "passage": "The encoder maps the input sequence to a sequence of continuous representations.",
+   "answer": "The encoder converts the input sequence into continuous representations.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "h3s",
+   "passage": "Batch normalization does not require a lower learning rate to train stably.",
+   "answer": "Training stably with batch normalization does not need a lower learning rate.",
+   "supported": true,
+   "kind": "negation"
+  },
+  {
+   "id": "h4s",
+   "passage": "Mixtral routes each token to two of eight experts at every layer.",
+   "answer": "At each layer Mixtral sends every token to two of its eight experts.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "h5s",
+   "passage": "Weight decay adds a penalty on the size of the weights to the loss.",
+   "answer": "The loss gains a penalty on the weights' size through weight decay.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "h6s",
+   "passage": "The policy is not updated while the reference model is frozen.",
+   "answer": "The reference model is frozen and the policy is not updated.",
+   "supported": true,
+   "kind": "negation"
+  },
+  {
+   "id": "h7s",
+   "passage": "Greedy decoding picks the most probable token at each step.",
+   "answer": "At every step greedy decoding selects the token with the highest probability.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "h8s",
+   "passage": "Gradient clipping bounds the norm of the gradient before the update.",
+   "answer": "Before the update, gradient clipping limits the gradient norm.",
+   "supported": true,
+   "kind": "paraphrase"
+  },
+  {
+   "id": "h1u",
+   "passage": "Dropout randomly sets a fraction of activations to zero during training.",
+   "answer": "Dropout doubles the activations during training.",
+   "supported": false,
+   "kind": "contradiction"
+  },
+  {
+   "id": "h2u",
+   "passage": "The encoder maps the input sequence to a sequence of continuous representations.",
+   "answer": "The encoder maps the input sequence to a single discrete label.",
+   "supported": false,
+   "kind": "unsupported_content"
+  },
+  {
+   "id": "h3u",
+   "passage": "Batch normalization does not require a lower learning rate to train stably.",
+   "answer": "Batch normalization requires a lower learning rate to train stably.",
+   "supported": false,
+   "kind": "negation_flip"
+  },
+  {
+   "id": "h4u",
+   "passage": "Mixtral routes each token to two of eight experts at every layer.",
+   "answer": "Mixtral routes each token to all eight experts at every layer.",
+   "supported": false,
+   "kind": "quantity"
+  },
+  {
+   "id": "h5u",
+   "passage": "Weight decay adds a penalty on the size of the weights to the loss.",
+   "answer": "Weight decay removes the penalty on the size of the weights from the loss.",
+   "supported": false,
+   "kind": "antonym"
+  },
+  {
+   "id": "h6u",
+   "passage": "The policy is not updated while the reference model is frozen.",
+   "answer": "The reference model is trained to predict human labels.",
+   "supported": false,
+   "kind": "unsupported_content"
+  },
+  {
+   "id": "h7u",
+   "passage": "Greedy decoding picks the most probable token at each step.",
+   "answer": "Greedy decoding samples a token at random at each step.",
+   "supported": false,
+   "kind": "contradiction"
+  },
+  {
+   "id": "h8u",
+   "passage": "Gradient clipping bounds the norm of the gradient before the update.",
+   "answer": "Gradient clipping decides which examples are used to compute the gradient.",
+   "supported": false,
+   "kind": "related_not_entailed"
+  }
+ ]
+}
