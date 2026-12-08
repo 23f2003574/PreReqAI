@@ -14,11 +14,13 @@ jobs:
   prereqai:
     # The README declares Python 3.10 or newer: run the product tests on every supported minor version (3.11 is the one the generated projects' Dockerfile uses).
     runs-on: ubuntu-latest
-    timeout-minutes: 60  # the suite now takes 25-35 minutes on a loaded runner; a hung job should not hold a runner for 6 hours
+    timeout-minutes: 60  # a hung job should not hold a runner for 6 hours; each of the three shards of the suite takes about a third of the 26-43 minutes the unsharded job needed
+    name: prereqai (py${{ matrix.python-version }}, shard ${{ matrix.shard }}/3)
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -31,24 +33,33 @@ jobs:
         # One worker process per CPU (pytest-xdist), and every test file stays whole on one worker (--dist loadfile): the module-scoped fixtures that analyse the six real PDFs are built once per file,
         # not once per worker, and tests of one file that share state never run in two processes. The tests do not share files, ports or environment between files (checked by running the whole
         # suite in parallel and in series with the same results), so no test is skipped, retried or excluded to make this faster.
-        run: python -m pytest -m prereqai backend/tests -q -n auto --dist loadfile
+        run: python -m pytest -m prereqai backend/tests -q -n auto --dist loadfile --shard ${{ matrix.shard }}/3
+      - name: Shard completeness (the three shards together are exactly the unsharded selection)
+        # collection only (about 2 minutes): every selected test is in exactly one shard, none is dropped or run twice (backend/ci_shards.py); one Python version is enough, the selection does not depend on it
+        if: matrix.shard == 1 && matrix.python-version == '3.12'
+        run: python -m backend.ci_shards --verify 3 -m prereqai backend/tests
       - name: API generation and generated-project release checks
+        if: matrix.shard == 1
         # the release checklist (docs/release-checklist.md, step 3) requires these as well; about 20 seconds, offline
         run: python -m pytest -q backend/tests/test_api_generation_*.py backend/tests/test_generated_project_*.py
       - name: README quickstart
+        if: matrix.shard == 1
         run: python -m backend.cli prerequisites analyze examples/prerequisites/sample-paper.pdf
       - name: README quickstart with only the runtime requirements
+        if: matrix.shard == 1
         # the steps above run in an environment that also has pytest/httpx; a user installs just requirements.txt
         run: |
           python -m venv "$RUNNER_TEMP/runtime"
           "$RUNNER_TEMP/runtime/bin/pip" install --require-hashes -r requirements.lock
           "$RUNNER_TEMP/runtime/bin/python" -m backend.cli prerequisites analyze examples/prerequisites/sample-paper.pdf
       - name: CLI question answering with only the runtime requirements
+        if: matrix.shard == 1
         # `ask` is the other documented CLI path: it must not need the test-only packages either
         run: >-
           "$RUNNER_TEMP/runtime/bin/python" -m backend.cli prerequisites ask
           examples/prerequisites/sample-paper.pdf "What is attention?"
       - name: README HTTP server with only the runtime requirements
+        if: matrix.shard == 1
         # the server and its multipart upload need packages (fastapi, uvicorn, python-multipart) that the test suite's TestClient hides
         run: |
           "$RUNNER_TEMP/runtime/bin/python" -m uvicorn backend.main:app --port 8000 &
@@ -59,6 +70,7 @@ jobs:
           curl -sf -F "paper=@examples/prerequisites/sample-paper.pdf;type=application/pdf" \
             http://127.0.0.1:8000/api/prerequisites/analyze | grep -q '"status":"success"'
       - name: Other documented CLI commands with only the runtime requirements
+        if: matrix.shard == 1
         # ask, the other two command groups and the version/help screens are lazy-imported per command, so a package missing from
         # requirements.txt that only one of them needs would pass every step above (they run with the dev requirements)
         run: |

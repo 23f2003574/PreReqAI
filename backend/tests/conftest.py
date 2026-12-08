@@ -120,3 +120,75 @@ def _validate_responses():
 
     os.environ.setdefault("PREREQAI_VALIDATE_RESPONSES", "1")
     yield
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", default=None, metavar="I/N", help="run only the I-th of N deterministic shards of the selected tests (whole files, balanced by recorded durations: backend/ci_shards.py); the shards together are the unsharded selection")
+
+
+def _unit(nodeid, heavy):
+    """The scheduling unit of a test: its own node id when it is a recorded heavy test (a single test that takes minutes, so it can sit alone in a shard), else its file (files stay whole, as --dist loadfile needs)."""
+    return nodeid if nodeid in heavy else nodeid.split("::")[0]
+
+
+def _shard_plan(config, items):
+    """(index, count, {unit: tests}, shards, weights, unit_of) for --shard; the partition depends only on the selected units and the recorded durations."""
+    import json
+    from collections import Counter
+
+    from backend import ci_shards
+
+    index, count = ci_shards.parse(config.getoption("--shard"))
+    recorded = json.loads((Path(__file__).parent / "shard_weights.json").read_text(encoding="utf-8"))
+    heavy = recorded.get("tests", {})
+    counts = Counter(_unit(item.nodeid, heavy) for item in items)
+    weights = ci_shards.effective_weights({**recorded.get("files", {}), **heavy}, dict(counts))
+    return index, count, counts, ci_shards.assign(weights, count), weights, heavy
+
+
+class _ShardPlugin:
+    """Registered under its own name (pytest_configure below), so its hooks never replace the marker hook of this file."""
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, config, items):
+        _apply_shard(config, items)
+
+    def pytest_terminal_summary(self, terminalreporter, exitstatus, config):
+        _report_shard(terminalreporter, config)
+
+
+def pytest_configure(config):
+    config.pluginmanager.register(_ShardPlugin(), "prereqai-shard")
+
+
+def _apply_shard(config, items):
+    """--shard I/N keeps only the files assigned to shard I (after -m / -k have chosen the selection), reports the others as deselected and records the shard's size for the terminal summary and the step summary."""
+    if not config.getoption("--shard"):
+        return
+    index, count, counts, shards, weights, heavy = _shard_plan(config, items)
+    mine = set(shards[index - 1])
+    kept = [item for item in items if _unit(item.nodeid, heavy) in mine]
+    dropped = [item for item in items if _unit(item.nodeid, heavy) not in mine]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+    items[:] = kept
+    config._prereqai_shard = {"shard": f"{index}/{count}", "files": len(mine), "tests": len(kept), "selected_total": len(kept) + len(dropped), "estimated_seconds": round(sum(weights[f] for f in mine), 1),
+                              "all_shards": [{"shard": i + 1, "files": len(files), "tests": sum(counts[f] for f in files), "estimated_seconds": round(sum(weights[f] for f in files), 1)} for i, files in enumerate(shards)]}
+
+
+def _report_shard(terminalreporter, config):
+    """Per-shard counts and duration: one line in the log and, on GitHub Actions, a table in the job summary."""
+    info = getattr(config, "_prereqai_shard", None)
+    if not info:
+        return
+    import time
+
+    started = getattr(terminalreporter, "_sessionstarttime", None)
+    seconds = round(time.time() - started, 1) if started else None
+    line = f"shard {info['shard']}: {info['tests']} of {info['selected_total']} selected tests in {info['files']} files, estimated {info['estimated_seconds']}s, took {seconds}s"
+    terminalreporter.write_sep("=", line)
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if target:
+        rows = "\n".join(f"| {r['shard']} | {r['files']} | {r['tests']} | {r['estimated_seconds']} |" for r in info["all_shards"])
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(f"### Shard {info['shard']}\n\n{info['tests']} of {info['selected_total']} selected tests, took {seconds}s\n\n| shard | files | tests | estimated s |\n|---|---|---|---|\n{rows}\n\n")

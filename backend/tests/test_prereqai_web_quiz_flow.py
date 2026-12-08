@@ -51,7 +51,7 @@ def test_a_question_says_which_of_the_topics_questions_it_is_and_a_full_round_re
         seen.append(served["question_id"])
         last = outcome(sid, served["question_id"], "knew")
     assert sorted(seen) == ["Calculus:1", "Calculus:2", "Calculus:3"]  # a round visits every question once, in a stable order
-    assert last["progress"]["concepts"] == [{"concept": "Calculus", "attempts": 3, "knew": 3, "missed": 0, "mastery": 1.0, "status": "mastered"}]
+    assert last["progress"]["concepts"] == [{"concept": "Calculus", "attempts": 3, "knew": 3, "missed": 0, "mastery": 1.0, "independent_attempts": 3, "revealed_attempts": 0, "status": "mastered"}]
     assert [s["concept"] for s in last["suggest_known"]] == ["Calculus"] and "Calculus" in [t["concept"] for t in last["topics"]]  # offered, never applied
     assert "Calculus" in [s["concept"] for s in client.get(f"/api/session/{sid}").json()["study_progress"]]
 
