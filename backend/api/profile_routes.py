@@ -71,6 +71,20 @@ def show_profile(name: str):
     return failure or success_body("Learner Profile", "profile", **detail)
 
 
+@router.get("/{name}/trajectory")
+def profile_trajectory(name: str):
+    """The learner's own mastery progression per concept: the estimate (ability, with its 90% interval) after each dated assessed answer. Concepts with no dated answer say so (`history`: none or sparse); nothing is invented."""
+    path, failure = _located(name)
+    if failure:
+        return failure
+    if not path.exists():
+        return failure_response(404, "profiles", f"There is no profile named {name!r}.", hint="A profile is created by analysing a paper with it, by PATCH, or by import.")
+    profile, problem = learner_profile.load_full(path)
+    if problem:
+        return failure_response(409, "profiles", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
+    return success_body("Mastery Trajectory", "trajectory", profile=path.stem, concepts=learner_profile.mastery_trajectory(profile["quiz"]))
+
+
 @router.patch("/{name}")
 def change_profile(name: str, body: ProfileUpdate):
     """Mark concepts known or studied, forget concepts, or delete quiz history, atomically. Concept names must be ones PreReqAI knows (any spelling of case, spaces,

@@ -659,3 +659,45 @@ def mastery_graph_view(rows):
         estimates.setdefault(name, None)
     view = mastery_graph.infer(estimates, needs)
     return {name: row for name, row in view.items() if row["source"] in ("inferred", "capped") or "inferred_support" in row or any(e["kind"] == "prerequisite_lacking" for e in row["evidence"])}
+
+
+TRAJECTORY_MAX_POINTS = 60
+
+
+def mastery_trajectory(quiz):
+    """[{concept, quantity, points, answers, undated_answers, history}] per concept: the mastery estimate after each DATED assessed answer in time order (ties keep their stored order), so a learner can see the
+    progression. Every point is computed from the answers up to it with the SAME estimate as `mastery` (ability mean, 90% interval, mastered rule), nothing is interpolated or invented: an answer with no recorded
+    time is counted in `undated_answers` and not plotted. `history` says "none" (no assessed answer), "sparse" (fewer than 3 dated answers, no trend can be read) or "ok"; only the last TRAJECTORY_MAX_POINTS points
+    are kept (the profile itself keeps the last 20 answers of each question)."""
+    from backend import mastery_model as mm
+
+    by_concept: dict[str, Any] = {}
+    for question_id, entry in quiz.items():
+        by_concept.setdefault(entry["concept"], []).append((question_id, entry))
+    rows = []
+    for concept in sorted(by_concept):
+        dated: list[Any] = []
+        undated = 0
+        for question_id, entry in by_concept[concept]:
+            try:
+                sequence, moments = mm.timed_sequence_from_counters(entry, question_id)
+            except Exception:  # an entry this version cannot read adds nothing
+                continue
+            for index, answer in enumerate(sequence):
+                when = moments[index] if index < len(moments) else None
+                if when is None:
+                    undated += 1
+                else:
+                    dated.append((when, len(dated), answer))
+        dated.sort(key=lambda item: (item[0], item[1]))
+        points = []
+        for number in range(1, len(dated) + 1):
+            window = dated[:number]
+            estimate = mm.estimate([item[2] for item in window], [item[0] for item in window])
+            if estimate is None:
+                continue
+            points.append({"time": window[-1][0].strftime("%Y-%m-%dT%H:%M:%SZ"), "answers": number, "correct": bool(window[-1][2][0]), "p": estimate["p"], "low": estimate["low"], "high": estimate["high"], "mastered": bool(estimate["mastered"])})
+        total = len(dated) + undated
+        if total:
+            rows.append({"concept": concept, "quantity": "ability", "interval": 0.9, "answers": total, "undated_answers": undated, "history": "ok" if len(points) >= 3 else "sparse" if points else "none", "points": points[-TRAJECTORY_MAX_POINTS:]})
+    return rows

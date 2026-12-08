@@ -1294,6 +1294,67 @@
         "title": "JobResponse",
         "type": "object"
       },
+      "MasteryTrajectoryResponse": {
+        "additionalProperties": true,
+        "description": "A learner's mastery progression per concept: the estimate (ability, with its 90% interval) after each dated assessed answer; sparse or undated histories are said so.",
+        "properties": {
+          "concepts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Concepts",
+            "type": "array"
+          },
+          "feature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The feature that answered, e.g. Spaced Review",
+            "title": "Feature"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stage"
+          },
+          "status": {
+            "const": "success",
+            "default": "success",
+            "title": "Status",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "title": "MasteryTrajectoryResponse",
+        "type": "object"
+      },
       "MyDataErasedResponse": {
         "additionalProperties": true,
         "description": "What an erase removed, by kind.",
@@ -4986,6 +5047,49 @@
           }
         },
         "summary": "Import Profile",
+        "tags": [
+          "Learner profiles"
+        ]
+      }
+    },
+    "/api/profiles/{name}/trajectory": {
+      "get": {
+        "description": "The learner's own mastery progression per concept: the estimate (ability, with its 90% interval) after each dated assessed answer. Concepts with no dated answer say so (`history`: none or sparse); nothing is invented.",
+        "operationId": "profile_trajectory_api_profiles__name__trajectory_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MasteryTrajectoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailureEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Profile Trajectory",
         "tags": [
           "Learner profiles"
         ]
