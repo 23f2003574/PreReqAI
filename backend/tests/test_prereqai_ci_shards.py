@@ -76,3 +76,20 @@ def test_the_workflow_runs_every_shard_on_every_python_version():
     text = (TESTS.parent.parent / ".github" / "workflows" / "prereqai.yml").read_text(encoding="utf-8")
     assert 'python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]' in text and "shard: [1, 2, 3]" in text and "--shard ${{ matrix.shard }}/3" in text
     assert "-m prereqai backend/tests" in text and "python -m backend.ci_shards --verify 3" in text
+
+
+def test_stand_in_papers_never_stay_in_the_gate_cache_for_the_next_test():
+    """Ordering between test files depends on the shard, so a stand-in paper cached by one test must not reach another (the fixture in conftest.py removes it)."""
+    from types import SimpleNamespace
+
+    from backend.prereqai_eval import gate
+
+    gate._PAPERS["stand-in"] = SimpleNamespace(pages=[])
+    # the autouse fixture runs after this test; the next one asserts the result
+    test_stand_in_papers_never_stay_in_the_gate_cache_for_the_next_test.planted = True
+
+
+def test_the_gate_cache_was_cleaned_after_the_previous_test():
+    from backend.prereqai_eval import gate
+
+    assert "stand-in" not in gate._PAPERS

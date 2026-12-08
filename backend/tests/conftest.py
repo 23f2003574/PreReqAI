@@ -25,6 +25,21 @@ def _parse_in_process_by_default(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _gate_paper_cache_holds_only_real_papers():
+    """The regression gate caches the analysed real papers in a module-level dict (backend/prereqai_eval/gate.py `_PAPERS`). A test that patches the pipeline caches stand-in papers there, which a later gate test on the same worker
+    would then read: whether that happens depends on which files share a worker, i.e. on the shard. Stand-ins are removed after every test; real papers stay cached (analysing six PDFs is slow)."""
+    yield
+    import sys
+
+    gate = sys.modules.get("backend.prereqai_eval.gate")
+    if gate is not None and gate._PAPERS:
+        from backend.models import Paper
+
+        for paper_id in [key for key, paper in gate._PAPERS.items() if not isinstance(paper, Paper)]:
+            del gate._PAPERS[paper_id]
+
+
+@pytest.fixture(autouse=True)
 def _own_analysis_slots(monkeypatch, tmp_path_factory):
     """The analysis slots are shared by every process on the computer (backend/analysis_slots.py); parallel test workers must not take each other's slots."""
     monkeypatch.setenv("PREREQAI_SLOTS_DIR", str(tmp_path_factory.mktemp("slots")))

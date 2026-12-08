@@ -10,7 +10,8 @@ def assign(weights, count):
     """[[file, ...] x count]: the files sorted by (-weight, name), each put on the currently lightest shard (the lowest index on a tie). `weights` is {file: seconds}."""
     if count < 1:
         raise ValueError("at least one shard")
-    shards, loads = [[] for _ in range(count)], [0.0] * count
+    shards: list[list[str]] = [[] for _ in range(count)]
+    loads = [0.0] * count
     for name in sorted(weights, key=lambda n: (-weights[n], n)):
         index = min(range(count), key=lambda i: (loads[i], i))
         shards[index].append(name)
