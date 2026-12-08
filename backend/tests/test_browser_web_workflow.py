@@ -146,7 +146,8 @@ def test_a_quiz_round_runs_to_completion_and_updates_mastery(page):
         page.get_by_role("button", name="I knew it").click()
         page.wait_for_function("document.querySelector('#quizMsg').innerText.includes('Recorded')")
     page.wait_for_function("document.querySelector('#quizRound').innerText.includes('Round complete on Transformer: you knew 3 of 3')")
-    assert "Transformer" in page.locator("#mastery").inner_text() and "mastered" in page.locator("#mastery").inner_text()
+    text = page.locator("#mastery").inner_text()
+    assert "Transformer" in text and "self reported" in text and "mastered" not in text  # the answer was shown before it was graded: recorded, not demonstrated
 
 
 def test_the_session_is_restored_after_a_reload_and_a_vanished_session_is_handled(page, server):

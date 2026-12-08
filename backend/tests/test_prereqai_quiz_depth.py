@@ -22,7 +22,6 @@ def _answer(session, concept, outcome="knew", number=None):
     asked = quiz.next_question(session, concept) if number is None else None
     identifier = asked["question_id"] if asked else quiz.question_id(concept, number)
     session.quiz_pending.setdefault(identifier, {"revealed": False})
-    quiz.reveal(session, identifier)
     return quiz.record(session, identifier, outcome), identifier
 
 

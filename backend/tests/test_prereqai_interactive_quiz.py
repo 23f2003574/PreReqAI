@@ -30,7 +30,6 @@ def post(sid, op, **body):
 
 def answer_once(sid, outcome, concept=None):
     question = ask(sid, concept).json()
-    assert post(sid, "reveal", question_id=question["question_id"]).status_code == 200
     return question, post(sid, "outcome", question_id=question["question_id"], outcome=outcome)
 
 
@@ -44,7 +43,7 @@ def test_reveal_returns_the_answer_and_the_full_workflow_updates_mastery(sid):
     question = ask(sid, "Softmax").json()
     assert post(sid, "reveal", question_id=question["question_id"]).json()["answer"] == QUIZ_BANK["Softmax"][0]["answer"]
     done = post(sid, "outcome", question_id=question["question_id"], outcome="knew").json()
-    assert done["progress"]["concepts"] == [{"concept": "Softmax", "attempts": 1, "knew": 1, "missed": 0, "mastery": 1.0, "status": "progressing"}]
+    assert done["progress"]["concepts"] == [{"concept": "Softmax", "attempts": 1, "knew": 1, "missed": 0, "mastery": 1.0, "independent_attempts": 0, "revealed_attempts": 1, "status": "self_reported"}]
     assert client.get(f"/api/session/{sid}").json()["quiz_progress"] == done["progress"]
     assert client.get(f"/api/session/{sid}/quiz/progress").json()["progress"] == done["progress"]
 

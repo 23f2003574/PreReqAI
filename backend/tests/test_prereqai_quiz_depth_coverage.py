@@ -53,8 +53,6 @@ def test_a_concept_that_had_one_question_can_now_be_mastered_through_the_quiz(si
     for _ in range(4):
         asked = client.get(f"/api/session/{sid}/quiz/question", params={"concept": "Residual Connection"}).json()
         seen.append(asked["question_id"])
-        revealed = client.post(f"/api/session/{sid}/quiz/reveal", json={"question_id": asked["question_id"]}).json()
-        assert revealed["answer"]
         body = client.post(f"/api/session/{sid}/quiz/outcome", json={"question_id": asked["question_id"], "outcome": "knew"}).json()
     assert len(set(seen)) == 3  # the three questions of the concept are served in turn
     assert body["progress"]["concepts"][0]["status"] == "mastered"  # four correct answers over different questions

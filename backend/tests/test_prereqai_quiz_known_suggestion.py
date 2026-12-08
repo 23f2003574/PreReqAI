@@ -59,7 +59,7 @@ def test_enough_varied_correct_answers_give_a_structured_suggestion_and_change_n
     [suggestion] = body["suggest_known"]
     assert suggestion["concept"] == SUBJECT and suggestion["attempts"] == 3 and suggestion["knew"] == 3 and suggestion["mastery"] == 1.0
     assert suggestion["distinct_questions"] == 3 and SUBJECT in suggestion["reason"] and "3 of your 3" in suggestion["reason"]
-    assert body["progress"]["concepts"] == [{"concept": SUBJECT, "attempts": 3, "knew": 3, "missed": 0, "mastery": 1.0, "status": "mastered"}]  # scoring unchanged
+    assert body["progress"]["concepts"] == [{"concept": SUBJECT, "attempts": 3, "knew": 3, "missed": 0, "mastery": 1.0, "independent_attempts": 3, "revealed_attempts": 0, "status": "mastered"}]  # scoring unchanged
     after = client.get(f"/api/session/{sid}").json()
     assert after["study_progress"] == before_plan and SUBJECT in [s["concept"] for s in after["study_progress"]]  # never marked automatically
     assert after["suggest_known"] == body["suggest_known"] == client.get(f"/api/session/{sid}/quiz/progress").json()["suggest_known"]  # one entry, however read

@@ -195,19 +195,29 @@ def progress(session):
     latest attempt was "knew", "needs_practice" when it was "missed"."""
     by_concept: dict[str, Any] = {}
     questions: dict[str, Any] = {}
+    revealed_by: dict[str, Any] = {}
     for attempt in _attempts(session):
         by_concept.setdefault(attempt["concept"], []).append(attempt["outcome"])
         questions.setdefault(attempt["concept"], []).append(attempt["question_id"])
+        revealed_by.setdefault(attempt["concept"], []).append(bool(attempt.get("revealed")))
     concepts = []
     for name in sorted(by_concept):
         outcomes = by_concept[name]
-        streak = next((i for i, o in enumerate(reversed(outcomes)) if o != "knew"), len(outcomes))  # trailing "knew" run
+        kept = [i for i, was_revealed in enumerate(revealed_by[name]) if not was_revealed]  # an answer seen before it was graded is not independent evidence
+        independent = [outcomes[i] for i in kept]
+        streak = next((i for i, o in enumerate(reversed(independent)) if o != "knew"), len(independent))  # trailing "knew" run among independent answers
         knew = outcomes.count("knew")
-        run = len(set(questions[name][len(outcomes) - streak:])) if streak else 0  # different questions in the trailing "knew" run
+        run = len({questions[name][i] for i in kept[len(kept) - streak:]}) if streak else 0
+        if streak >= MASTERY_STREAK and run >= MASTERY_DISTINCT:
+            status = "mastered"
+        elif not independent:
+            status = "self_reported"  # every answer here was revealed first: it is recorded, but it demonstrates nothing
+        else:
+            status = "progressing" if independent[-1] == "knew" else "needs_practice"
         concepts.append({
             "concept": name, "attempts": len(outcomes), "knew": knew, "missed": len(outcomes) - knew,
-            "mastery": round(knew / len(outcomes), 2),
-            "status": "mastered" if streak >= MASTERY_STREAK and run >= MASTERY_DISTINCT else "progressing" if outcomes[-1] == "knew" else "needs_practice",
+            "mastery": round(knew / len(outcomes), 2), "independent_attempts": len(independent), "revealed_attempts": len(outcomes) - len(independent),
+            "status": status,
         })
     return {"attempts": len(_attempts(session)), "concepts": concepts}
 
@@ -223,7 +233,7 @@ SUGGEST_MIN_DISTINCT = 2
 
 def distinct_knew(session, concept):
     """How many different questions of `concept` the learner answered "knew" (a repeated question counts once)."""
-    return len({a["question_id"] for a in _attempts(session) if a["concept"] == concept and a["outcome"] == "knew"})
+    return len({a["question_id"] for a in _attempts(session) if a["concept"] == concept and a["outcome"] == "knew" and not a.get("revealed")})
 
 
 def known_suggestions(session, mastered=None, dismissed=()):
@@ -236,7 +246,7 @@ def known_suggestions(session, mastered=None, dismissed=()):
     planned = {item.concept for item in getattr(paper, "study_progress", []) if not item.completed}
     knew_on: dict[str, Any] = {}
     for attempt in _attempts(session):
-        if attempt["outcome"] == "knew":
+        if attempt["outcome"] == "knew" and not attempt.get("revealed"):
             knew_on.setdefault(attempt["concept"], set()).add(attempt["question_id"])
     found = []
     for entry in progress(session)["concepts"]:
