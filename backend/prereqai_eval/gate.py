@@ -283,6 +283,15 @@ def claim_grounding_heldout_checks(checks, floors):
     return report
 
 
+def fixture_lock_checks(checks):
+    """Every protected held-out fixture still matches its registered hash (fixture_lock.py). Not configurable: no floor or setting can switch it off."""
+    from . import fixture_lock
+
+    problems = fixture_lock.check()
+    protected = fixture_lock.protected_files()
+    _check(checks, "fixture_locks", "held_out_fixtures_unchanged", 0.0 if problems else 1.0, 1.0, "; ".join(problems) or f"{len(protected)} protected fixtures match their locks", n=len(protected))
+
+
 def answer_grounding_checks(checks, floors):
     """The real-paper questions through the tutor's whole answer path (answer_grounding.py): how many answers show the gold phrase, how many are built-in text with no quotation, and that every quotation is exact."""
     from . import answer_grounding, retrieval_real
@@ -481,6 +490,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     stress = mastery_stress_checks(checks, floors.get("mastery_misspecification", {}))
     claim_grounding_checks(checks, floors.get("claim_grounding", {}))
     claim_grounding_heldout_checks(checks, floors.get("claim_grounding_heldout", {}))
+    fixture_lock_checks(checks)
     math_checks(checks, floors.get("math_subtopics", {}))
     measured = real_retrieval_checks(checks, floors.get("retrieval_real", {}))
     answers = answer_grounding_checks(checks, floors.get("answer_grounding", {}))

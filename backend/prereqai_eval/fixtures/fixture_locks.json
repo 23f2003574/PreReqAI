@@ -1,0 +1,26 @@
+{
+ "fixtures": {
+  "claim_grounding_heldout.json": [
+   {
+    "frozen_on": "2026-12-09",
+    "justification": "initial lock on 2026-12-09: the fixture is frozen as found; its tuning history is in git",
+    "sha256": "8219ea2e847b8f1550cab017a51e7057f3cdec881cf93d863855985885c71298"
+   }
+  ],
+  "retrieval_questions_blinded.json": [
+   {
+    "frozen_on": "2026-12-09",
+    "justification": "initial lock on 2026-12-09: the fixture is frozen as found; its tuning history is in git",
+    "sha256": "d1071378b1ce3875c32827cf53779341a6e2e25e342f9b6b095317299f58b4e7"
+   }
+  ],
+  "retrieval_questions_cot_holdout.json": [
+   {
+    "frozen_on": "2026-12-09",
+    "justification": "initial lock on 2026-12-09: the fixture is frozen as found; its tuning history is in git",
+    "sha256": "fdff02ec69b172e277ad29268c150cc06766fdd2cba5eada34e9dd64231862e5"
+   }
+  ]
+ },
+ "format": "prereqai-fixture-locks"
+}
