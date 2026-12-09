@@ -149,7 +149,7 @@ def test_the_cli_exports_imports_and_reports_for_every_label_set(tmp_path):
         assert cli("--review-export", label_set, "--review-out", str(out)).returncode == 0
         assert json.loads(out.read_text())["label_set"] == label_set
     status = cli("--review-status")
-    assert status.returncode == 0 and "human-validated labels: 0 of 962" in status.stdout and "no person has reviewed any of them yet" in status.stdout
+    assert status.returncode == 0 and "human-validated labels: 0 of 1088" in status.stdout and "no person has reviewed any of them yet" in status.stdout
     assert cli("--review-export", "bogus").returncode == 2
     assert cli("--review-status", "claims", "--json").returncode == 0
 
@@ -163,7 +163,7 @@ def test_the_gate_reports_human_validated_and_provisional_counts_separately():
     from backend.prereqai_eval import gate
 
     lines = review.render(review.summary_all())
-    assert lines[-1].startswith("human-validated labels: 0 of 962; the other 962 are provisional")
+    assert lines[-1].startswith("human-validated labels: 0 of 1088; the other 1088 are provisional")
     import inspect
 
     assert "review.summary_all()" in inspect.getsource(gate.run_gate) and "review.render" in inspect.getsource(gate.render_gate)
