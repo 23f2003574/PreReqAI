@@ -120,11 +120,12 @@ def test_the_shipped_papers_agree_with_their_own_captions_and_the_gate_records_t
     assert 0.196 < report["table_rows"] < 0.9  # was 0.196 before ruling-less extraction (backend/parsing/geometry_tables.py); descriptive only, real-paper rows have no reference, and some tables stay unfound
     checks = []
     gate.caption_checks(checks, gate.load_thresholds()["captions"])
-    assert {c["metric"] for c in checks} == {"label_agreement", "phantom_free", "figure_located", "table_rows", "cell_provenance"} and all(c["passed"] for c in checks)
+    assert {c["metric"] for c in checks} == {"label_agreement", "phantom_free", "figure_located", "table_rows", "cell_provenance", "real_cell_recall", "real_cell_precision"} and all(c["passed"] for c in checks)
 
 
 def test_a_degraded_extraction_fails_the_gate(monkeypatch):
     monkeypatch.setattr(caption_eval, "evaluate", lambda paths=None: {"papers": {"x": {"missed": [("table", "1")], "phantom": 1}}, "label_agreement": 0.5, "phantom_free": 0.8, "figure_located": 0.1, "table_rows": 0.0})
     checks = []
     gate.caption_checks(checks, gate.load_thresholds()["captions"])
-    assert not any(c["passed"] for c in checks) and "missed" in checks[0]["detail"]
+    mocked = [c for c in checks if not c["metric"].startswith("real_cell")]  # the real-cell checks read the PDF itself, not the mocked report
+    assert not any(c["passed"] for c in mocked) and "missed" in checks[0]["detail"]

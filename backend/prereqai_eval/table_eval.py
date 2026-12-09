@@ -158,3 +158,22 @@ def descriptive_real_papers():
 
     report = caption_eval.evaluate()
     return {"table_rows_share": report["table_rows"], "papers": {n: (p["tables_with_rows"], p["table_captions"]) for n, p in report["papers"].items()}}
+
+
+def evaluate_real():
+    """Cell precision and recall on the hand-transcribed tables of `fixtures/real_table_cells.json` (a real paper's PDF); cells compared as (table label, row, column, normalised text)."""
+    import json
+    from types import SimpleNamespace
+
+    from backend.parsing.table_extractor import TableExtractor
+
+    from . import caption_eval
+
+    gold = json.loads((Path(__file__).parent / "fixtures" / "real_table_cells.json").read_text(encoding="utf-8"))
+    pdf = next(p for p in caption_eval.pdfs() if p.stem == gold["paper"])
+    holder = SimpleNamespace(tables=[])
+    TableExtractor().extract(str(pdf), cast("Any", holder))
+    truth = cells([(label, rows) for label, rows in gold["tables"].items()])
+    extracted = cells([(t.label, t.rows) for t in holder.tables if t.rows and t.label in gold["tables"]])
+    right = len(extracted & truth)
+    return {"precision": right / len(extracted) if extracted else 0.0, "recall": right / len(truth), "cells": len(truth), "tables": len(gold["tables"])}

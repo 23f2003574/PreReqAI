@@ -52,3 +52,17 @@ def test_a_caption_with_no_table_keeps_empty_rows(tmp_path):
     holder = SimpleNamespace(tables=[])
     TableExtractor().extract(str(table_eval.build(tmp_path)["empty"][0]), holder)
     assert [(t.label, t.rows, t.detected, t.source) for t in holder.tables] == [("6", [], False, "")]
+
+
+def test_tightly_set_columns_split_at_gutters_and_real_cells_hold():
+    """Mistral 7B's Table 2 has columns 4-6 points apart (narrower than the wide-gap split): gutters through the whole table split them, and the hand-transcribed real cells are recovered."""
+    from backend.prereqai_eval import table_eval
+
+    real = table_eval.evaluate_real()
+    assert real["recall"] >= 0.95 and real["precision"] >= 0.95 and real["cells"] == 78
+    words = [(0, 0, 20, 8, "A"), (24, 0, 44, 8, "B"), (0, 12, 20, 20, "1"), (24, 12, 44, 20, "2")]
+    from backend.parsing import geometry_tables as g
+
+    run = [g._cells(line) for line in g._lines(words)]
+    assert [len(c) for c in run] == [1, 1]  # a 4-point gap is not a cell gap on its own
+    assert [len(c) for c in g._gutter_refine(run, words)] == [2, 2]

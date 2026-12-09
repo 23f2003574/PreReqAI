@@ -107,6 +107,48 @@ def _columns(run):
     return [(min(m[i][0] for m in models), max(m[i][1] for m in models)) for i in range(modal)]
 
 
+MIN_GUTTER = 3.5  # points: a vertical strip this wide that no word of the table touches is a column boundary even when it is narrower than CELL_GAP (tightly set numeric columns)
+
+
+def _modal(lines):
+    counts = [len(c) for c in lines if len(c) >= 2]
+    return max(counts, key=lambda n: (counts.count(n), n)) if counts else 0
+
+
+def _gutter_refine(run, words):
+    """`run` with its lines re-split at every gutter of the table (an x-interval free of words in every line), when that yields more columns than the wide-gap split; else `run` unchanged. Row labels keep their
+    word spaces (a space is narrower than a gutter), and only separations that run through the whole table are used, so a gap inside one line alone never splits a cell."""
+    boxes = []
+    for cells in run:
+        top, bottom = min(c[3] for c in cells), max(c[4] for c in cells)
+        left, right = min(c[0] for c in cells), max(c[1] for c in cells)
+        boxes.append(sorted((w for w in words if left - 0.5 <= w[0] and w[2] <= right + 0.5 and top - 1 <= w[1] and w[3] <= bottom + 1), key=lambda w: w[0]))
+    spans = sorted((w[0], w[2]) for line in boxes for w in line)
+    merged: list[list[float]] = []
+    for x0, x1 in spans:
+        if merged and x0 <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], x1)
+        else:
+            merged.append([x0, x1])
+    cuts = [(a[1] + b[0]) / 2 for a, b in zip(merged, merged[1:]) if b[0] - a[1] >= MIN_GUTTER]
+    refined = []
+    for line in boxes:
+        cells: list[Any] = []
+        last = None
+        for w in line:
+            index = sum(1 for cut in cuts if cut < w[0])
+            if cells and index == last:
+                x0, _, text, y0, y1 = cells[-1]
+                cells[-1] = (x0, w[2], f"{text} {w[4]}", min(y0, w[1]), max(y1, w[3]))
+            else:
+                cells.append((w[0], w[2], w[4], w[1], w[3]))
+            last = index
+        refined.append(cells)
+    if not refined or any(not cells for cells in refined):
+        return run
+    return refined if _modal(refined) > _modal(run) else run
+
+
 def _fit(cells, columns):
     row = [""] * len(columns)
     for x0, x1, text, _, _ in cells:
@@ -133,6 +175,7 @@ def table_below_or_above(words, caption_bbox, page_width):
             if len([cells for cells in run if len(cells) >= 2]) >= MIN_ROWS:
                 if upward:
                     run.reverse()
+                run = _gutter_refine(run, words_in)
                 columns = _columns(run)
                 rows = [_fit(cells, columns) for cells in run]
                 provenance = [{"bbox": (min(c[0] for c in cells), min(c[3] for c in cells), max(c[1] for c in cells), max(c[4] for c in cells))} for cells in run]

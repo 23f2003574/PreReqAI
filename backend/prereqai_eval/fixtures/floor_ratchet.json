@@ -10,6 +10,8 @@
    "figure_located": 0.9,
    "label_agreement": 0.97,
    "phantom_free": 1.0,
+   "real_cell_precision": 0.95,
+   "real_cell_recall": 0.95,
    "table_rows": 0.57
   },
   "claim_grounding": {
