@@ -38,6 +38,16 @@ def _siblings(concept):
     return sorted({*own, *(name for name, needs in rules.items() if concept in needs), *(name for name, needs in rules.items() if name != concept and own & set(needs))} - {concept})
 
 
+def linked_misconceptions(concept, number, usable=lambda text: True):
+    """The misconception text question `number` of `concept` offers first, so that the learner's choice can be DIAGNOSED: the concept's records are dealt round-robin to its questions (question n gets record n, wrapping
+    round), so every record is offered by some question whenever the concept has no more records than questions (it used to depend on which texts a length-and-hash ordering happened to pick, which left 47 of 233
+    records unreachable). [] when the concept has no usable record."""
+    from .misconception_registry import COMMON_MISCONCEPTIONS
+
+    texts = [t for t in COMMON_MISCONCEPTIONS.get(concept, []) if usable(t)]
+    return [texts[(number - 1) % len(texts)]] if texts else []
+
+
 def distractor_pool(identifier):
     """(related, unrelated, correct): the candidate wrong answers of a question, each tier ordered so that texts close to the correct one in length come first (then by a hash of the question id, so
     the order is fixed). related: the other answers of the same concept, the common misconceptions the tutor knows for it, then the answers of its siblings in the prerequisite graph; unrelated:
@@ -56,7 +66,8 @@ def distractor_pool(identifier):
 
     same = [q["answer"] for q in ASKABLE.get(concept, []) if q is not item]
     sibling = [q["answer"] for name in _siblings(concept) for q in ASKABLE.get(name, [])]
-    related = list(dict.fromkeys([*ordered(same), *ordered(COMMON_MISCONCEPTIONS.get(concept, [])), *ordered(sibling)]))
+    linked = linked_misconceptions(concept, number, usable)
+    related = list(dict.fromkeys([*linked, *ordered(same), *ordered(COMMON_MISCONCEPTIONS.get(concept, [])), *ordered(sibling)]))
     other = [q["answer"] for name, items in ASKABLE.items() if name != concept for q in items if len(q["answer"]) <= 2 * max(len(correct), 40)]
     return related, [t for t in ordered(other) if t not in related], correct
 

@@ -295,6 +295,17 @@ def claim_verdict_checks(checks, floors):
     return report
 
 
+def misconception_reach_checks(checks, floors):
+    """The share of misconception records some question offers as an option (misconception_reach.py): an unreachable record can never be diagnosed."""
+    from . import misconception_reach
+
+    report = misconception_reach.evaluate()
+    detail = f"{report['reachable']} of {report['records']} records reachable through {report['questions']} questions (AI-written, unreviewed); unreachable {report['unreachable'][:6]}"
+    _check(checks, "misconception_reach", "reachable_share", report["share"], floors.get("reachable_share", 1.0), detail, n=report["records"])
+    _check(checks, "misconception_reach", "concepts_with_a_reachable_record", 1 - len(report["concepts_without_reachable"]) / report["concepts"], floors.get("concepts_with_a_reachable_record", 1.0), detail, n=report["concepts"])
+    return report
+
+
 def fixture_lock_checks(checks):
     """Every protected held-out fixture still matches its registered hash (fixture_lock.py). Not configurable: no floor or setting can switch it off."""
     from . import fixture_lock
@@ -503,6 +514,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     claim_grounding_checks(checks, floors.get("claim_grounding", {}))
     claim_grounding_heldout_checks(checks, floors.get("claim_grounding_heldout", {}))
     claim_verdict_checks(checks, floors.get("claim_verdicts", {}))
+    misconception_reach_checks(checks, floors.get("misconception_reach", {}))
     fixture_lock_checks(checks)
     math_checks(checks, floors.get("math_subtopics", {}))
     measured = real_retrieval_checks(checks, floors.get("retrieval_real", {}))
