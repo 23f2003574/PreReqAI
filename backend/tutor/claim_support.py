@@ -14,8 +14,8 @@ from backend.sentences import split_sentences
 MIN_TERMS, MIN_COVERAGE, MAX_NOVEL = 3, 0.6, 0.25  # a claim may use words the passages do not (a paraphrase does), but not more than MAX_NOVEL of its content terms: an added claim is new words
 PREFIX = 5  # two terms that share their first 5 letters are one term (generalize, generalizes; evaluate, evaluated)
 EQUIVALENTS = (("help", "benefit", "assist"), ("learn", "train", "fit", "match"), ("prevent", "keep", "retain", "preserve"), ("send", "route", "direct"), ("little", "modest", "small", "slight"), ("one", "single", "same"),
-               ("frozen", "freez", "fixed"), ("close", "closely", "near"), ("normal", "normalis", "normaliz"), ("add", "added", "adds", "extra"), ("through", "along", "via"), ("each", "every", "all"))
-_NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|fails?\s+to|unable|lack(?:s|ing)?|poorly|worse|unable|fails?)\b|n't\b", re.IGNORECASE)
+               ("frozen", "freez", "fixed"), ("close", "closely", "near"), ("normal", "normalis", "normaliz"), ("add", "added", "adds", "extra"), ("through", "along", "via"), ("each", "every", "all"), ("highest", "best", "top"), ("inject", "add", "insert"))
+_NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|fails?\s+to|unable|lack(?:s|ing)?|poorly|worse|unable|fails?|rather\s+than|instead\s+of)\b|n't\b", re.IGNORECASE)
 _SCOPE = re.compile(r"\b(?:always|everything|none|nothing|guarantee[sd]?|impossible|proves?|entirely|completely|solely|best)\b", re.IGNORECASE)
 _ENTITY = re.compile(r"\b[A-Z]{2,}[A-Za-z]*\b|\b[A-Za-z]*\d[A-Za-z0-9]*\b")
 _CAPITALISED = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+(?:-[A-Z][a-z]+)*\b")
@@ -23,6 +23,23 @@ ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("incr
             ("close", "far"), ("closer", "farther"), ("improve", "degrade"), ("improves", "degrades"), ("large", "small"), ("high", "low"), ("add", "remove"), ("adds", "removes"), ("freeze", "update"),
             ("freezes", "updates"), ("frozen", "updated"), ("modest", "large"), ("well", "poorly"), ("generalizes", "overfits"), ("training", "inference"), ("shares", "separate"), ("shares", "own"), ("share", "own"), ("keeps", "pushes"),
             ("prevents", "pushes"), ("directly", "first"), ("without", "with"), ("smaller", "larger"), ("concatenate", "add"), ("concatenate", "adds"), ("concatenates", "adds"), ("block", "flow"), ("blocks", "flows"), ("blocks", "carries"), ("ignores", "uses"), ("ignore", "use"))
+
+
+# Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
+# against "increases", "highest" against "lowest". This is a direction lexicon, not a list of pairs: any word of one group opposes any word of the other.
+_UP = frozenset("increase increases increased increasing raise raises raised higher highest larger largest more most above exceed exceeds exceeded rise rises grow grows boost boosts boosted greater greatest".split())
+_DOWN = frozenset("decrease decreases decreased decreasing reduce reduces reduced reducing lower lowest smaller smallest less least below fall falls fell drop drops dropped shrink shrinks fewer minimal minimum lessen lessens".split())
+
+
+def _direction_clash(claim_list, best_list):
+    """"up/down" (or "down/up") when the words that only the claim uses are of one direction group and the words that only the passage sentence uses are of the other; words both share are ignored ("a larger batch
+    increases" against "a larger batch reduces" differs in increases/reduces, not in larger). "" otherwise."""
+    claim_only, best_only = set(claim_list) - set(best_list), set(best_list) - set(claim_list)
+    if _UP & claim_only and not _DOWN & claim_only and _DOWN & best_only and not _UP & best_only:
+        return "up/down"
+    if _DOWN & claim_only and not _UP & claim_only and _UP & best_only and not _DOWN & best_only:
+        return "down/up"
+    return ""
 
 
 def _terms(text):
@@ -151,7 +168,8 @@ def assess(answer, passages, known_text=""):
         clash = next((f"{a}/{b}" for a, b in ANTONYMS if (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
                       and (claim_list.count(a), claim_list.count(b)) != (best_list.count(a), best_list.count(b))), None)
         flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(claim) and _COMPARATOR.search(best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
-        if clash and _clash_cancelled(clash, claim, claim_list, best_list):
+        clash = clash or _direction_clash(claim_list, best_list) or None
+        if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, claim, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
@@ -171,7 +189,21 @@ def assess(answer, passages, known_text=""):
         loose = [w.lower() for w in _SCOPE.findall(claim) if w.lower() not in support_words and w.lower() not in known_words]
         if loose:
             fail("insufficient_evidence", f"{claim!r} claims more than the passages say ({', '.join(sorted(set(loose)))})")
+    sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
+    for item in failed.values():
+        if item["verdict"] == INSUFFICIENT and _opposes(item["claim"], sentences):
+            item["verdict"] = CONTRADICTED  # the claim was first stopped for want of coverage, but the passage sentence it overlaps most says the opposite: that is a contradiction, not a gap
     return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
+
+
+def _opposes(claim, sentences):
+    """True when the passage sentence that shares the most content terms with the claim (at least three) differs in negation or in direction (up/down words)."""
+    terms = _terms(claim)
+    best = max(sentences, key=lambda sentence: len(terms & _terms(sentence)))
+    if len(terms & _terms(best)) < 3:
+        return False
+    claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
+    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or bool(_direction_clash(claim_list, best_list))
 
 
 def _registry():

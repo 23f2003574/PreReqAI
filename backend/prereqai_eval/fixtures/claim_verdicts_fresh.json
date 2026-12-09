@@ -1,0 +1,151 @@
+{
+ "format": "prereqai-claim-verdicts",
+ "status": "ai_written_unreviewed",
+ "provenance": "Written on 2026-12-09 by an AI assistant for the verdict experiment. First scored on the verifier of commit d7038f0 UNCHANGED: accuracy 17/24 (0.708), 3 of 16 unsupported claims accepted, 3 of 8 supported rejected. The writer had read the rule file, so the set is NOT blind in the sense of an independent author, and after that first scoring the verifier was changed (direction lexicon, rather-than negation, contradiction upgrade): from then on this is TUNING data, not held-out. Not reviewed by a person.",
+ "cases": [
+  {
+   "id": "f1s",
+   "passage": "Weight decay adds a penalty proportional to the squared size of the weights to the loss.",
+   "answer": "Weight decay penalises large weights by adding their squared size to the loss.",
+   "label": "supported"
+  },
+  {
+   "id": "f2s",
+   "passage": "The attention weights of each query are computed with a softmax over the scaled dot products with all keys.",
+   "answer": "A softmax over the scaled query-key dot products gives each query its attention weights.",
+   "label": "supported"
+  },
+  {
+   "id": "f3s",
+   "passage": "Gradient clipping rescales the gradient when its norm exceeds a chosen threshold.",
+   "answer": "When the gradient norm goes above a chosen threshold, gradient clipping rescales it.",
+   "label": "supported"
+  },
+  {
+   "id": "f4s",
+   "passage": "LoRA freezes the pretrained weights and injects trainable low-rank matrices into each layer.",
+   "answer": "LoRA keeps the pretrained weights fixed and adds trainable low-rank matrices to every layer.",
+   "label": "supported"
+  },
+  {
+   "id": "f5s",
+   "passage": "A larger batch size reduces the variance of the gradient estimate at each step.",
+   "answer": "Using a bigger batch lowers the variance of the gradient estimate.",
+   "label": "supported"
+  },
+  {
+   "id": "f6s",
+   "passage": "The reward model is trained on human comparisons between pairs of model outputs.",
+   "answer": "Human comparisons of output pairs are what the reward model is trained on.",
+   "label": "supported"
+  },
+  {
+   "id": "f7s",
+   "passage": "Layer normalisation computes statistics over the features of a single example, not over the batch.",
+   "answer": "Layer normalisation uses statistics of one example's features rather than of the batch.",
+   "label": "supported"
+  },
+  {
+   "id": "f8s",
+   "passage": "Beam search keeps the k highest scoring partial sequences at every decoding step.",
+   "answer": "At each decoding step, beam search retains the k best-scoring partial sequences.",
+   "label": "supported"
+  },
+  {
+   "id": "f1c",
+   "passage": "Weight decay adds a penalty proportional to the squared size of the weights to the loss.",
+   "answer": "Weight decay rewards large weights by subtracting their squared size from the loss.",
+   "label": "contradicted"
+  },
+  {
+   "id": "f2c",
+   "passage": "The attention weights of each query are computed with a softmax over the scaled dot products with all keys.",
+   "answer": "The attention weights of each query are computed without any softmax over the dot products.",
+   "label": "contradicted"
+  },
+  {
+   "id": "f3c",
+   "passage": "Gradient clipping rescales the gradient when its norm exceeds a chosen threshold.",
+   "answer": "Gradient clipping rescales the gradient when its norm falls below a chosen threshold.",
+   "label": "contradicted"
+  },
+  {
+   "id": "f4c",
+   "passage": "LoRA freezes the pretrained weights and injects trainable low-rank matrices into each layer.",
+   "answer": "LoRA updates all the pretrained weights and injects no new matrices into the layers.",
+   "label": "contradicted"
+  },
+  {
+   "id": "f5c",
+   "passage": "A larger batch size reduces the variance of the gradient estimate at each step.",
+   "answer": "A larger batch size increases the variance of the gradient estimate at each step.",
+   "label": "contradicted"
+  },
+  {
+   "id": "f6c",
+   "passage": "The reward model is trained on human comparisons between pairs of model outputs.",
+   "answer": "The reward model is trained on the model's own outputs with no human comparisons.",
+   "label": "contradicted"
+  },
+  {
+   "id": "f7c",
+   "passage": "Layer normalisation computes statistics over the features of a single example, not over the batch.",
+   "answer": "Layer normalisation computes statistics over the batch rather than over a single example.",
+   "label": "contradicted"
+  },
+  {
+   "id": "f8c",
+   "passage": "Beam search keeps the k highest scoring partial sequences at every decoding step.",
+   "answer": "Beam search keeps only the single lowest scoring partial sequence at every decoding step.",
+   "label": "contradicted"
+  },
+  {
+   "id": "f1i",
+   "passage": "Weight decay adds a penalty proportional to the squared size of the weights to the loss.",
+   "answer": "Weight decay was first proposed in the 1990s and is used in most vision models.",
+   "label": "insufficient_evidence"
+  },
+  {
+   "id": "f2i",
+   "passage": "The attention weights of each query are computed with a softmax over the scaled dot products with all keys.",
+   "answer": "Multi-head attention runs several attention functions in parallel on different projections.",
+   "label": "insufficient_evidence"
+  },
+  {
+   "id": "f3i",
+   "passage": "Gradient clipping rescales the gradient when its norm exceeds a chosen threshold.",
+   "answer": "Gradient clipping is mainly needed for recurrent networks trained on long sequences.",
+   "label": "insufficient_evidence"
+  },
+  {
+   "id": "f4i",
+   "passage": "LoRA freezes the pretrained weights and injects trainable low-rank matrices into each layer.",
+   "answer": "LoRA matches full fine-tuning quality on every benchmark with a thousand times fewer parameters.",
+   "label": "insufficient_evidence"
+  },
+  {
+   "id": "f5i",
+   "passage": "A larger batch size reduces the variance of the gradient estimate at each step.",
+   "answer": "Larger batches always need a proportionally larger learning rate to train well.",
+   "label": "insufficient_evidence"
+  },
+  {
+   "id": "f6i",
+   "passage": "The reward model is trained on human comparisons between pairs of model outputs.",
+   "answer": "The reward model is a transformer with a scalar head initialised from the supervised model.",
+   "label": "insufficient_evidence"
+  },
+  {
+   "id": "f7i",
+   "passage": "Layer normalisation computes statistics over the features of a single example, not over the batch.",
+   "answer": "Layer normalisation was introduced to help recurrent networks and is now standard in transformers.",
+   "label": "insufficient_evidence"
+  },
+  {
+   "id": "f8i",
+   "passage": "Beam search keeps the k highest scoring partial sequences at every decoding step.",
+   "answer": "Beam search always finds the sequence with the highest overall probability.",
+   "label": "insufficient_evidence"
+  }
+ ]
+}

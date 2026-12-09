@@ -283,6 +283,18 @@ def claim_grounding_heldout_checks(checks, floors):
     return report
 
 
+def claim_verdict_checks(checks, floors):
+    """Typed verdicts on 24 AI-written cases (8 supported, 8 contradicted, 8 insufficient evidence): accuracy, and the two acceptance rates. Tuning data after its first scoring (the fixture says so), so a floor here pins today's result."""
+    from . import answer_grounding
+
+    report = answer_grounding.evaluate_verdicts()
+    detail = f"{report['cases']} cases ({report['status']}); confusion {report['confusion']}; accepted although unsupported {report['false_accepted']}, rejected although supported {report['false_rejected']}"
+    _check(checks, "claim_verdicts", "accuracy", report["accuracy"], floors.get("accuracy", 0.8), detail, n=report["cases"])
+    _check(checks, "claim_verdicts", "unsupported_rejected", report["unsupported_rejected"], floors.get("unsupported_rejected", 0.85), detail, n=report["unsupported"])
+    _check(checks, "claim_verdicts", "supported_accepted", report["supported_accepted"], floors.get("supported_accepted", 0.8), detail, n=report["supported"])
+    return report
+
+
 def fixture_lock_checks(checks):
     """Every protected held-out fixture still matches its registered hash (fixture_lock.py). Not configurable: no floor or setting can switch it off."""
     from . import fixture_lock
@@ -490,6 +502,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     stress = mastery_stress_checks(checks, floors.get("mastery_misspecification", {}))
     claim_grounding_checks(checks, floors.get("claim_grounding", {}))
     claim_grounding_heldout_checks(checks, floors.get("claim_grounding_heldout", {}))
+    claim_verdict_checks(checks, floors.get("claim_verdicts", {}))
     fixture_lock_checks(checks)
     math_checks(checks, floors.get("math_subtopics", {}))
     measured = real_retrieval_checks(checks, floors.get("retrieval_real", {}))

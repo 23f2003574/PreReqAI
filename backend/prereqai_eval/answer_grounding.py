@@ -70,3 +70,32 @@ def evaluate_claims(data=None):
             verdicts[item["verdict"]] += 1
     return {"verdicts": verdicts, "cases": len(data["cases"]), "supported": len(supported), "unsupported": len(unsupported), "supported_accepted": len(accepted) / len(supported), "unsupported_rejected": len(rejected) / len(unsupported),
             "false_rejects": [c["id"] for c in supported if c["id"] not in accepted], "missed": [c["id"] for c in unsupported if c["id"] not in rejected], "status": data["status"]}
+
+
+CLAIM_VERDICTS = retrieval_real.HERE / "fixtures" / "claim_verdicts_fresh.json"
+
+
+def evaluate_verdicts(data=None):
+    """Typed verdicts (claim_support.assess) against fixtures/claim_verdicts_fresh.json: {"cases", "accuracy", "confusion": {label: {verdict: n}}, "false_accepted", "unsupported_rejected", "supported_accepted", "interval"}.
+    AI-written, tuning data after the first scoring (see the fixture's provenance), so it measures the rules it was used on, not generalisation."""
+    import json
+
+    from backend.tutor import claim_support
+
+    data = data or json.loads(CLAIM_VERDICTS.read_text(encoding="utf-8"))
+    confusion: dict[str, dict[str, int]] = {l: {v: 0 for v in claim_support.VERDICTS} for l in claim_support.VERDICTS}
+    false_accepted, false_rejected = [], []
+    for case in data["cases"]:
+        got = claim_support.assess(case["answer"], [case["passage"]])
+        verdict = got[0]["verdict"] if got else claim_support.INSUFFICIENT
+        confusion[case["label"]][verdict] += 1
+        if case["label"] != claim_support.SUPPORTED and verdict == claim_support.SUPPORTED:
+            false_accepted.append(case["id"])
+        if case["label"] == claim_support.SUPPORTED and verdict != claim_support.SUPPORTED:
+            false_rejected.append(case["id"])
+    n = len(data["cases"])
+    correct = sum(confusion[l][l] for l in confusion)
+    unsupported = sum(sum(row.values()) for l, row in confusion.items() if l != claim_support.SUPPORTED)
+    supported = sum(confusion[claim_support.SUPPORTED].values())
+    return {"cases": n, "accuracy": correct / n, "confusion": confusion, "false_accepted": false_accepted, "false_rejected": false_rejected,
+            "unsupported_rejected": 1 - len(false_accepted) / unsupported, "supported_accepted": 1 - len(false_rejected) / supported, "unsupported": unsupported, "supported": supported, "status": data["status"]}

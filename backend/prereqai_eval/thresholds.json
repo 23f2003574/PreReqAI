@@ -7,6 +7,7 @@
   "real_papers_provisional": {"evaluated_papers": 3, "headings_f1": 0.95, "headings_precision": 0.95, "concepts_precision": 0.97, "concepts_recall": 0.97, "roles_accuracy": 0.90},
   "retrieval_real": {"questions": 30, "hybrid_recall_at_k": 0.78, "hybrid_mrr": 0.61, "blinded_hybrid_recall_at_k": 0.82, "blinded_hybrid_mrr": 0.70, "cot_holdout_hybrid_recall_at_k": 0.5, "no_fusion_loss": 1.0, "hybrid_recall_by_paper": {"chain-of-thought": 0.30, "constitutional-ai": 0.80, "dpo": 0.80, "gqa": 0.80, "mistral-7b": 0.95, "mixtral": 0.95}},
   "claim_grounding": {"supported_accepted": 0.95, "unsupported_rejected": 0.95},
+  "claim_verdicts": {"accuracy": 0.83, "unsupported_rejected": 0.875, "supported_accepted": 0.83},
   "claim_grounding_heldout": {"supported_accepted": 0.75, "unsupported_rejected": 0.60},
   "answer_grounding": {"contains_gold": 23, "citations_verified": 1.0, "max_off_target": 2},
   "math_subtopics": {"precision": 0.97, "recall": 0.97, "equations": 30},
