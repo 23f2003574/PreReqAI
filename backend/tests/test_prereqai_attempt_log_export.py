@@ -95,8 +95,9 @@ def test_without_authentication_the_endpoint_refuses(tmp_path, monkeypatch):
 def test_real_provenance_needs_evidence_and_an_empty_profile_exports_nothing(server):
     seed(server, A)
     assert export(server, A, provenance="real").status_code == 422
-    assert export(server, A, provenance="real", provenance_evidence="classroom pilot, consent form 7").status_code == 422  # a label and free text are not a recorded consent
-    assert export(server, A, provenance="real", provenance_evidence="classroom pilot", consent_statement="learners agreed to anonymous research use", consent_recorded_on="2026-12-01").json()["provenance"] == "real"
+    assert export(server, A, provenance="real", provenance_evidence="classroom pilot, consent form 7").status_code == 403  # a label and free text are not a recorded consent
+    assert server.put("/api/profiles/me/consent", json={"statement": "learner agreed to anonymous research use"}, headers=A).status_code == 200
+    assert export(server, A, provenance="real", provenance_evidence="classroom pilot").json()["provenance"] == "real"
     assert export(server, A, "nobody").status_code == 404
 
 

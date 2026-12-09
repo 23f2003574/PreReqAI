@@ -77,6 +77,9 @@ def erase_data():
         names = _profile_names(folder)
         counts["profiles"] = _unlink_all([Path(folder) / f"{name}.json" for name in names])
         _unlink_all([Path(folder) / f"{name}.json.bak" for name in names])
+        from backend import learner_consent
+
+        learner_consent.erase(folder)  # consent records are erased with the learner's data
     path = custom_concepts.store_path()
     if path is not None and path.is_file():
         counts["custom_concepts"] = _unlink_all([path])

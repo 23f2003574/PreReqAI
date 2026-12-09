@@ -422,20 +422,6 @@
       },
       "AttemptLogRequest": {
         "properties": {
-          "consent_recorded_on": {
-            "default": "",
-            "description": "the date the consent was recorded, YYYY-MM-DD",
-            "maxLength": 10,
-            "title": "Consent Recorded On",
-            "type": "string"
-          },
-          "consent_statement": {
-            "default": "",
-            "description": "what the learners agreed to; `real` needs it together with consent_recorded_on",
-            "maxLength": 2000,
-            "title": "Consent Statement",
-            "type": "string"
-          },
           "provenance": {
             "default": "unknown",
             "description": "what the answers are; `real` needs provenance_evidence",
@@ -645,6 +631,36 @@
           "concept"
         ],
         "title": "ConceptEvidence",
+        "type": "object"
+      },
+      "ConsentRequest": {
+        "properties": {
+          "expires_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "consent lapses after this many days; omit for no expiry",
+            "title": "Expires Days"
+          },
+          "statement": {
+            "description": "what the learner agreed to",
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement"
+        ],
+        "title": "ConsentRequest",
         "type": "object"
       },
       "CurriculumPaper": {
@@ -4951,6 +4967,135 @@
           }
         },
         "summary": "Export Attempt Log",
+        "tags": [
+          "Learner profiles"
+        ]
+      }
+    },
+    "/api/profiles/{name}/consent": {
+      "delete": {
+        "description": "Withdraw consent: the learner is excluded from every later export (a file already downloaded cannot be recalled). The withdrawal stays in the record's history.",
+        "operationId": "withdraw_consent_api_profiles__name__consent_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailureEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Withdraw Consent",
+        "tags": [
+          "Learner profiles"
+        ]
+      },
+      "get": {
+        "description": "The learner's consent to research export of their attempts: state none, granted, revoked, expired or invalid.",
+        "operationId": "get_consent_api_profiles__name__consent_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailureEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Get Consent",
+        "tags": [
+          "Learner profiles"
+        ]
+      },
+      "put": {
+        "description": "Record the learner's consent (bound to this learner and the attempt-log export purpose). It excludes nothing already downloaded and can be withdrawn with DELETE.",
+        "operationId": "give_consent_api_profiles__name__consent_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailureEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Give Consent",
         "tags": [
           "Learner profiles"
         ]

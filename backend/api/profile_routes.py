@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from backend import learner_profile, mastery_model, spaced_review
+from backend import learner_consent, learner_profile, mastery_model, spaced_review
 from backend.filelock import locked
 from backend.api.workflow_result import failure_response, success_body
 
@@ -123,8 +123,43 @@ class AttemptLogRequest(BaseModel):
     salt: str | None = Field(default=None, max_length=256, description="a salt of your choosing for reproducible pseudonyms (kept out of the URL and the file); omit it for a fresh random salt per export")
     provenance: str = Field(default="unknown", pattern="^(real|synthetic|unknown)$", description="what the answers are; `real` needs provenance_evidence")
     provenance_evidence: str = Field(default="", max_length=2000, description="how the answers were collected (source), recorded in the file")
-    consent_statement: str = Field(default="", max_length=2000, description="what the learners agreed to; `real` needs it together with consent_recorded_on")
-    consent_recorded_on: str = Field(default="", max_length=10, description="the date the consent was recorded, YYYY-MM-DD")
+
+
+class ConsentRequest(BaseModel):
+    statement: str = Field(min_length=10, max_length=2000, description="what the learner agreed to")
+    expires_days: int | None = Field(default=None, ge=1, le=3650, description="consent lapses after this many days; omit for no expiry")
+
+
+@router.get("/{name}/consent")
+def get_consent(name: str):
+    """The learner's consent to research export of their attempts: state none, granted, revoked, expired or invalid."""
+    path, failure = _located(name)
+    if failure:
+        return failure
+    return success_body("Learner Consent", "consent", **learner_consent.status(path.parent, path.stem))
+
+
+@router.put("/{name}/consent")
+def give_consent(name: str, body: ConsentRequest):
+    """Record the learner's consent (bound to this learner and the attempt-log export purpose). It excludes nothing already downloaded and can be withdrawn with DELETE."""
+    path, failure = _located(name)
+    if failure:
+        return failure
+    if not path.exists():
+        return failure_response(404, "profiles", f"There is no profile named {name!r}.")
+    learner_consent.grant(path.parent, path.stem, body.statement, body.expires_days)
+    return success_body("Learner Consent", "consent", **learner_consent.status(path.parent, path.stem))
+
+
+@router.delete("/{name}/consent")
+def withdraw_consent(name: str):
+    """Withdraw consent: the learner is excluded from every later export (a file already downloaded cannot be recalled). The withdrawal stays in the record's history."""
+    path, failure = _located(name)
+    if failure:
+        return failure
+    if not learner_consent.revoke(path.parent, path.stem):
+        return failure_response(404, "profiles", f"There is no consent record for {name!r}.")
+    return success_body("Learner Consent", "consent", **learner_consent.status(path.parent, path.stem))
 
 
 @router.post("/{name}/attempt-log")
@@ -143,13 +178,19 @@ def export_attempt_log(name: str, body: AttemptLogRequest):
         return failure_response(404, "profiles", f"There is no profile named {name!r}.")
     if body.provenance == "real" and not body.provenance_evidence.strip():
         return failure_response(422, "profiles", "provenance real needs provenance_evidence.", hint="Say how the answers were collected.")
+    consent = None
+    if body.provenance == "real":
+        state = learner_consent.status(path.parent, path.stem)
+        if not state["valid"]:
+            return failure_response(403, "profiles", f"This learner has no valid consent for research export (state: {state['state']}).", hint="Record it with PUT /api/profiles/{name}/consent; a statement typed into this request is not accepted.")
+        consent = {"statement": state["statement"], "recorded_on": state["granted_at"][:10]}
     profile, problem = learner_profile.load_full(path)
     if problem:
         return failure_response(409, "profiles", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
     try:
-        document = predictive.export_documents([(path.stem, profile)], body.provenance, body.provenance_evidence, body.salt, {"statement": body.consent_statement, "recorded_on": body.consent_recorded_on})
+        document = predictive.export_documents([(path.stem, profile)], body.provenance, body.provenance_evidence, body.salt, consent)
     except predictive.LogError as error:
-        return failure_response(422, "profiles", str(error), hint="Send consent_statement and consent_recorded_on (YYYY-MM-DD) with provenance real.")
+        return failure_response(422, "profiles", str(error), hint="Check the consent record and the provenance.")
     if not document["events"]:
         return failure_response(404, "profiles", "The profile has no assessed answers to export.", hint="Answer graded questions first.")
     return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{path.stem}.attempt-log.json"', "Cache-Control": "no-store"})
@@ -190,4 +231,5 @@ def delete_profile(name: str, confirm: bool = False):
     if not path.exists():
         return failure_response(404, "profiles", f"There is no profile named {name!r}.")
     path.unlink()
+    learner_consent.erase(path.parent, path.stem)  # a deleted learner's consent record goes with the profile
     return success_body("Learner Profile", "profile", name=name, deleted=True)
