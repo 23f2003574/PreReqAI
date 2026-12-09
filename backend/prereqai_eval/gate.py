@@ -367,6 +367,18 @@ def negative_control_checks(checks, floors):
     return report
 
 
+def domain_control_checks(checks, floors):
+    """21 non-ML documents from other fields must stay clean and 2 ML positives keep their concepts (domain_controls.py); tuning data, with the leaks and the per-field result in the detail."""
+    from . import domain_controls
+
+    report = domain_controls.evaluate()
+    fields = "; ".join(f"{field} {row['clean']}/{row['documents']}" for field, row in sorted(report["by_field"].items()))
+    detail = f"{report['clean']} of {report['negatives']} clean ({fields}); leaks {report['leaks']}"
+    _check(checks, "domain_controls", "clean_share", report["clean_share"], floors.get("clean_share", 0.8), detail, n=report["negatives"])
+    _check(checks, "domain_controls", "positives_kept", report["positives_kept"], floors.get("positives_kept", 1.0), "expected concepts of two machine-learning documents", n=10)
+    return report
+
+
 def caption_checks(checks, floors):
     """Figures and tables the extractors return must agree with the papers' own captions (caption_eval.py); table_rows is a recorded weakness (borderless tables have no extracted rows), not a quality claim."""
     from . import caption_eval
@@ -515,6 +527,7 @@ def run_gate(thresholds=None, benchmark_manifest=None):
     claim_grounding_heldout_checks(checks, floors.get("claim_grounding_heldout", {}))
     claim_verdict_checks(checks, floors.get("claim_verdicts", {}))
     misconception_reach_checks(checks, floors.get("misconception_reach", {}))
+    domain_control_checks(checks, floors.get("domain_controls", {}))
     fixture_lock_checks(checks)
     math_checks(checks, floors.get("math_subtopics", {}))
     measured = real_retrieval_checks(checks, floors.get("retrieval_real", {}))

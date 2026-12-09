@@ -181,6 +181,16 @@ def _locally_technical(concept, text, occurrences):
     return min(occurrences, max(technical, bare))
 
 
+def _is_acronym(term):
+    """A short run of letters with at least two capitals and no space or hyphen (SGD, PPO, NeRF, MoCo): spelled the same in finance, medicine and project management as in machine learning."""
+    return " " not in term and "-" not in term and len(term) <= 6 and sum(ch.isupper() for ch in term) >= 2
+
+
+def _full_form_mentions(concept, count):
+    """Mentions of the concept by its name or an alias that is not an acronym: what a document that really leans on the concept spells out."""
+    return count(concept.name, True) + sum(count(alias, True) for alias in _aliases(concept) if not _is_acronym(alias))
+
+
 # Phrases that belong to machine learning and almost nowhere else. A document with no unambiguous registry concept needs several distinct ones before its everyday-word concepts
 # (attention, embedding, fine-tuning...) count at all: otherwise a neuroscience or linguistics paper is reported as a machine-learning paper.
 _ML_CUES = re.compile(
@@ -188,6 +198,7 @@ _ML_CUES = re.compile(
     r"hyper-?parameters?|overfitting|pre-?train(?:ed|ing)|mini-?batch|learning rate|stochastic gradient|softmax|word embeddings?|large language models?|"
     r"reinforcement learning|reward model|supervised learning|classifier|transformer (?:model|architecture|layers?)|self-attention|attention (?:mechanism|heads?|layers?))\b")
 MIN_ML_CUES = 2
+MIN_HARD_CUES = 1  # of those, at least this many must be machine-learning-only PHRASES: registry concepts found in the text may add to the count but cannot be all of it (see detect)
 MIN_WORDS_FOR_GATE = 40  # a snippet shorter than this holds too little text to judge the field of
 
 
@@ -318,10 +329,10 @@ class RuleBasedConceptDetector:
         paper.domain_abstained = False
         names = {c.name.lower().replace("-", " ") for c, _ in found if not c.ambiguous or c.alias_context}  # an alias-guarded concept (CNN...) is not an everyday word
         cues = ml_cues(full_text)
-        if len(full_text.split()) >= MIN_WORDS_FOR_GATE and len(cues) + len(names - cues) < MIN_ML_CUES:
+        if len(full_text.split()) >= MIN_WORDS_FOR_GATE and (len(cues) + len(names - cues) < MIN_ML_CUES or len(cues) < MIN_HARD_CUES):
             # document-level gate: too few machine-learning-only phrases or distinct unambiguous concepts, so it is not a machine-learning paper. Only a confirmed custom concept or an
             # unambiguous term the document leans on (three or more mentions) stays; the everyday-word concepts and single stray mentions are abstained from.
-            kept = [(c, o) for c, o in found if c.domain == "custom" or (not c.ambiguous and o >= 3)]
+            kept = [(c, o) for c, o in found if c.domain == "custom" or (not c.ambiguous and o >= 3 and _full_form_mentions(c, count) >= 3)]  # an acronym repeated (SGD a currency, PPO an insurance plan, RAG a status) is not "leaned on"
             paper.domain_abstained = len(kept) < len(found) + len(pending)
             found, pending = kept, []
         for concept, occurrences in pending:
