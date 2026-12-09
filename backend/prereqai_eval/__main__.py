@@ -22,6 +22,9 @@ def main(argv=None):
     parser.add_argument("--review-export", metavar="LABEL_SET", default=None, help="write a blind review sheet of a label set (prerequisites, retrieval, claims, candidates, equations) to --review-out")
     parser.add_argument("--priority", type=int, default=None, metavar="N", help="with --review-export: only the N items whose label a person should settle first (a review priority, not a correctness score)")
     parser.add_argument("--flags", action="append", default=[], help="with --priority: a learner's question_flags.json whose reports raise a quiz question's priority, repeatable")
+    parser.add_argument("--review-packet", type=int, metavar="N", default=None, help="write a blinded, stratified review packet of N items per label set (the same items for both reviewers) to the directory --review-out; prints the sample report")
+    parser.add_argument("--packet-seed", default="prereqai", help="with --review-packet: the sampling seed (the same seed and labels give the same packet)")
+    parser.add_argument("--packet-progress", metavar="PACKET", default=None, help="per label set: how many packet items have no, one or two human decisions (counted from the review store)")
     parser.add_argument("--review-out", default=None, help="the file --review-export writes (default: stdout)")
     parser.add_argument("--reveal-ai", action="store_true", help="with --review-export: include the AI's label (the sheet is then not blind)")
     parser.add_argument("--issue-key", metavar="NAME", default=None, help="issue the reviewer key a human reviewer needs (shown once; only its hash is stored); one key per reviewer name")
@@ -115,6 +118,24 @@ def main(argv=None):
                                       {"guess x2": calibration.Params(guess_scale=2.0), "slip x3": calibration.Params(slip_scale=3.0), "no learning": calibration.Params(learn=0.0)})
         print(json.dumps(report, indent=2) if args.json else calibration.render(report))
         return 0
+    if args.review_packet or args.packet_progress:
+        from . import review, review_packet
+
+        try:
+            if args.review_packet:
+                packet = review_packet.build(args.review_packet, args.packet_seed)
+                folder = Path(args.review_out or "review-packet")
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "packet.json").write_text(json.dumps(packet, indent=1) + "\n", encoding="utf-8")
+                for name, sheet in review_packet.sheets(packet).items():
+                    (folder / f"sheet-{name}.json").write_text(json.dumps(sheet, indent=1) + "\n", encoding="utf-8")
+                print(json.dumps(review_packet.report(packet), indent=1))
+            else:
+                print(json.dumps(review_packet.progress(json.loads(Path(args.packet_progress).read_text(encoding="utf-8"))), indent=1))
+            return 0
+        except (review.ReviewError, ValueError, OSError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     if args.issue_key or args.review_export or args.review_import or args.review_status:
         from . import review
 
