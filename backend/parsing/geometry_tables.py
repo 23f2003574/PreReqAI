@@ -133,17 +133,17 @@ def _gutter_refine(run, words):
     cuts = [(a[1] + b[0]) / 2 for a, b in zip(merged, merged[1:]) if b[0] - a[1] >= MIN_GUTTER]
     refined = []
     for line in boxes:
-        cells: list[Any] = []
+        made: list[Any] = []
         last = None
         for w in line:
             index = sum(1 for cut in cuts if cut < w[0])
-            if cells and index == last:
-                x0, _, text, y0, y1 = cells[-1]
-                cells[-1] = (x0, w[2], f"{text} {w[4]}", min(y0, w[1]), max(y1, w[3]))
+            if made and index == last:
+                x0, _, text, y0, y1 = made[-1]
+                made[-1] = (x0, w[2], f"{text} {w[4]}", min(y0, w[1]), max(y1, w[3]))
             else:
-                cells.append((w[0], w[2], w[4], w[1], w[3]))
+                made.append((w[0], w[2], w[4], w[1], w[3]))
             last = index
-        refined.append(cells)
+        refined.append(made)
     if not refined or any(not cells for cells in refined):
         return run
     return refined if _modal(refined) > _modal(run) else run
