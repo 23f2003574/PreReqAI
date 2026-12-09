@@ -177,21 +177,43 @@ MODEL_VERSION = 2
 GRID, ABILITY_BAR = 400, 0.80  # the posterior is computed exactly on a grid of GRID ability values; "mastered ability" means ability >= ABILITY_BAR
 
 
-def ability_posterior(items, level=CREDIBLE_LEVEL):
+# Parameter uncertainty. The guess and slip of every item are assumptions (guess_slip); a learner whose true guess is 0.50 on an item the model gives 0.25 looks more able than they are, and a 90% interval that
+# ignores this covers the true ability only 73% of the time (python -m backend.prereqai_eval --stress, before this change). `robust=True` therefore averages the posterior over a declared prior on how far the
+# true parameters are from the nominal ones: ONE guess factor and ONE slip factor shared by all items of the learner (a learner's guessing habit does not change between questions). The factors and weights
+# are assumptions chosen to span the plausible ranges (guess up to about 0.5 and slip up to about 0.25 on a Medium item), not fitted to learners.
+GUESS_FACTORS = ((1.0, 0.5), (1.5, 0.3), (2.0, 0.2))
+SLIP_FACTORS = ((1.0, 0.5), (1.5, 0.3), (2.5, 0.2))
+
+
+def ability_posterior(items, level=CREDIBLE_LEVEL, robust=False):
     """The exact posterior of a learner's ABILITY theta on a concept (the share of its items they can answer by knowledge) after `items` = [(correct, guess, slip, weight)].
     Model (declared assumptions, simulated coverage only, never fitted to real learners): theta ~ Beta(1, 1) before any answer; an answer is right with probability theta (1 - slip) + (1 - theta) guess, given the item's guess and slip
-    (guess_slip); each answer's likelihood is raised to its weight (repeats of a question count REPEAT_WEIGHT ** (n - 1), a tempered likelihood). Returns {"mean", "low", "high", "p_mastered_ability" (P(theta >= ABILITY_BAR)), "evidence" (sum of weights)};
-    no answers return the prior (mean 0.5, a wide interval), so zero and one answer differ."""
+    (guess_slip); each answer's likelihood is raised to its weight (repeats of a question count REPEAT_WEIGHT ** (n - 1), a tempered likelihood). With `robust` the guess and slip of all items are scaled by one shared factor
+    each (GUESS_FACTORS, SLIP_FACTORS) and the posterior is the prior-weighted mixture over the nine combinations, so wrong nominal parameters widen the interval instead of silently shifting it.
+    Returns {"mean", "low", "high", "p_mastered_ability" (P(theta >= ABILITY_BAR)), "evidence" (sum of weights)}. No answers return the prior (mean 0.5, a wide interval), so zero and one answer differ."""
     thetas = [(i + 0.5) / GRID for i in range(GRID)]
-    logs = [0.0] * GRID
+    grouped: dict[tuple, float] = {}
     for correct, guess, slip, weight in items:
-        for i, theta in enumerate(thetas):
-            right = theta * (1 - slip) + (1 - theta) * guess
-            logs[i] += weight * log(max(right if correct else 1 - right, 1e-12))
-    top = max(logs)
-    mass = [exp(value - top) for value in logs]
-    total = sum(mass)
-    mass = [value / total for value in mass]
+        key = (bool(correct), round(guess, 6), round(slip, 6))
+        grouped[key] = grouped.get(key, 0.0) + weight  # identical answers (same outcome, guess and slip) add their weights: the same tempered log-likelihood, computed once
+    scales = [(g, s, wg * ws) for g, wg in GUESS_FACTORS for s, ws in SLIP_FACTORS] if robust else [(1.0, 1.0, 1.0)]
+    mixture = [0.0] * GRID
+    for g_scale, s_scale, prior_weight in scales:
+        logs = [0.0] * GRID
+        for (correct, guess, slip), weight in grouped.items():
+            guess_, slip_ = min(MAX_GUESS, guess * g_scale), min(MAX_SLIP, slip * s_scale)
+            for i, theta in enumerate(thetas):
+                right = theta * (1 - slip_) + (1 - theta) * guess_
+                logs[i] += weight * log(max(right if correct else 1 - right, 1e-12))
+        top = max(logs)
+        mass = [exp(value - top) for value in logs]
+        total = sum(mass)
+        # the marginal likelihood of this combination (the average over theta under the flat prior) is what weights it in the mixture
+        evidence_here = exp(top) * total / GRID if robust else 1.0
+        for i, value in enumerate(mass):
+            mixture[i] += prior_weight * evidence_here * value / total
+    total = sum(mixture)
+    mass = [value / total for value in mixture]
     tail, cumulative, low, high = (1 - level) / 2, 0.0, None, None
     for theta, value in zip(thetas, mass):
         cumulative += value
@@ -222,8 +244,9 @@ def estimate(answers, times=None, difficulties=None):
         p_knows, per_question[question] = p_knows + weight * (update(p_knows, correct, confidence, level or "Medium", space) - p_knows), per_question.get(question, 0.0) + weight
     weight_total = sum(min(QUESTION_CAP, value) for value in per_question.values())
     n = len(answers)
-    posterior = ability_posterior(items)
-    low, high = posterior["low"], posterior["high"]
+    posterior = ability_posterior(items)  # the nominal posterior drives the mastery decision (its error rates under wrong guess/slip are measured by --stress); the REPORTED estimate and interval average over guess/slip uncertainty
+    robust = ability_posterior(items, robust=True)
+    low, high = robust["low"], robust["high"]
     questions = len({q for correct, _, q in answers if correct})
     confident_wrong = sum(1 for correct, confidence, _ in answers if not correct and confidence == "high")
     timed = times is not None and any(t is not None for t in times)
@@ -240,7 +263,7 @@ def estimate(answers, times=None, difficulties=None):
     depth = not known_levels or any(correct and level in ("Medium", "Hard") for (correct, _, _), level in zip(answers, levels))  # questions of known difficulty: right answers to Easy ones alone cannot establish mastery
     mastered = depth and accurate and p_knows >= MASTERED_P and posterior["p_mastered_ability"] >= MASTERED_ABILITY_P and n >= MIN_ANSWERS and questions >= MIN_QUESTIONS and confident_wrong <= MAX_CONFIDENT_WRONG and spaced and not recent_miss and weight_total >= MIN_EFFECTIVE - 1e-9
     if mastered:
-        reason = f"estimated ability {posterior['mean']:.2f} (90% credible interval {low:.2f}-{high:.2f}; {posterior['p_mastered_ability']:.2f} chance that it is at least {ABILITY_BAR:.2f}) from {n} graded answers on {questions} different questions"
+        reason = f"estimated ability {robust['mean']:.2f} (90% credible interval {low:.2f}-{high:.2f}; {posterior['p_mastered_ability']:.2f} chance that it is at least {ABILITY_BAR:.2f}) from {n} graded answers on {questions} different questions"
     else:
         need = []
         if p_knows < MASTERED_P or posterior["p_mastered_ability"] < MASTERED_ABILITY_P:
@@ -262,8 +285,8 @@ def estimate(answers, times=None, difficulties=None):
         if not spaced:
             need.append(f"all answers fall in {blocks} block of evidence (answers at least {SPACING_HOURS:.0f} hours apart start a new block); durable mastery needs {MIN_BLOCKS}: answer again on another day (from {ready_at.strftime('%Y-%m-%d %H:%M') if ready_at else ''} UTC)")
         reason = "; ".join(need)
-    mean = min(max(posterior["mean"], low), high)  # the mean of a grid posterior lies inside its own equal-tailed interval except at a grid edge: it never leaves it
-    return {"p": round(mean, 3), "p_knows": round(p_knows, 3), "quantity": "ability", "low": round(low, 3), "high": round(high, 3), "posterior": {"model": "ability-grid", "version": MODEL_VERSION, **{k: round(v, 4) for k, v in posterior.items()}}, "p_mastered_ability": round(posterior["p_mastered_ability"], 3), "answers": n, "questions_correct": questions, "mastered": mastered, "recent_miss": recent_miss, "effective_answers": round(weight_total, 2), "accuracy_low": round(accuracy_low, 3), "reason": reason, **({"spaced_blocks": blocks, **({"spacing_ready_at": ready_at.strftime("%Y-%m-%dT%H:%M:%SZ") if ready_at else None} if not spaced else {})} if timed else {})}
+    mean = min(max(robust["mean"], low), high)  # the mean of a grid posterior lies inside its own equal-tailed interval except at a grid edge: it never leaves it
+    return {"p": round(mean, 3), "p_knows": round(p_knows, 3), "quantity": "ability", "low": round(low, 3), "high": round(high, 3), "posterior": {"model": "ability-grid", "version": MODEL_VERSION, **{k: round(v, 4) for k, v in posterior.items()}, "robust": {k: round(v, 4) for k, v in robust.items()}}, "p_mastered_ability": round(posterior["p_mastered_ability"], 3), "answers": n, "questions_correct": questions, "mastered": mastered, "recent_miss": recent_miss, "effective_answers": round(weight_total, 2), "accuracy_low": round(accuracy_low, 3), "reason": reason, **({"spaced_blocks": blocks, **({"spacing_ready_at": ready_at.strftime("%Y-%m-%dT%H:%M:%SZ") if ready_at else None} if not spaced else {})} if timed else {})}
 
 
 _CONFIDENCE_OF_CODE = {"l": "low", "m": "medium", "h": "high"}

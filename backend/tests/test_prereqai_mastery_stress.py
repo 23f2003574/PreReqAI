@@ -53,7 +53,7 @@ def test_a_well_specified_learner_is_covered_and_a_wrong_guess_rate_is_visibly_w
 def _report(**worse):
     cell = lambda value: {"value": value, "n": 100, "low": value, "high": value}
     names = ("interval_coverage", "false_mastery_guesser", "false_mastery_partial", "true_mastery_knower", "false_early_learner", "learned_by_end")
-    base = {"interval_coverage": 0.9, "false_mastery_guesser": 0.0, "false_mastery_partial": 0.0, "true_mastery_knower": 0.9, "false_early_learner": 0.0, "learned_by_end": 0.5}
+    base = {"interval_coverage": 0.96, "false_mastery_guesser": 0.0, "false_mastery_partial": 0.0, "true_mastery_knower": 0.9, "false_early_learner": 0.0, "learned_by_end": 0.5}
     base.update(worse)
     return {"learners_per_cell": 100, "scenarios": {"guess=0.5,slip=0.1": {n: cell(base[n]) for n in names}}, "overall": {n: cell(base[n]) for n in names}, "worst": dict(base)}
 
