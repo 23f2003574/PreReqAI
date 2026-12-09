@@ -64,5 +64,9 @@ def evaluate_claims(data=None):
     unsupported = [c for c in data["cases"] if not c["supported"]]
     accepted = [c["id"] for c in supported if not claim_support.check(c["answer"], [c["passage"]])]
     rejected = [c["id"] for c in unsupported if claim_support.check(c["answer"], [c["passage"]])]
-    return {"cases": len(data["cases"]), "supported": len(supported), "unsupported": len(unsupported), "supported_accepted": len(accepted) / len(supported), "unsupported_rejected": len(rejected) / len(unsupported),
+    verdicts = {v: 0 for v in claim_support.VERDICTS}
+    for case in data["cases"]:
+        for item in claim_support.assess(case["answer"], [case["passage"]]):
+            verdicts[item["verdict"]] += 1
+    return {"verdicts": verdicts, "cases": len(data["cases"]), "supported": len(supported), "unsupported": len(unsupported), "supported_accepted": len(accepted) / len(supported), "unsupported_rejected": len(rejected) / len(unsupported),
             "false_rejects": [c["id"] for c in supported if c["id"] not in accepted], "missed": [c["id"] for c in unsupported if c["id"] not in rejected], "status": data["status"]}

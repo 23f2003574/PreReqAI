@@ -40,3 +40,51 @@ def test_held_out_cases_are_a_separate_file_with_no_shared_case_and_meet_their_f
     report = ag.evaluate_claims(held)
     assert report["supported"] == 8 and report["unsupported"] == 8
     assert report["supported_accepted"] >= 0.75 and report["unsupported_rejected"] >= 0.6  # measured 0.875 and 0.75: three known misses (h5s, h1u, h4u) are reported, not tuned away
+
+
+# --- typed verdicts: contradicted | insufficient_evidence | supported ---
+def _verdict(answer, passage):
+    return [item["verdict"] for item in claim_support.assess(answer, [passage])]
+
+
+PASSAGE = "Dropout randomly sets a fraction of activations to zero during training."
+
+
+def test_a_directly_supported_claim_is_supported():
+    assert _verdict("During training, dropout zeroes a random fraction of the activations.", PASSAGE) == ["supported"]
+
+
+def test_a_flipped_polarity_or_antonym_is_contradicted():
+    assert _verdict("Dropout never sets activations to zero during training.", PASSAGE) == ["contradicted"]
+    assert _verdict("Larger models use a lower learning rate than smaller models.", "Larger models use a higher learning rate than smaller models.") == ["contradicted"]
+
+
+def test_a_claim_the_passages_do_not_cover_is_insufficient_not_contradicted():
+    assert _verdict("Residual connections let gradients flow around attention blocks in deep networks.", PASSAGE) == ["insufficient_evidence"]
+    assert _verdict("Dropout was introduced by Hinton in 2012 and improved ImageNet accuracy.", PASSAGE) == ["insufficient_evidence"]
+
+
+def test_related_but_non_entailing_evidence_is_never_supported():
+    assert _verdict("Dropout zeroes activations during training and always doubles the test accuracy.", PASSAGE) != ["supported"]
+
+
+def test_check_is_exactly_the_non_supported_assessments_and_every_fixture_gets_a_typed_verdict():
+    import json
+
+    data = json.loads(ag.CLAIMS.read_text(encoding="utf-8"))
+    for case in data["cases"]:
+        items = claim_support.assess(case["answer"], [case["passage"]])
+        assert [i["reason"] for i in items if i["verdict"] != "supported"] == claim_support.check(case["answer"], [case["passage"]])
+        assert {i["verdict"] for i in items} <= set(claim_support.VERDICTS)
+    assert set(ag.evaluate_claims()["verdicts"]) == set(claim_support.VERDICTS)
+
+
+def test_a_grounding_failure_carries_the_verdict():
+    from backend.tutor import grounding
+    from backend.tutor.tutor_provider import ProviderError
+
+    evidence = [{"passage_id": "p1", "sentence": PASSAGE, "page_number": 1, "section": "Method"}]
+    raw = json.dumps({"answer": "Dropout never sets activations to zero during training.", "citations": [{"passage_id": "p1", "quote": PASSAGE}]})
+    with pytest.raises(ProviderError) as caught:
+        grounding.verify(raw, "Dropout never sets activations to zero during training.", evidence, "")
+    assert caught.value.verdict == "contradicted" and "contradicted" in str(caught.value)

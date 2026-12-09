@@ -59,6 +59,7 @@ class ProviderTutor(BaseTutor):
         response = self.fallback.answer(session, paper, context, question, mode)
         response.grounding = "fallback"
         response.notes = [*response.notes, f"The {self.provider.name} tutor could not answer ({error.kind}): {error}",
+                          *([f"Claim check verdict: {error.verdict}."] if getattr(error, "verdict", None) else []),
                           "The answer below is the built-in tutor's" + (", which quotes the paper itself." if error.kind in ("ungrounded", "no_evidence") else ".")]
         return response
 

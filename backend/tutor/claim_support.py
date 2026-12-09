@@ -104,8 +104,26 @@ def _words(text):
 
 
 def check(answer, passages, known_text=""):
-    """[problem] for the claims of `answer` that the cited `passages` (sentences) and the given facts do not support; [] when every claim is supported. A problem says which claim failed and why."""
-    problems = []
+    """[problem] for the claims of `answer` that the cited `passages` (sentences) and the given facts do not support; [] when every claim is supported. A problem says which claim failed and why.
+    Use `assess` for the typed verdict of every claim."""
+    return [item["reason"] for item in assess(answer, passages, known_text) if item["verdict"] != SUPPORTED]
+
+
+SUPPORTED, CONTRADICTED, INSUFFICIENT = "supported", "contradicted", "insufficient_evidence"
+VERDICTS = (SUPPORTED, CONTRADICTED, INSUFFICIENT)
+
+
+def assess(answer, passages, known_text=""):
+    """[{claim, verdict, reason}] for every claim of `answer`, the verdict one of VERDICTS. The meaning of each, all from rules and none from a similarity score:
+    * contradicted: a cited passage sentence that best matches the claim says the opposite (a negation the claim lacks or adds, an antonym, a reversed comparison, a different object of the same verb, "all" where the
+      passage counts a number). The passages DO speak to the claim and disagree.
+    * insufficient_evidence: the passages do not say it (too few of its terms or an entity it names are absent, it adds terms, or it claims more than the passages say). Nothing in them disagrees; they just do not back it.
+    * supported: neither. This is rule-based checking, not semantic entailment: supported means no rule found a problem, and a claim is never supported merely because no contradiction was found (every rule for
+      insufficient evidence must also pass)."""
+    failed: dict[str, Any] = {}
+
+    def fail(kind, reason):
+        failed.setdefault(claim, {"claim": claim, "verdict": kind, "reason": reason})
     support = " ".join(passages)
     support_terms, known_terms, support_words, known_words = _terms(support), _terms(known_text), _words(support), _words(known_text)
     support_lower, known_lower = support.lower(), known_text.lower()
@@ -117,17 +135,17 @@ def check(answer, passages, known_text=""):
         in_passages = {t for t in terms if _present(t, support_terms, synonyms)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
-            problems.append(f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
+            fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
             continue
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
         missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
         if missing:
-            problems.append(f"{claim!r} names {', '.join(missing)}, which the cited passages do not mention")
+            fail("insufficient_evidence", f"{claim!r} names {', '.join(missing)}, which the cited passages do not mention")
             continue
         sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
         best = max(sentences, key=lambda s: len(terms & _terms(s)))
         if bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) and not _NEGATION.search(known_text[:0]):
-            problems.append(f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
+            fail("contradicted", f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
             continue
         claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
         clash = next((f"{a}/{b}" for a, b in ANTONYMS if (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
@@ -136,24 +154,24 @@ def check(answer, passages, known_text=""):
         if clash and _clash_cancelled(clash, claim, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
         if clash or flipped:
-            problems.append(f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
+            fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
         wh = _wh_mismatch(claim, support_terms, synonyms)
         if wh:
-            problems.append(f"{claim!r} says what is predicted or decided with terms the passages do not give for it ({wh})")
+            fail("contradicted", f"{claim!r} says what is predicted or decided with terms the passages do not give for it ({wh})")
             continue
         negated_opposite = {t for t in terms if _PREVENTS.search(claim) and any(t == a[:len(t)] or a.startswith(t) for a, b in ANTONYMS for w in (a, b) if w.startswith(t) and _present(b if w == a else a, support_terms, synonyms))}
         novel = [t for t in terms if t not in covered and t not in negated_opposite]
         if len(novel) / len(terms) > MAX_NOVEL:
-            problems.append(f"{claim!r} adds terms the passages do not have ({', '.join(sorted(novel))})")
+            fail("insufficient_evidence", f"{claim!r} adds terms the passages do not have ({', '.join(sorted(novel))})")
             continue
         if _ALL_OF.search(claim) and _QUANTITY.search(best) and not _ALL_OF.search(best):
-            problems.append(f"{claim!r} says all where the passage sentence {best!r} counts a number")
+            fail("contradicted", f"{claim!r} says all where the passage sentence {best!r} counts a number")
             continue
         loose = [w.lower() for w in _SCOPE.findall(claim) if w.lower() not in support_words and w.lower() not in known_words]
         if loose:
-            problems.append(f"{claim!r} claims more than the passages say ({', '.join(sorted(set(loose)))})")
-    return problems
+            fail("insufficient_evidence", f"{claim!r} claims more than the passages say ({', '.join(sorted(set(loose)))})")
+    return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
 
 
 def _registry():

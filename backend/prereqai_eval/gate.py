@@ -264,7 +264,7 @@ def claim_grounding_checks(checks, floors):
     from . import answer_grounding
 
     report = answer_grounding.evaluate_claims()
-    detail = f"{report['cases']} cases ({report['status']}); false rejects {report['false_rejects']}, missed {report['missed']}"
+    detail = f"{report['cases']} cases ({report['status']}); false rejects {report['false_rejects']}, missed {report['missed']}; claim verdicts {report['verdicts']}"
     _check(checks, "claim_grounding", "supported_accepted", report["supported_accepted"], floors.get("supported_accepted", 0.9), detail, n=report["supported"])
     _check(checks, "claim_grounding", "unsupported_rejected", report["unsupported_rejected"], floors.get("unsupported_rejected", 0.9), detail, n=report["unsupported"])
     return report

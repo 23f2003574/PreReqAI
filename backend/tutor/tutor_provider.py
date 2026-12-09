@@ -15,9 +15,10 @@ class ProviderError(Exception):
     """A provider could not produce an answer. `kind`: not_configured | rate_limit | timeout | auth | provider | bad_response. The message never
     contains a credential or the provider's raw error text."""
 
-    def __init__(self, kind, message):
+    def __init__(self, kind, message, verdict=None):
         super().__init__(message)
         self.kind = kind
+        self.verdict = verdict  # for an "ungrounded" claim: contradicted | insufficient_evidence (backend/tutor/claim_support.py)
 
 
 class TutorProvider(ABC):

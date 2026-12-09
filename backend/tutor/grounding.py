@@ -132,9 +132,10 @@ def verify(raw, answer, evidence, known_text=""):
             raise ProviderError("ungrounded", f"the answer states {number}, which no cited passage supports.")
     from . import claim_support
 
-    problems = claim_support.check(answer, [c["sentence"] for c in verified], known_text)  # every claim must follow from the passages it cites (rule-based, not entailment: see claim_support)
-    if problems:
-        raise ProviderError("ungrounded", f"the answer makes a claim the cited passages do not support: {problems[0]}")
+    failed = [item for item in claim_support.assess(answer, [c["sentence"] for c in verified], known_text) if item["verdict"] != claim_support.SUPPORTED]  # every claim must follow from the passages it cites (rule-based, not entailment: see claim_support)
+    if failed:
+        first = next((item for item in failed if item["verdict"] == claim_support.CONTRADICTED), failed[0])  # a contradiction is reported before a mere lack of evidence
+        raise ProviderError("ungrounded", f"the answer makes a claim the cited passages do not support ({first['verdict']}): {first['reason']}", verdict=first["verdict"])
     return verified[:MAX_CITATIONS]
 
 
