@@ -50,6 +50,7 @@ REGISTRY = (
     S("PREREQAI_SESSION_MAX_AGE_DAYS", "float", "30", "Days without activity before a saved session expires (0: never).", "storage", minimum=0),
     S("PREREQAI_MAX_SAVED_SESSIONS", "int", "200", "Saved sessions kept per learner, oldest deleted first (0: unlimited).", "storage", minimum=0),
     S("PREREQAI_PROFILE_DIR", "path", "unset (learner profiles off)", "Folder of learner profiles and custom concepts.", "storage"),
+    S("PREREQAI_EXPORT_KEY_DIR", "path", "the profile folder, else ~/.prereqai", "Where the secret key that gives one learner one pseudonym in every attempt-log export is kept (private, never exported).", "storage"),
     S("PREREQAI_CUSTOM_CONCEPTS", "path", "custom_concepts.json in the profile folder", "File of the learner's confirmed custom concepts.", "storage"),
     S("PREREQAI_ANALYSIS_CACHE_DIR", "path", "unset (memory only)", "Folder of cached analyses.", "storage"),
     S("PREREQAI_ANALYSIS_CACHE_MAX_ENTRIES", "int", "built-in limit", "Cached analyses kept on disk.", "storage", minimum=1),

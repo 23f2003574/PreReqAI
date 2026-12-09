@@ -46,6 +46,7 @@ Generated from `backend/settings.py` (`python -m backend.settings`); a test fail
 | `PREREQAI_SESSION_MAX_AGE_DAYS` | float | 30 | Days without activity before a saved session expires (0: never). |
 | `PREREQAI_MAX_SAVED_SESSIONS` | int | 200 | Saved sessions kept per learner, oldest deleted first (0: unlimited). |
 | `PREREQAI_PROFILE_DIR` | path | unset (learner profiles off) | Folder of learner profiles and custom concepts. |
+| `PREREQAI_EXPORT_KEY_DIR` | path | the profile folder, else ~/.prereqai | Where the secret key that gives one learner one pseudonym in every attempt-log export is kept (private, never exported). |
 | `PREREQAI_CUSTOM_CONCEPTS` | path | custom_concepts.json in the profile folder | File of the learner's confirmed custom concepts. |
 | `PREREQAI_ANALYSIS_CACHE_DIR` | path | unset (memory only) | Folder of cached analyses. |
 | `PREREQAI_ANALYSIS_CACHE_MAX_ENTRIES` | int | built-in limit | Cached analyses kept on disk. |

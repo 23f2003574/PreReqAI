@@ -37,6 +37,6 @@ def test_each_has_prerequisites_and_a_definition():
 
 def test_spaced_and_hyphenated_spellings_of_the_same_terms_are_detected():
     # "over-fitted", "over-fit" and "fine tuned" were missed although "overfitted" and "fine-tuned" matched.
-    _, found = _detect("The network over-fitted and over-fit again; we fine tuned it and then fine tune it twice.")
+    _, found = _detect("The neural network over-fitted and over-fit again; we fine tuned it and then fine tune it twice.")
     assert found == {"Overfitting": 2, "Fine-Tuning": 2}
-    assert _detect("A fine tuner and a fine tuned piano string.")[1] == {"Fine-Tuning": 1}
+    assert _detect("A fine tuner and a fine tuned piano string.")[1] == {}  # an ordinary-word use outside machine learning is no longer read as the concept (ml_expansion.AMBIGUOUS)
