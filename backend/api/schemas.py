@@ -273,6 +273,7 @@ ProfileExport = _model("ProfileExportResponse", "A learner profile as an importa
 AttemptLogExport = _model("AttemptLogExportResponse", "A learner's graded answers as a pseudonymised prereqai-attempt-log (version 1): pseudonymised, not anonymous.", format=(Optional[str], None), version=(Optional[int], None),
                          provenance=(Optional[str], None), provenance_evidence=(Optional[str], None), events=(Optional[list[dict]], None), export=(Optional[dict], None))
 Trajectory = _model("MasteryTrajectoryResponse", "A learner's mastery progression per concept: the estimate (ability, with its 90% interval) after each dated assessed answer; sparse or undated histories are said so.", profile=(str, ...), concepts=(list[dict], Field(default_factory=list)))
+LearnerConsent = _model("LearnerConsentResponse", "A learner's recorded consent to research export of their attempts (state none, granted, revoked, expired or invalid; valid only when granted).", state=(str, ...), valid=(bool, False))
 ProfileDeleted = _model("ProfileDeletedResponse", "A learner profile was deleted.", name=(str, ...), deleted=(bool, True))
 Review = _model("ReviewResponse", "Spaced review: the due queue, a question, a graded answer or the schedule.", profile=(str, ...), question_id=(Optional[str], None), due=(Optional[list[ReviewItem]], None), upcoming=(Optional[list[ReviewItem]], None), next_review=(Optional[str], None))
 Curriculum = _model("CurriculumResponse", "A combined plan for several analyses.", papers=(list[CurriculumPaper], Field(default_factory=list)), citations=(Optional[dict[str, list[Any]]], None))
@@ -339,6 +340,9 @@ SUCCESS_MODELS = {
     ("get", "/api/profiles/{name}/export"): ProfileExport,
     ("post", "/api/profiles/{name}/attempt-log"): AttemptLogExport,
     ("get", "/api/profiles/{name}/trajectory"): Trajectory,
+    ("get", "/api/profiles/{name}/consent"): LearnerConsent,
+    ("put", "/api/profiles/{name}/consent"): LearnerConsent,
+    ("delete", "/api/profiles/{name}/consent"): LearnerConsent,
     ("post", "/api/profiles/{name}/import"): Profile,
     ("get", "/api/review"): Review,
     ("get", "/api/review/question"): Review,

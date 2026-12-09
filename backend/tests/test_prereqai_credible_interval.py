@@ -36,5 +36,5 @@ def test_estimate_reports_the_ability_posterior_and_its_version():
     result = m.estimate([(True, "medium", "q1"), (False, "medium", "q2"), (True, "medium", "q3"), (True, "medium", "q4")])
     post = result["posterior"]
     assert post["model"] == "ability-grid" and post["version"] == m.MODEL_VERSION == 2
-    assert result["low"] == pytest.approx(post["low"], abs=1e-3) and result["high"] == pytest.approx(post["high"], abs=1e-3)
+    assert result["low"] == pytest.approx(post["robust"]["low"], abs=1e-3) and result["high"] == pytest.approx(post["robust"]["high"], abs=1e-3)
     assert 0 < result["low"] < result["high"] < 1 and result["p_mastered_ability"] == pytest.approx(post["p_mastered_ability"], abs=1e-3)

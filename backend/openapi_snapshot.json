@@ -1310,6 +1310,64 @@
         "title": "JobResponse",
         "type": "object"
       },
+      "LearnerConsentResponse": {
+        "additionalProperties": true,
+        "description": "A learner's recorded consent to research export of their attempts (state none, granted, revoked, expired or invalid; valid only when granted).",
+        "properties": {
+          "feature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The feature that answered, e.g. Spaced Review",
+            "title": "Feature"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stage"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "const": "success",
+            "default": "success",
+            "title": "Status",
+            "type": "string"
+          },
+          "valid": {
+            "default": false,
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "LearnerConsentResponse",
+        "type": "object"
+      },
       "MasteryTrajectoryResponse": {
         "additionalProperties": true,
         "description": "A learner's mastery progression per concept: the estimate (ability, with its 90% interval) after each dated assessed answer; sparse or undated histories are said so.",
@@ -4991,7 +5049,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerConsentResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5030,7 +5090,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerConsentResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5079,7 +5141,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LearnerConsentResponse"
+                }
               }
             },
             "description": "Successful Response"

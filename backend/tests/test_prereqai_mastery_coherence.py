@@ -21,7 +21,7 @@ def test_estimate_lies_inside_its_own_interval_for_5000_generated_histories():
         r = m.estimate(answers, difficulties=difficulties)
         if not (0.0 <= r["low"] <= r["p"] <= r["high"] <= 1.0):
             violations.append((index, r["low"], r["p"], r["high"]))
-        assert r["quantity"] == "ability" and r["p"] == pytest.approx(r["posterior"]["mean"], abs=1e-3)
+        assert r["quantity"] == "ability" and r["p"] == pytest.approx(r["posterior"]["robust"]["mean"], abs=1e-3)
     assert violations == []
 
 

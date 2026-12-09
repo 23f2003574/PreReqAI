@@ -370,6 +370,7 @@
 "backend/interaction/research_object.py",
 "backend/interaction/research_object_type.py",
 "backend/language.py",
+"backend/learner_consent.py",
 "backend/learner_profile.py",
 "backend/learning_services.py",
 "backend/llm/__init__.py",
