@@ -106,7 +106,12 @@
       <div id="profileMsg" role="status" aria-live="polite"></div>
       <label for="profileConcept">Concept</label><input id="profileConcept" type="text" autocomplete="off" maxlength="200" placeholder="Linear Algebra">
       <button id="profileKnown" type="button">Mark known</button> <button id="profileStudied" type="button">Mark studied</button>
-      <div id="profileBody"></div></section>
+      <div id="profileBody"></div>
+      <h3>Progress over time</h3>
+      <p class="meta">How the estimate for each concept moved after each dated, graded answer. Each point is an observed answer plus the model's estimate computed from the answers up to it; nothing is filled in between.</p>
+      <button id="trajectoryBtn" type="button">Show my progress over time</button>
+      <div id="trajectoryMsg" role="status" aria-live="polite"></div>
+      <div id="trajectoryBody"></div></section>
     <section id="readingbox"><h2>Reading list from this paper's citations</h2>
       <p class="meta">The cited works most worth reading first, ranked by where and how often the paper cites them. Nothing is downloaded until you choose to analyse one.</p>
       <button id="readingBtn" type="button">Show reading list</button>
@@ -1457,6 +1462,46 @@ function renderProfile(profile) {
 $("profileBtn").addEventListener("click", function () { profileCall("GET"); });
 $("profileKnown").addEventListener("click", function () { var c = $("profileConcept").value.trim(); if (c) { profileCall("PATCH", { add_known: [c] }); $("profileConcept").value = ""; } });
 $("profileStudied").addEventListener("click", function () { var c = $("profileConcept").value.trim(); if (c) { profileCall("PATCH", { add_studied: [c] }); $("profileConcept").value = ""; } });
+// ---- mastery over time: GET /api/profiles/{name}/trajectory (observed answers and model estimates, kept apart) ----
+var TRAJECTORY_MIN_POINTS = 3;
+function trajectoryChart(points) {
+  var ns = "http://www.w3.org/2000/svg", width = 360, height = 120, pad = 8, svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height); svg.setAttribute("width", width); svg.setAttribute("height", height); svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Estimated ability after each answer, with its 90% interval");
+  function x(i) { return pad + (width - 2 * pad) * (points.length === 1 ? 0.5 : i / (points.length - 1)); }
+  function y(v) { return height - pad - (height - 2 * pad) * v; }
+  function node(tag, attrs) { var n = document.createElementNS(ns, tag); Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); }); svg.appendChild(n); return n; }
+  var band = points.map(function (q, i) { return x(i) + "," + y(q.high); }).concat(points.slice().reverse().map(function (q, i) { return x(points.length - 1 - i) + "," + y(q.low); })).join(" ");
+  node("polygon", { points: band, fill: "#9ec5fe", opacity: "0.5" });
+  node("polyline", { points: points.map(function (q, i) { return x(i) + "," + y(q.p); }).join(" "), fill: "none", stroke: "#0b5ed7", "stroke-width": "2" });
+  points.forEach(function (q, i) { node("circle", { cx: x(i), cy: y(q.p), r: "3", fill: q.correct ? "#198754" : "#dc3545" }); });
+  return svg;
+}
+function trajectoryBlock(row) {
+  var box = el("div", ""), points = row.points || [];
+  box.appendChild(el("h4", row.concept + " (" + row.answers + " graded answer" + (row.answers === 1 ? "" : "s") + ")"));
+  if (row.undated_answers) box.appendChild(el("p", row.undated_answers + " answer(s) have no date, so they are counted but not plotted.", "meta"));
+  if (row.history === "none" || !points.length) { box.appendChild(el("p", "No dated graded answers yet, so there is no progress to show.", "meta")); return box; }
+  if (row.history === "sparse") box.appendChild(el("p", "Only " + points.length + " dated answer" + (points.length === 1 ? "" : "s") + ": too few to read a trend (at least " + TRAJECTORY_MIN_POINTS + " are needed). The values below are single estimates, not a trend.", "msg warn"));
+  else box.appendChild(trajectoryChart(points));
+  box.appendChild(table(["When", "Observed answer", "Model estimate", "90% interval", "Mastered?"], points.map(function (q) {
+    return [q.time.replace("T", " ").replace("Z", " UTC"), q.correct ? "right" : "wrong", pct(q.p), pct(q.low) + " to " + pct(q.high), q.mastered ? "yes" : "no"]; })));
+  return box;
+}
+async function loadTrajectory() {
+  showStatus("info", "Working...", null, "trajectoryMsg");
+  try {
+    var response = await fetch(profileUrl() + "/trajectory"), body = null;
+    try { body = await response.json(); } catch (e) { body = null; }
+    if (!response.ok || !body || body.status !== "success") { var text = failureText(body, response.status); showStatus("error", text[0], text[1], "trajectoryMsg"); return; }
+    showStatus("info", "", null, "trajectoryMsg");
+    var box = el("div", "");
+    if (!body.concepts.length) box.appendChild(el("p", "No graded answers are saved for this profile yet, so there is no progress to show.", "meta"));
+    body.concepts.forEach(function (row) { box.appendChild(trajectoryBlock(row)); });
+    fill("trajectoryBody", box);
+  } catch (e) { showStatus("error", "Could not reach the PreReqAI server.", "Check that it is running and your connection, then try again.", "trajectoryMsg"); }
+}
+$("trajectoryBtn").addEventListener("click", loadTrajectory);
 </script>
 </body>
 </html>
