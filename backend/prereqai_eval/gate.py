@@ -385,8 +385,9 @@ def caption_checks(checks, floors):
 
     report = caption_eval.evaluate()
     worst = "; ".join(f"{name}: missed {row['missed']}, phantom {row['phantom']}" for name, row in report["papers"].items() if row["missed"] or row["phantom"])
-    for metric in ("label_agreement", "phantom_free", "figure_located", "table_rows"):
-        _check(checks, "captions", metric, report[metric], floors.get(metric, 1.0), worst or f"{len(report['papers'])} papers", n=report.get("table_captions") if metric == "table_rows" else len(report["papers"]))
+    for metric in ("label_agreement", "phantom_free", "figure_located", "table_rows", "grid_table_rows"):  # table_rows (all captions) stays as the traceable older number; grid_table_rows counts only numeric grids, prose example boxes have no cells to extract
+        n = report.get("grid_captions") if metric == "grid_table_rows" else report.get("table_captions") if metric == "table_rows" else len(report["papers"])
+        _check(checks, "captions", metric, report[metric], floors.get(metric, 1.0), worst or f"{len(report['papers'])} papers", n=n)
     if "real_cell_recall" in floors:  # hand-transcribed cells of two tightly set tables of a real paper (table_eval.evaluate_real): few tables, so a regression guard on the column splitting, not a general fidelity claim
         from . import table_eval
 

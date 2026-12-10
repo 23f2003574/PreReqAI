@@ -34,6 +34,29 @@ def independent_labels(path):
     return found
 
 
+NUMBER = re.compile(r"^[-+]?\d[\d.,]*%?$")
+GRID_NUMERIC_LINES = 3  # lines of at least two purely numeric tokens near the caption that make it a numeric grid
+NEAR_CAPTION = 300.0  # points above or below the caption line searched for those lines
+
+
+def independent_table_kinds(path):
+    """{label: "grid" | "prose_sample"} from the PDF's own words, without the extractors: a table caption with at least GRID_NUMERIC_LINES text lines of two or more purely numeric tokens within NEAR_CAPTION points on its page is a numeric
+    grid (a results table); any other (example boxes of questions and model answers, text listings) is a prose sample (unless the extractor did find rows for it, see evaluate), whose cells are sentences and which the extractors rightly keep as caption-only."""
+    kinds: dict[str, str] = {}
+    with pymupdf.open(path) as document:
+        for page in document:
+            lines: dict[tuple, list] = {}
+            for x0, y0, x1, y1, text, block, line, _ in page.get_text("words"):
+                lines.setdefault((block, line), []).append((y0, text))
+            rows = [(min(y for y, _ in ws), [t for _, t in ws]) for ws in lines.values()]
+            for y, tokens in rows:
+                match = LINE.match(" ".join(tokens))
+                if match and match.group(1) == "Table":
+                    numeric = sum(1 for ry, ts in rows if abs(ry - y) <= NEAR_CAPTION and sum(1 for t in ts if NUMBER.match(t)) >= 2)
+                    kinds[match.group(2)] = "grid" if numeric >= GRID_NUMERIC_LINES else "prose_sample"
+    return kinds
+
+
 def _integrity(path, tables):
     """(tables with row provenance, violations of the declared cell-provenance invariants over them): every cell word is one of the cited page's words inside the row's box, every row has the same number of columns and a box
     (backend/parsing/geometry_tables.integrity_violations). The check reads the PDF's own words, not the extractor's regexes or clustering."""
@@ -67,14 +90,21 @@ def evaluate(paths=None):
         figures = {("figure", f.label) for f in holder.figures if f.label}
         ours = tables | figures
         captioned = {k for k in reference}
+        kinds = independent_table_kinds(path)
+        found_rows = {t.label for t in holder.tables if t.label and t.detected}
+        grid_labels = {label for label, kind in kinds.items() if kind == "grid"} | found_rows  # a table whose rows were extracted is a grid by construction; the numeric-line reference only adds the ones the extractor missed
+        kinds = {**kinds, **dict.fromkeys(grid_labels, "grid")}
         rows[Path(path).stem] = {
             "reference": len(reference), "extracted": len(ours), "agree": len(ours & reference), "union": len(ours | reference),
             "objects": len(holder.tables) + len(holder.figures), "labelled_objects": len(ours), "phantom": len(ours - reference), "missed": sorted(reference - ours),
-            "tables_checked": checked, "cell_violations": violations, "table_captions": sum(k == "table" for k, _ in captioned), "tables_with_rows": sum(1 for t in holder.tables if t.label and t.detected),
+            "grid_captions": len(grid_labels), "grid_with_rows": len(grid_labels & found_rows), "prose_sample_captions": len(kinds) - len(grid_labels),
+            "prose_sample_with_rows": len(found_rows & (set(kinds) - grid_labels)), "tables_checked": checked, "cell_violations": violations, "table_captions": sum(k == "table" for k, _ in captioned), "tables_with_rows": sum(1 for t in holder.tables if t.label and t.detected),
             "figure_captions": sum(k == "figure" for k, _ in captioned), "figures_located": sum(1 for f in holder.figures if f.label and f.detected_by != "caption_only"),
         }
     total = {key: sum(r[key] for r in rows.values()) for key in next(iter(rows.values()))if key != "missed"} if rows else {}
     share = lambda a, b: (total[a] / total[b]) if total.get(b) else 1.0  # noqa: E731
     return {"papers": rows, "label_agreement": share("agree", "union"), "phantom_free": 1.0 - share("phantom", "labelled_objects") if total.get("labelled_objects") else 1.0,
             "figure_located": share("figures_located", "figure_captions"), "table_rows": share("tables_with_rows", "table_captions"),
+            "grid_table_rows": share("grid_with_rows", "grid_captions"), "grid_captions": total.get("grid_captions", 0), "grid_with_rows": total.get("grid_with_rows", 0),
+            "prose_sample_captions": total.get("prose_sample_captions", 0), "prose_sample_with_rows": total.get("prose_sample_with_rows", 0),
             "tables_checked": total.get("tables_checked", 0), "cell_violations": total.get("cell_violations", 0), "table_captions": total.get("table_captions", 0), "tables_with_rows": total.get("tables_with_rows", 0)}

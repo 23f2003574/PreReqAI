@@ -89,7 +89,7 @@ def _run(lines, upward):
             break
         if len(cells) >= 2:
             run.append(cells)
-        elif run and cells[0][1] - cells[0][0] < 160 and _header_ahead(lines, index):
+        elif cells[0][1] - cells[0][0] < 160 and _header_ahead(lines, index) and (run or _stacked_label(cells)):
             run.append(cells)  # a short sub-heading row inside the table, or one line of a header spread over several lines
         else:
             break
@@ -97,6 +97,41 @@ def _run(lines, upward):
     while run and len(run[-1]) < 2 and not upward:
         run.pop()
     return run
+
+
+STACK_OFFSET = 7.0  # points: a label line whose centre lies this close to a row of cells is one line of that row's label, set above or below the numbers (two-line row labels centred on the row)
+
+
+def _stacked_label(cells):
+    """Whether the single cell is a short row-label fragment (not a sentence)."""
+    return len(cells) == 1 and len(cells[0][2].split()) < PROSE_WORDS
+
+
+def _stack_labels(run):
+    """Top-to-bottom lines with every single-cell label fragment centred within STACK_OFFSET of a multi-cell line (and left of that line's first cell) moved into a new leading label cell of that line, fragments in reading order.
+    Other single-cell lines (sub-headings, header lines) stay as they were."""
+    centre = lambda cells: (min(c[3] for c in cells) + max(c[4] for c in cells)) / 2  # noqa: E731
+    wide = [i for i, cells in enumerate(run) if len(cells) >= 2]
+    owner: dict[int, int] = {}
+    for i, cells in enumerate(run):
+        if len(cells) != 1 or not wide:
+            continue
+        near = min(wide, key=lambda j: abs(centre(run[j]) - centre(cells)))
+        gap = abs(centre(run[near]) - centre(cells))
+        if 0.5 < gap <= STACK_OFFSET and cells[0][1] <= run[near][0][0] + 1.0:
+            owner[i] = near
+    if not owner:
+        return run
+    out = []
+    for i, cells in enumerate(run):
+        if i in owner:
+            continue
+        parts = sorted(((centre(run[k]), run[k][0]) for k, j in owner.items() if j == i), key=lambda t: t[0])
+        if parts:
+            frags = [p[1] for p in parts]
+            cells = [(min(f[0] for f in frags), max(f[1] for f in frags), " ".join(f[2] for f in frags), min(f[3] for f in frags), max(f[4] for f in frags)), *cells]
+        out.append(cells)
+    return out
 
 
 def _columns(run):
@@ -175,6 +210,7 @@ def table_below_or_above(words, caption_bbox, page_width):
             if len([cells for cells in run if len(cells) >= 2]) >= MIN_ROWS:
                 if upward:
                     run.reverse()
+                run = _stack_labels(run)
                 run = _gutter_refine(run, words_in)
                 columns = _columns(run)
                 rows = [_fit(cells, columns) for cells in run]

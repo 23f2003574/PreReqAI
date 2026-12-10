@@ -120,12 +120,30 @@ def test_the_shipped_papers_agree_with_their_own_captions_and_the_gate_records_t
     assert 0.196 < report["table_rows"] < 0.9  # was 0.196 before ruling-less extraction (backend/parsing/geometry_tables.py); descriptive only, real-paper rows have no reference, and some tables stay unfound
     checks = []
     gate.caption_checks(checks, gate.load_thresholds()["captions"])
-    assert {c["metric"] for c in checks} == {"label_agreement", "phantom_free", "figure_located", "table_rows", "cell_provenance", "real_cell_recall", "real_cell_precision"} and all(c["passed"] for c in checks)
+    assert {c["metric"] for c in checks} == {"label_agreement", "phantom_free", "figure_located", "table_rows", "grid_table_rows", "cell_provenance", "real_cell_recall", "real_cell_precision"} and all(c["passed"] for c in checks)
 
 
 def test_a_degraded_extraction_fails_the_gate(monkeypatch):
-    monkeypatch.setattr(caption_eval, "evaluate", lambda paths=None: {"papers": {"x": {"missed": [("table", "1")], "phantom": 1}}, "label_agreement": 0.5, "phantom_free": 0.8, "figure_located": 0.1, "table_rows": 0.0})
+    monkeypatch.setattr(caption_eval, "evaluate", lambda paths=None: {"papers": {"x": {"missed": [("table", "1")], "phantom": 1}}, "label_agreement": 0.5, "phantom_free": 0.8, "figure_located": 0.1, "table_rows": 0.0, "grid_table_rows": 0.0})
     checks = []
     gate.caption_checks(checks, gate.load_thresholds()["captions"])
     mocked = [c for c in checks if not c["metric"].startswith("real_cell")]  # the real-cell checks read the PDF itself, not the mocked report
     assert not any(c["passed"] for c in mocked) and "missed" in checks[0]["detail"]
+
+
+def test_mixtral_table_3_is_extracted_with_two_line_row_labels_merged_and_prose_boxes_are_not_given_rows():
+    from types import SimpleNamespace
+
+    from backend.parsing.table_extractor import TableExtractor
+
+    holder = SimpleNamespace(tables=[], figures=[])
+    TableExtractor().extract(str(caption_eval.HERE / "benchmark" / "pdfs" / "mixtral.pdf"), holder)  # type: ignore[arg-type]
+    table = next(t for t in holder.tables if t.label == "3")
+    assert table.detected and len(table.rows) == 8
+    assert table.rows[1] == ["MMLU (MCQ in 57 subjects)", "69.9%", "70.0%", "70.6%"] and table.rows[-1] == ["MT Bench (for Instruct Models)", "6.86", "8.32", "8.30"]
+    report = caption_eval.evaluate()
+    assert report["cell_violations"] == 0 and report["grid_table_rows"] >= 0.79
+    assert report["prose_sample_with_rows"] == 0  # a prose example box (CoT Table 13: question and model answer) never gets invented rows
+    assert report["grid_captions"] + report["prose_sample_captions"] == report["table_captions"]
+    cot = next(p for p in caption_eval.pdfs() if p.stem == "chain-of-thought")
+    assert caption_eval.independent_table_kinds(cot)["13"] == "prose_sample" and caption_eval.independent_table_kinds(caption_eval.HERE / "benchmark" / "pdfs" / "mixtral.pdf")["3"] == "grid"
