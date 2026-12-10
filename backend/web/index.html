@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PreReqAI</title>
 <style>
-  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#5f5f5a; --card:#fff; --line:#d9d9d3; --accent:#1f5fbf; --bad:#a3231f; --ok:#1c6b3a; --warn:#8a5a00; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --muted:#a3a39c; --card:#20201f; --line:#3a3a37; --accent:#7aa7f0; --bad:#ff8d86; --ok:#6fcf97; --warn:#e8b45a; } }
+  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#5f5f5a; --card:#fff; --line:#d9d9d3; --accent:#1f5fbf; --on-accent:#fff; --bad:#a3231f; --ok:#1c6b3a; --warn:#8a5a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --muted:#a3a39c; --card:#20201f; --line:#3a3a37; --accent:#7aa7f0; --on-accent:#0b1b33; --bad:#ff8d86; --ok:#6fcf97; --warn:#e8b45a; } }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
   main { max-width: 56rem; margin: 0 auto; padding: 1rem; }
@@ -15,7 +15,10 @@
   section, form { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
   label { display:block; font-weight:600; margin: .75rem 0 .25rem; } small { color: var(--muted); font-weight: 400; }
   input[type=text], input[type=number], input[type=file] { width: 100%; padding: .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
-  button { margin-top: 1rem; padding: .6rem 1.2rem; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button { margin-top: 1rem; padding: .6rem 1.2rem; border: 0; border-radius: 6px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible { outline-color: var(--fg); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
   button:disabled { opacity: .6; cursor: progress; }
   .msg { padding: .75rem 1rem; border-radius: 6px; border: 1px solid var(--line); margin: 1rem 0; }
   .msg.error { border-color: var(--bad); color: var(--bad); } .msg.warn { border-color: var(--warn); color: var(--warn); } .msg.info { color: var(--muted); }

@@ -462,3 +462,40 @@ def test_the_prerequisite_table_shows_the_evidence_grade_and_the_quoted_sentence
     if row.count():
         assert "GPT-4" not in row.first.inner_text()  # a sentence about a GPT-4 prompt is no evidence for Neural Networks
     context.close()
+
+
+_CONTRAST = """() => {
+  const lum = (c) => { const v = c.match(/[\\d.]+/g).slice(0, 3).map(Number).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const page = getComputedStyle(document.body), button = getComputedStyle(document.querySelector('#submit'));
+  const muted = getComputedStyle(document.querySelector('p.lead'));
+  return { button: ratio(button.color, button.backgroundColor), text: ratio(page.color, page.backgroundColor), muted: ratio(muted.color, page.backgroundColor) };
+}"""
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_page_meets_aa_contrast_and_shows_keyboard_focus_in_both_colour_schemes(browser, tmp_path, scheme):
+    process, url = _launch(tmp_path / "sessions")
+    try:
+        page = browser.new_page(color_scheme=scheme)
+        page.goto(url)
+        ratios = page.evaluate(_CONTRAST)
+        assert all(value >= 4.5 for value in ratios.values()), (scheme, ratios)
+        page.keyboard.press("Tab")
+        outline = page.evaluate("() => { const s = getComputedStyle(document.activeElement); return [s.outlineStyle, parseFloat(s.outlineWidth)]; }")
+        assert outline[0] != "none" and outline[1] >= 2, outline
+    finally:
+        process.terminate()
+
+
+@pytest.mark.browser
+def test_reduced_motion_removes_animation_and_transition_time(browser, tmp_path):
+    process, url = _launch(tmp_path / "sessions")
+    try:
+        page = browser.new_page(reduced_motion="reduce")
+        page.goto(url)
+        assert page.evaluate("() => matchMedia('(prefers-reduced-motion: reduce)').matches")
+        assert page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('#submit')).transitionDuration) < 0.01")
+    finally:
+        process.terminate()
