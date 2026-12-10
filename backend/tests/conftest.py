@@ -176,7 +176,7 @@ def _shard_plan(config, items):
     from backend import ci_shards
 
     index, count = ci_shards.parse(config.getoption("--shard"))
-    recorded = json.loads((Path(__file__).parent / "shard_weights.json").read_text(encoding="utf-8"))
+    recorded = ci_shards.load_recorded(Path(__file__).parent / "shard_weights.json")  # unreadable weights fall back to scheduling by test count
     heavy = recorded.get("tests", {})
     counts = Counter(_unit(item.nodeid, heavy) for item in items)
     weights = ci_shards.effective_weights({**recorded.get("files", {}), **heavy}, dict(counts))

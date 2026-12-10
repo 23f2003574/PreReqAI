@@ -93,3 +93,39 @@ def test_the_gate_cache_was_cleaned_after_the_previous_test():
     from backend.prereqai_eval import gate
 
     assert "stand-in" not in gate._PAPERS
+
+
+JUNIT = """<testsuites><testsuite>
+<testcase classname="backend.tests.test_a" name="test_1" time="1.5"/>
+<testcase classname="backend.tests.test_a" name="test_2" time="2.0"/>
+<testcase classname="backend.tests.test_b.TestK" name="test_slow" time="75.25"/>
+<testcase classname="backend.tests.test_b" name="test_fast" time="0.5"/>
+</testsuite></testsuites>"""
+
+
+def test_the_recorder_sums_the_measured_seconds_per_file_and_lists_heavy_tests_alone():
+    files, heavy = ci_shards.measure(JUNIT)
+    assert files == {"backend/tests/test_a.py": 3.5, "backend/tests/test_b.py": 0.5} and heavy == {"backend/tests/test_b.py::TestK::test_slow": 75.2}
+
+
+def test_the_recorder_rejects_a_report_without_measurements():
+    for text in ("<testsuites/>", "not xml", "<testsuite><testcase classname='x' name='y' time='1'/></testsuite>"):
+        with pytest.raises(ValueError):
+            ci_shards.measure(text)
+
+
+def test_a_partial_run_keeps_the_weights_of_files_it_did_not_cover_and_drops_files_that_are_gone():
+    recorded = {"files": {"backend/tests/test_a.py": 9.0, "backend/tests/test_c.py": 4.0, "backend/tests/test_gone.py": 1.0}, "tests": {"backend/tests/test_a.py::test_old_heavy": 90.0}}
+    merged = ci_shards.merge(recorded, {"backend/tests/test_a.py": 3.5}, {}, ["backend/tests/test_a.py", "backend/tests/test_c.py"])
+    assert merged == {"files": {"backend/tests/test_a.py": 3.5, "backend/tests/test_c.py": 4.0}, "tests": {}}
+
+
+def test_unreadable_weights_fall_back_to_scheduling_by_test_count(tmp_path):
+    for content in (None, "{broken", '{"files": [], "tests": {}}', '{"files": {"a.py": "x", "b.py": 2}}'):
+        path = tmp_path / "w.json"
+        if content is not None:
+            path.write_text(content, encoding="utf-8")
+        loaded = ci_shards.load_recorded(path)
+        assert loaded["tests"] == {} and set(loaded["files"]) <= {"b.py"}
+        weights = ci_shards.effective_weights({**loaded["files"]}, {"a.py": 4, "b.py": 1})
+        assert set(weights) == {"a.py", "b.py"} and sum(len(s) for s in ci_shards.assign(weights, 2)) == 2
