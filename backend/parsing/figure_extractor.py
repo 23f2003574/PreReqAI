@@ -67,13 +67,45 @@ class FigureExtractor:
         except Exception:  # a caption search that fails leaves the raw pictures as they were
             return []
 
+    CLUSTER_GAP = 4.0  # points: drawing paths closer than this are one drawing (the axes, ticks, bars and lines of one plot)
+    MIN_CLUSTER_PATHS = 3  # a cluster of fewer paths is a rule or a box, not a plot
+
+    @staticmethod
+    def _clusters(rects, gap):
+        """Bounding boxes of the connected groups of `rects` (rects within `gap` of each other join), with how many paths each holds."""
+        parents = list(range(len(rects)))
+
+        def find(i):
+            while parents[i] != i:
+                parents[i] = parents[parents[i]]
+                i = parents[i]
+            return i
+
+        order = sorted(range(len(rects)), key=lambda i: rects[i][0])
+        for position, i in enumerate(order):
+            for j in order[position + 1:]:
+                if rects[j][0] > rects[i][2] + gap:
+                    break
+                if rects[j][1] <= rects[i][3] + gap and rects[j][3] >= rects[i][1] - gap:
+                    parents[find(j)] = find(i)
+        groups: dict[int, list] = {}
+        for i, rect in enumerate(rects):
+            groups.setdefault(find(i), []).append(rect)
+        return [((min(r[0] for r in g), min(r[1] for r in g), max(r[2] for r in g), max(r[3] for r in g)), len(g)) for g in groups.values()]
+
     @staticmethod
     def _drawings(document):
-        """{page: [bbox of each sizeable vector drawing]}: figures drawn with vector graphics have no embedded picture."""
+        """{page: [bbox of each sizeable vector drawing]}: figures drawn with vector graphics have no embedded picture. A plot is many small paths, so the paths of a page are clustered first and each cluster big enough
+        (and made of enough paths) is one drawing; a single sizeable path is one as before."""
         found = {}
         for number, page in enumerate(document, start=1):
             try:
-                boxes = [tuple(d["rect"]) for d in page.get_drawings() if d["rect"].width > 40 and d["rect"].height > 40 and d["rect"].width < page.rect.width * 0.95]
+                rects = [tuple(d["rect"]) for d in page.get_drawings()]
+                width = page.rect.width
+                boxes = [tuple(d) for d in rects if d[2] - d[0] > 40 and d[3] - d[1] > 40 and d[2] - d[0] < width * 0.95]
+                for box, count in FigureExtractor._clusters([r for r in rects if r[2] - r[0] < width * 0.95], FigureExtractor.CLUSTER_GAP):
+                    if count >= FigureExtractor.MIN_CLUSTER_PATHS and box[2] - box[0] > 40 and box[3] - box[1] > 40 and box[2] - box[0] < width * 0.95 and box not in boxes:
+                        boxes.append(box)
             except Exception:
                 boxes = []
             if boxes:
