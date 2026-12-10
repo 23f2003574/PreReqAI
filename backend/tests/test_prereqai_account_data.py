@@ -123,3 +123,31 @@ def test_legacy_single_user_mode_exports_and_erases_its_own_folder_only(tmp_path
     assert [p["name"] for p in client.get("/api/me/export").json()["profiles"]] == ["me"]
     assert client.delete("/api/me/data?confirm=true").json()["removed"]["profiles"] == 1
     assert (tmp_path / "p" / "p-0123456789abcdef01234567" / "other.json").exists()
+
+
+def _consent(server, headers, name="default", **body):
+    server.patch(f"/api/profiles/{name}", json={"add_known": []}, headers=headers)
+    return server.put(f"/api/profiles/{name}/consent", json={"statement": "I agree to research use of my answers", **body}, headers=headers)
+
+
+def test_the_export_holds_the_callers_consent_records_and_not_anothers(server):
+    assert _consent(server, A, expires_days=30).status_code == 200
+    assert _consent(server, B, name="bobprofile").status_code == 200
+    mine = server.get("/api/me/export", headers=A).json()["consents"]
+    assert [(c["learner"], c["state"]) for c in mine] == [("default", "granted")]
+    assert mine[0]["statement"].startswith("I agree") and mine[0]["expires_at"] and mine[0]["purpose"]
+    assert "bobprofile" not in json.dumps(mine)
+
+
+def test_revoked_consent_stays_in_the_export_with_its_state(server):
+    _consent(server, A)
+    assert server.delete("/api/profiles/default/consent", headers=A).status_code == 200
+    mine = server.get("/api/me/export", headers=A).json()["consents"]
+    assert mine[0]["state"] == "revoked" and mine[0]["revoked_at"]
+
+
+def test_a_full_export_budget_names_the_consents_as_truncated(server, monkeypatch):
+    _consent(server, A)
+    monkeypatch.setattr(account_data, "EXPORT_MAX_BYTES", 1)
+    body = server.get("/api/me/export", headers=A).json()
+    assert "consents" in body["truncated"] and body["consents"] == []

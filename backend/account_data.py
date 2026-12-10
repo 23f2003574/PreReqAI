@@ -21,7 +21,7 @@ def _size(value):
 
 
 def export_data():
-    """{format, profiles: [{name, ...profile}], sessions: [summary], custom_concepts, truncated: [names of lists cut short]} for the current learner."""
+    """{format, profiles: [{name, ...profile}], sessions: [summary], custom_concepts, consents (state, purpose, statement and dates per learner), truncated: [names of lists cut short]} for the current learner."""
     budget, truncated, out = EXPORT_MAX_BYTES, [], {"format": FORMAT, "schema_version": 1}
 
     def take(name, items):
@@ -48,6 +48,14 @@ def export_data():
     from backend import question_flags
 
     take("question_flags", question_flags.load())
+    from backend import learner_consent
+
+    consents = []
+    if directory:
+        folder = learner_consent._folder(directory)
+        names = sorted(path.stem for path in folder.glob("*.json")) if folder.is_dir() else []
+        consents = [{"learner": name, **learner_consent.status(directory, name)} for name in names]
+    take("consents", consents)
     out["truncated"] = sorted(set(truncated))
     return out
 
