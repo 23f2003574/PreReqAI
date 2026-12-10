@@ -39,8 +39,16 @@ def analyse(client, text=None, pages=1, path=None):
     return response.json()
 
 
-def test_a_blank_pdf_is_not_assessed_and_not_ready(client):
-    report = analyse(client)["report"]
+def test_a_blank_pdf_fails_with_a_hint_and_opens_no_session(client):
+    document = pymupdf.open()
+    document.new_page()
+    response = client.post("/api/prerequisites/analyze", files={"paper": ("p.pdf", document.tobytes(), "application/pdf")})
+    body = response.json()
+    assert response.status_code == 400 and body["status"] == "failure" and "No readable text" in body["detail"] and body["hint"] and "session_id" not in body
+
+
+def test_readable_english_without_any_concept_is_not_assessed_and_not_ready(client):
+    report = analyse(client, "The market opened early today. Shoppers bought fresh bread and vegetables from the stalls near the river.")["report"]
     assert report["concepts"] == [] and report["readiness"]["status"] == "Not assessed" and report["readiness"]["ready_to_read"] is None
     assert report["readiness"]["progress_percent"] is None and report["readiness"]["reason"] == "no_concepts_detected" and report["readiness"]["total_concepts"] == 0
 
