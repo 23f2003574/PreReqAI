@@ -1,0 +1,174 @@
+{
+ "format": "prereqai-claim-quantity-cases",
+ "status": "ai_written_unreviewed",
+ "provenance": "Written by an AI assistant on 2026-12-10 after reproducing five false acceptances; PROVISIONAL tuning data, not human-reviewed and not held out.",
+ "passages": [
+  "GQA uses 8 key-value heads in the main experiments, reducing memory bandwidth.",
+  "T5-XXL was uptrained with 5% of the original pre-training compute.",
+  "The model has 12 layers and a hidden size of 768 for the base configuration.",
+  "Training took 3 days on 64 GPUs with a batch size of 512."
+ ],
+ "cases": [
+  {
+   "claim": "GQA uses 8 key-value heads in the main experiments.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses eight key-value heads in the main experiments.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses at least 8 key-value heads in the main experiments.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "T5-XXL was uptrained with 5% of the original pre-training compute.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "T5-XXL was uptrained using about one twentieth of the original pre-training compute.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "The model has 12 layers and a hidden size of 768 for the base configuration.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "The model has twelve layers and a hidden size of 768 for the base configuration.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "Training took 3 days on 64 GPUs with a batch size of 512.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "Training took three days on 64 GPUs with a batch size of 512.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "Training used 64 GPUs and a batch size of 512 for three days.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses 16 key-value heads in the main experiments.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses sixteen key-value heads in the main experiments.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses a single key-value head in the main experiments.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses fewer than 8 key-value heads in the main experiments.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses more than 8 key-value heads in the main experiments.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "T5-XXL was uptrained with 50% of the original pre-training compute.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "T5-XXL was uptrained using about one half of the original pre-training compute.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "T5-XXL was uptrained with 5 times the original pre-training compute.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "T5-XXL was uptrained with fifty percent of the original pre-training compute.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "The model has 24 layers and a hidden size of 768 for the base configuration.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "The model has twenty layers and a hidden size of 768 for the base configuration.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "Training took 30 days on 64 GPUs with a batch size of 512.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "Training took 3 days on 8 GPUs with a batch size of 512.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "Training took three days on 64 GPUs with a batch size of 1,024.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "The base configuration of the model has 12 layers and a hidden size of 768.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "Training used a batch size of 512 on 64 GPUs.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "The base configuration of the model has 6 layers and a hidden size of 768.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "Training used a batch size of 256 on 64 GPUs.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses 2 key-value heads in the main experiments, reducing memory bandwidth.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "GQA uses 8 key-value heads in the main experiments, reducing memory bandwidth.",
+   "expected": "supported",
+   "note": ""
+  },
+  {
+   "claim": "T5-XXL was uptrained with 25% of the original pre-training compute.",
+   "expected": "contradicted",
+   "note": ""
+  },
+  {
+   "claim": "T5-XXL was uptrained with one tenth of the original pre-training compute.",
+   "expected": "contradicted",
+   "note": ""
+  }
+ ],
+ "limitations": "Number words with a percent unit ('five percent') and a claim that merely negates a count ('no more than') are judged by the older term and polarity rules, not by quantity; they are not in this set."
+}

@@ -116,6 +116,88 @@ _QUANTITY = re.compile(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|t
 _ALL_OF = re.compile(r"\ball\s+of\b", re.IGNORECASE)
 
 
+_ONES = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
+_TENS = {"thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100, "thousand": 1000}
+_NUMBER_WORDS = {**_ONES, **_TENS, "single": 1, "pair": 2, "dozen": 12}
+_DENOMINATORS = {"half": 2, "halves": 2, "third": 3, "thirds": 3, "quarter": 4, "quarters": 4, "fourth": 4, "fourths": 4, "fifth": 5, "fifths": 5, "sixth": 6, "sixths": 6, "eighth": 8, "eighths": 8,
+                 "tenth": 10, "tenths": 10, "twentieth": 20, "twentieths": 20, "fiftieth": 50, "hundredth": 100, "hundredths": 100}
+_WORD = "|".join(sorted([*_NUMBER_WORDS, "a", "an"], key=len, reverse=True))
+_FRACTION = re.compile(rf"\b(?:(?P<n>{_WORD})[\s-]+)?(?P<d>{'|'.join(sorted(_DENOMINATORS, key=len, reverse=True))})\b", re.IGNORECASE)
+_NUMBER = re.compile(rf"(?<![A-Za-z0-9.\-])(?P<v>\d[\d,]*(?:\.\d+)?|{'|'.join(sorted(_NUMBER_WORDS, key=len, reverse=True))})(?![A-Za-z0-9]|\.\d)(?P<u>\s*(?:%|percent\b|per\s?cent\b|times\b|[x×](?![A-Za-z])|-?fold\b))?", re.IGNORECASE)
+_LESS = re.compile(r"(?:fewer than|less than|under|below|smaller than|lower than)\s*(?:about\s+)?$", re.IGNORECASE)
+_LESS_EQ = re.compile(r"(?:at most|no more than|up to|not more than|a maximum of)\s*$", re.IGNORECASE)
+_MORE = re.compile(r"(?:more than|greater than|over|above|larger than|higher than|exceed(?:s|ing)?)\s*(?:about\s+)?$", re.IGNORECASE)
+_MORE_EQ = re.compile(r"(?:at least|no fewer than|no less than|a minimum of)\s*$", re.IGNORECASE)
+_FUNCTION_WORDS = frozenset("of on in for with and to at by is are was were a an the as from or over than".split())
+_APPROX = re.compile(r"(?:about|approximately|around|roughly|nearly|almost|some)\s*$", re.IGNORECASE)
+
+
+def quantities(sentence):
+    """[(kind, value, relation, approximate, noun)] for the numbers a sentence states. kind is `count` (a plain number or number word, noun = the word after it) or `ratio` (a percentage, a fraction such as one half, or `N times`, all as plain numbers: 5% is 0.05, five times is 5).
+    relation is eq, lt, le, gt or ge from the words before it. A number glued to letters or hyphens (GQA-8, T5, 13B) or that looks like a year names something, it is not a quantity."""
+    text, found, taken = " ".join(str(sentence).split()), [], []
+
+    def relation(before):
+        for pattern, name in ((_LESS, "lt"), (_LESS_EQ, "le"), (_MORE, "gt"), (_MORE_EQ, "ge")):
+            if pattern.search(before):
+                return name
+        return "eq"
+    for match in _FRACTION.finditer(text):
+        numerator = (match.group("n") or "one").lower()
+        top = 1 if numerator in ("a", "an") else _NUMBER_WORDS.get(numerator)
+        if top is None:
+            continue
+        before = text[:match.start()]
+        found.append(("ratio", top / _DENOMINATORS[match.group("d").lower()], relation(before), bool(_APPROX.search(before)), ""))
+        taken.append(match.span())
+    for match in _NUMBER.finditer(text):
+        if any(a <= match.start() < b for a, b in taken):
+            continue
+        raw = match.group("v").lower().replace(",", "")
+        try:
+            value = float(raw) if raw[0].isdigit() else float(_NUMBER_WORDS[raw])
+        except (ValueError, KeyError):
+            continue
+        unit = (match.group("u") or "").strip().lower()
+        if not unit and 1900 <= value <= 2100 and raw.isdigit() and len(raw) == 4:
+            continue
+        before = text[:match.start()]
+        if unit.startswith(("%", "percent", "per")):
+            kind, value = "ratio", value / 100
+        elif unit:
+            kind = "ratio"
+        else:
+            kind = "count"
+        noun = ""
+        if kind == "count":
+            after = re.match(r"\s*([A-Za-z]+)", text[match.end():])
+            word = after.group(1).lower() if after else ""
+            if word in _FUNCTION_WORDS or not word:  # "a batch size of 512 on 64 GPUs": the noun is the one before the number
+                earlier = [w for w in re.findall(r"[A-Za-z]+", before.lower()) if w not in _FUNCTION_WORDS]
+                word = earlier[-1] if earlier else ""
+            noun = word[:4]
+        found.append((kind, value, relation(before), bool(_APPROX.search(before)), noun))
+    return found
+
+
+def _holds(claimed, stated):
+    _, value, relation, approximate, _ = claimed
+    other = stated[1]
+    close = abs(other - value) <= max(1e-9, abs(value) * (0.15 if approximate else 1e-6))
+    return {"eq": close, "lt": other < value, "le": other <= value, "gt": other > value, "ge": other >= value}[relation]
+
+
+def quantity_conflict(claim, sentence):
+    """The reason a claim's quantity disagrees with the same-kind quantity the passage sentence states, else ''. Only a plain stated value is compared (a passage that itself says 'more than 8' is left to the other rules), counts are compared only
+    when the number is followed by the same noun, and a claim with no number of a kind the sentence states is never judged here."""
+    stated = [q for q in quantities(sentence) if q[2] == "eq"]
+    for claimed in quantities(claim):
+        peers = [q for q in stated if q[0] == claimed[0] and (claimed[0] == "ratio" or q[4] == claimed[4])]
+        if peers and not any(_holds(claimed, peer) for peer in peers):
+            return f"the claim says {claimed[2] if claimed[2] != 'eq' else ''} {claimed[1]:g}".replace("  ", " ") + f" where the passage sentence states {', '.join(format(p[1], 'g') for p in peers)}"
+    return ""
+
+
 def _words(text):
     return set(re.findall(r"[a-z]+", text.lower()))
 
@@ -153,6 +235,11 @@ def assess(answer, passages, known_text=""):
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
             fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
+            continue
+        overlapping = [sentence for sentence in (s for passage in passages for s in split_sentences(" ".join(passage.split()))) if len(terms & _terms(sentence)) >= 3]
+        conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
+        if conflict:
+            fail("contradicted", f"{claim!r}: {conflict}")
             continue
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
         missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
