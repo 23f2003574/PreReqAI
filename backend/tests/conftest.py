@@ -101,6 +101,28 @@ def _metrics_folder(tmp_path_factory):
     yield
 
 
+_GATE_RUN: dict = {}
+
+
+@pytest.fixture(scope="session")
+def _shipped_gate_run():
+    """The regression gate run once per test session (per xdist worker) on the shipped pipeline and thresholds; see `gate_report`. A test that changes the pipeline or the thresholds and expects the gate to react
+    (test_a_real_regression_fails_the_gate_with_the_names_of_what_went_wrong) calls gate.run_gate() itself."""
+    from backend.prereqai_eval import gate
+
+    if "report" not in _GATE_RUN:
+        _GATE_RUN["report"] = gate.run_gate()
+    return _GATE_RUN["report"]
+
+
+@pytest.fixture
+def gate_report(_shipped_gate_run):
+    """A private deep copy of the session's gate report, so a test that mutates it cannot change what another test reads."""
+    import copy
+
+    return copy.deepcopy(_shipped_gate_run)
+
+
 _REVIEW_TEST_MODULES = {"test_prereqai_label_review", "test_prereqai_quiz_provenance", "test_prereqai_review_priority", "test_prereqai_reviewed_evaluation"}
 
 

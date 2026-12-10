@@ -97,6 +97,6 @@ def test_a_report_from_another_folder_says_it_is_not_the_repositorys_record(tmp_
     assert json.dumps(result)  # serialisable for the gate's JSON output
 
 
-def test_the_provisional_scores_of_the_gate_are_unchanged_by_this_section():
-    result = gate.run_gate()
+def test_the_provisional_scores_of_the_gate_are_unchanged_by_this_section(gate_report):
+    result = gate_report
     assert result["passed"] and result["human_reviewed"]["reviewed_total"] == 0 and result["label_review"]["prerequisites"]["human_reviewed"] == 0

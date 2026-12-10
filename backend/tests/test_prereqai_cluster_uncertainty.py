@@ -56,10 +56,8 @@ def test_annotate_reports_clusters_effective_size_and_flags_low_power():
     assert entry["low"] <= entry["cluster_bootstrap"][0] and entry["high"] >= entry["cluster_bootstrap"][1]
 
 
-def test_the_gate_report_carries_paper_clusters_for_the_real_paper_scores():
-    from backend.prereqai_eval import gate
-
-    report = gate.run_gate()
+def test_the_gate_report_carries_paper_clusters_for_the_real_paper_scores(gate_report):
+    report = gate_report
     rows = {(c["group"], c["metric"]): c["uncertainty"] for c in report["checks"]}
     for key in (("retrieval_real", "hybrid_recall_at_k"), ("prerequisites_real", "precision"), ("prerequisites_real", "recall")):
         assert rows[key]["clusters"] == 6 and rows[key]["effective_n"] < rows[key]["n"]

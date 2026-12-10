@@ -11,9 +11,9 @@ from backend.prereqai_eval.__main__ import main
 pytestmark = pytest.mark.prereqai
 
 
-@pytest.fixture(scope="module")
-def shipped():
-    return gate.run_gate()
+@pytest.fixture
+def shipped(gate_report):
+    return gate_report
 
 
 def check(report, group, metric):

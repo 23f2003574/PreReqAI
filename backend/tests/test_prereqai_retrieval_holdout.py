@@ -42,8 +42,8 @@ def test_every_miss_is_classified_with_a_known_reason(held):
     assert all(m["class"] in rr.FAILURE_CLASSES and m["detail"] for m in held["misses"])
 
 
-def test_the_gate_holds_the_floor_and_names_the_sample_size():
-    report = gate.run_gate()
+def test_the_gate_holds_the_floor_and_names_the_sample_size(gate_report):
+    report = gate_report
     checks = {(c["group"], c["metric"]): c for c in report["checks"]}
     assert checks[("retrieval_real", "cot_holdout_hybrid_recall_at_k")]["passed"] and checks[("retrieval_real", "cot_holdout_quotations_verified")]["value"] == 1.0
     assert json.loads(open(gate.THRESHOLDS if hasattr(gate, "THRESHOLDS") else gate.__file__.replace("gate.py", "thresholds.json")).read())["retrieval_real"]["cot_holdout_hybrid_recall_at_k"] == 0.5
