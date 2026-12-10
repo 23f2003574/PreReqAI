@@ -233,21 +233,25 @@ def _with_context(paper, found, limit):
 
 
 TABLE_WEIGHT = 3.0  # the table list is gated strictly (below), so a row that passes outranks a paragraph hit of the other two lists
-TABLE_MIN_TERMS, TABLE_MIN_COVERAGE = 2, 0.6  # a table row is offered only when at least this many distinct question terms, and this share of all of them, occur in its row label, column headers or caption
+TABLE_MIN_TERMS, TABLE_MIN_COVERAGE = 2, 0.5  # a table row is offered only when question terms occur in BOTH its row label and its column headers (the caption alone never admits a row), at least this many distinct ones and this share of all of them
+
+
+_QUANTITY_CUE = re.compile(r"\b(?:scores?|accuracy|percent(?:age)?|values?|time|rates?|numbers?|results?|how (?:much|many)|perplexity|latency|f1|bleu|rouge|mean|average)\b", re.IGNORECASE)  # a question that asks for a figure
 
 
 def table_search(paper, question, limit=4):
-    """Table-row passages (backend/evidence.table_row_passages) whose text covers the question's terms, best first (share of the query's terms they contain, ties in paper order); empty unless a row passes the gate above."""
-    from backend.evidence import table_row_passages
+    """Table-row passages (backend/evidence.table_row_passages) that the question addresses by row and column: some of its terms are in the row label, some in the column headers, together at least TABLE_MIN_TERMS
+    distinct terms and TABLE_MIN_COVERAGE of the query. Only for a question that asks for a figure (_QUANTITY_CUE). Best first (share of the query's terms covered), ties in paper order; only rows whose every cell verifies against its page are offered. Empty otherwise."""
+    from backend.evidence import table_row_passages, verify_table_row
 
-    rows = table_row_passages(paper)
     query = set(_tokens(question))
-    if not rows or len(query) < TABLE_MIN_TERMS:
+    if len(query) < TABLE_MIN_TERMS or not getattr(paper, "tables", None) or not _QUANTITY_CUE.search(question):  # a question that asks for no figure is answered by prose, which a table row must not displace
         return []
     scored = []
-    for order, row in enumerate(rows):
-        matched = query & set(_tokens(row["sentence"]))
-        if len(matched) >= TABLE_MIN_TERMS and len(matched) / len(query) >= TABLE_MIN_COVERAGE:
+    for order, row in enumerate(table_row_passages(paper)):
+        in_label, in_headers = query & set(_tokens(row["row_label"])), query & set(_tokens(" ".join(row["headers"])))
+        matched = in_label | in_headers
+        if in_label and in_headers and len(matched) >= TABLE_MIN_TERMS and len(matched) / len(query) >= TABLE_MIN_COVERAGE and verify_table_row(paper, row):
             scored.append((-len(matched) / len(query), order, row))
     scored.sort(key=lambda item: item[:2])
     return [row for _, _, row in scored[:limit]]

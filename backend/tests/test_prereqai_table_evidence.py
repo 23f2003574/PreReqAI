@@ -36,6 +36,8 @@ def test_table_search_needs_the_rows_terms_and_ignores_a_question_about_prose():
     paper = _paper(ROWS)
     assert retrieval.table_search(paper, "What MMLU score does GPT-3.5 get compared with LLaMA 2 70B?")[0]["row_label"] == "MMLU"
     assert retrieval.table_search(paper, "Why do sparse experts help training?") == []
+    assert retrieval.table_search(paper, "Which model does GPT-3.5 surpass on MMLU?") == []  # it asks for no figure: prose answers it and a row must not displace the prose
+    assert retrieval.table_search(paper, "What score do the models in this comparison of models get?") == []  # the caption's words alone never admit a row
 
 
 @pytest.fixture(scope="module")
