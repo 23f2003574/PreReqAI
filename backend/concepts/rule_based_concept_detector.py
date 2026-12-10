@@ -64,7 +64,12 @@ _SUBJECT_PATTERNS = {
 def subject_mentions(paper):
     """{prerequisite subject: number of mentions in the paper's body text (back matter excluded)} for every subject, 0 when absent."""
     text = normalise_text(body_text(paper))
-    text = re.sub(r"\s+", " ", re.sub(r"-[ \t]*\n\s*", "-", text))  # hard-wrapped lines: "multi-\nhead attention"
+    return dict(_subject_counts(re.sub(r"\s+", " ", re.sub(r"-[ \t]*\n\s*", "-", text))))  # hard-wrapped lines: "multi-\nhead attention"
+
+
+@lru_cache(maxsize=16)
+def _subject_counts(text):
+    """The counts for one normalised text: the same text (the paper is asked about many times) is scanned once."""
     return {subject: len(pattern.findall(text)) for subject, pattern in _SUBJECT_PATTERNS.items()}
 
 

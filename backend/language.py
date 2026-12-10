@@ -4,6 +4,7 @@ PreReqAI's concept registry, section vocabulary and prerequisite rules are Engli
 (MIN_LETTERS letters) to say anything; otherwise "unknown". It is a heuristic: it knows scripts and English function words, not languages, so it says "not English", never which language, and a mixed paper with enough English
 is English."""
 from typing import Any
+import functools
 import re
 import unicodedata
 
@@ -14,6 +15,7 @@ WORDS = frozenset("the of and to in a is that for it as with was on are by this 
 _TOKEN = re.compile(r"[A-Za-z]+")
 
 
+@functools.lru_cache(maxsize=65536)
 def _script(char):
     name = unicodedata.name(char, "")
     for script in ("LATIN", "CJK", "HIRAGANA", "KATAKANA", "HANGUL", "CYRILLIC", "ARABIC", "HEBREW", "DEVANAGARI", "GREEK", "THAI"):

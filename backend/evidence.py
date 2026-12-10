@@ -77,7 +77,32 @@ def _page_of(pages, number, sentence):
     return None
 
 
+_QUOTABLE_CACHE: dict = {}  # id(paper) -> (signature of its text, candidates); an entry goes when its paper is collected
+
+
+def _signature(paper):
+    paragraphs = tuple((p.content, p.section_title, getattr(p, "page_number", None)) for p in getattr(paper, "paragraphs", []) or [])
+    pages = tuple((page.page_number, len(page.text), hash(page.text)) for page in getattr(paper, "pages", []) or [])
+    return hash((paragraphs, pages))
+
+
 def quotable_sentences(paper):
+    """A fresh list (callers sort it) of the paper's quotable sentences; the work is done once per unchanged paper, and again as soon as its paragraphs or pages change. See `_quotable_sentences`."""
+    import weakref
+
+    key, signature = id(paper), _signature(paper)
+    held = _QUOTABLE_CACHE.get(key)
+    if held is None or held[0] != signature:
+        if held is None:
+            try:
+                weakref.finalize(paper, _QUOTABLE_CACHE.pop, key, None)
+            except TypeError:
+                return _quotable_sentences(paper)  # an object that cannot be weakly referenced is never cached
+        held = _QUOTABLE_CACHE[key] = (signature, _quotable_sentences(paper))
+    return list(held[1])
+
+
+def _quotable_sentences(paper):
     """[(role rank, paragraph order, sentence order, section, sentence, page)] for every sentence of the paper that may be quoted (body sections only, residue removed, each one an exact
     part of the text of the page it cites), in paper order."""
     pages = {page.page_number: page.text for page in getattr(paper, "pages", []) or []}

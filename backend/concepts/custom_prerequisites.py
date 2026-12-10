@@ -5,6 +5,7 @@ A sentence proposes "custom concept X needs Y" when a cue stands between the two
 nearest mention before the cue and Y the nearest after it, each within MAX_GAP characters, so a sentence naming several concepts is not guessed at (the cue must be directly between them).
 Every proposal carries the complete sentence, its page and section. Nothing is stored or planned from a proposal: the learner confirms it (custom_concepts.add_prerequisite)."""
 from typing import Any
+import functools
 import re
 
 MAX_GAP = 40
@@ -15,12 +16,20 @@ from backend.sentences import split_sentences
 _BACK = re.compile(r"^\s*(?:\d+\.?\s*)?(?:references|bibliography|acknowledg|appendix)", re.IGNORECASE)
 
 
+@functools.lru_cache(maxsize=4096)
+def _term_pattern(term):
+    return re.compile(r"(?<![A-Za-z0-9])" + re.escape(term) + r"s?(?![A-Za-z0-9])", re.IGNORECASE)
+
+
 def _mentions(sentence, terms):
     """[(start, end, canonical)] of every whole-word mention of the terms ({term: canonical}), longest terms first so a longer name is not read as a shorter one inside it."""
     found = []
     taken: list[Any] = []
+    lowered = sentence.lower()
     for term in sorted(terms, key=len, reverse=True):
-        for match in re.finditer(r"(?<![A-Za-z0-9])" + re.escape(term) + r"s?(?![A-Za-z0-9])", sentence, re.IGNORECASE):
+        if term.lower() not in lowered:  # a whole-word match contains the term: most terms are skipped without a regex
+            continue
+        for match in _term_pattern(term).finditer(sentence):
             if not any(match.start() < end and start < match.end() for start, end in taken):
                 taken.append((match.start(), match.end()))
                 found.append((match.start(), match.end(), terms[term]))
