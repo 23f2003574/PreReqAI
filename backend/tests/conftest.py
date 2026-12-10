@@ -25,6 +25,20 @@ def _parse_in_process_by_default(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _quotable_cache_does_not_outlive_its_test():
+    """backend/evidence keeps each paper's quotable sentences while the paper lives. Papers analysed once per worker are shared by many tests, so an entry computed while one test had patched or edited something would reach the next test on that worker, whichever files share it (the shard). Every test starts and ends with the cache empty."""
+    import sys
+
+    module = sys.modules.get("backend.evidence")
+    if module is not None:
+        module._QUOTABLE_CACHE.clear()
+    yield
+    module = sys.modules.get("backend.evidence")
+    if module is not None:
+        module._QUOTABLE_CACHE.clear()
+
+
+@pytest.fixture(autouse=True)
 def _gate_paper_cache_holds_only_real_papers():
     """The regression gate caches the analysed real papers in a module-level dict (backend/prereqai_eval/gate.py `_PAPERS`). A test that patches the pipeline caches stand-in papers there, which a later gate test on the same worker
     would then read: whether that happens depends on which files share a worker, i.e. on the shard. Stand-ins are removed after every test; real papers stay cached (analysing six PDFs is slow)."""
