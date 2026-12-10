@@ -2,8 +2,7 @@
 PPO the insurance plan, RAG the status colour, PCA the pump, NeRF the game patch, a Gan river...) plus two genuine machine-learning documents that must still be read. Hand-written by an AI assistant on 2026-12-09 AFTER
 the detector was examined, so they are TUNING data for the acronym rule (an acronym alone does not make a document technical), not an independent test; they are not reviewed by a person.
 
-Known limits, visible in the results: statistics (maximum likelihood, logistic regression, cross-validation, overfitting), a decision tree or a random forest PLOT, and an economist's value function use the same words
-for the same ideas or for ideas a rule on spelling cannot tell apart, and still yield concepts. Before the acronym rule 10 of the 21 documents were clean; the share is reported per field."""
+Known limits, visible in the results: statistics (maximum likelihood, logistic regression, cross-validation, overfitting), statistics shares its words with machine learning and still yields concepts; a decision tree, a random forest plot and an economist's value function are homonyms that now need their own machine-learning context (Concept.own_context) and yield none. Before the acronym rule 10 of the 21 documents were clean; the share is reported per field."""
 import os
 
 from .negative_controls import _pdf

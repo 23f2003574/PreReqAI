@@ -132,7 +132,7 @@ def _technical_pattern(concept):
 
 @lru_cache(maxsize=None)
 def _context_pattern(concept):
-    shared = [cue for cue in _ML_CONTEXT if not re.fullmatch(cue, concept.name.lower())]  # a concept's own name never vouches for itself ("transformers?" for Transformer)
+    shared = [] if concept.own_context else [cue for cue in _ML_CONTEXT if not re.fullmatch(cue, concept.name.lower())]  # a concept's own name never vouches for itself ("transformers?" for Transformer)
     return re.compile(rf"(?<![a-z0-9])(?:{'|'.join((*shared, *concept.context))})")
 
 

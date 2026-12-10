@@ -14,7 +14,7 @@ def test_is_acronym_separates_spelled_out_terms_from_short_capitalised_ones():
 
 def test_the_domain_controls_stay_mostly_clean_and_the_ml_positives_keep_their_concepts():
     report = domain_controls.evaluate()
-    assert report["negatives"] == 21 and report["clean"] >= 17 and report["positives_kept"] == 1.0
+    assert report["negatives"] == 21 and report["clean"] >= 20 and report["positives_kept"] == 1.0
     for field_clean in ("payments and finance", "medicine", "HPC", "linguistics"):
         row = report["by_field"][field_clean]
         assert row["clean"] == row["documents"], field_clean
@@ -23,7 +23,7 @@ def test_the_domain_controls_stay_mostly_clean_and_the_ml_positives_keep_their_c
 
 def test_the_known_overlaps_are_reported_not_hidden():
     leaks = domain_controls.evaluate()["leaks"]
-    assert {"statistics-mle", "forestry"} <= set(leaks)  # the same words, the same ideas or a phrase a spelling rule cannot tell apart: stated in the module's docstring
+    assert "statistics-mle" in leaks and not {"epidemiology", "forestry", "economics-value"} & set(leaks)  # statistics uses the same words for the same ideas (stated in the module docstring); the three homonyms need machine-learning context
 
 
 def test_an_acronym_repeated_in_a_real_ml_paper_still_counts(tmp_path):

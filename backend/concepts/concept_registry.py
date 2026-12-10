@@ -22,6 +22,9 @@ class Concept:
     # Aliases that are only this concept where the text around them says so: ((aliases...), (cue regexes...)) pairs. A mention of such an alias (an acronym that is also a table column, a phrase
     # that means something else here) counts only with one of the cues within ALIAS_WINDOW characters of it; the concept's full name always counts.
     alias_context: tuple = ()
+    # True: only this concept's own `context` cues corroborate a bare mention; the shared machine-learning vocabulary does not (a homonym: an epidemiologist's decision tree, a forester's random forest plot and an
+    # economist's value function sit next to words such as "gradient" or "policy" without being machine learning).
+    own_context: bool = False
 
 
 class ConceptRegistry:
@@ -106,7 +109,7 @@ class ConceptRegistry:
             Concept("Markov Decision Process", "rl", aliases=('MDP', 'MDPs')),
             Concept("Bellman Equation", "rl"),
             Concept("Policy Gradient", "rl"),
-            Concept("Value Function", "rl"),
+            Concept("Value Function", "rl", ambiguous=True, own_context=True, context=(r"reinforcement learning", r"q-?learning", r"reward", r"markov decision", r"bellman", r"policy (?:optimi[sz]ation|gradient|iteration)", r"actor-critic", r"rl\b", r"agents?")),
             Concept("Q-Learning", "rl", aliases=('Q learning',)),
             Concept("Actor-Critic", "rl", aliases=('actor critic',)),
 
@@ -123,8 +126,8 @@ class ConceptRegistry:
             Concept("Principal Component Analysis", "classical_ml", aliases=('PCA',)),
             Concept("Support Vector Machine", "classical_ml", aliases=('SVM',)),
             Concept("K-Means Clustering", "classical_ml", aliases=('k-means', 'k means', 'kmeans')),
-            Concept("Decision Tree", "classical_ml"),
-            Concept("Random Forest", "classical_ml"),
+            Concept("Decision Tree", "classical_ml", ambiguous=True, own_context=True, context=(r"classifiers?", r"classification", r"training (?:data|set|examples?)", r"features?", r"supervised", r"machine learning", r"gradient boost", r"ensemble", r"overfit", r"hyperparameter", r"gini", r"information gain", r"bagging", r"scikit")),
+            Concept("Random Forest", "classical_ml", ambiguous=True, own_context=True, context=(r"classifiers?", r"classification", r"training (?:data|set|examples?)", r"features?", r"supervised", r"machine learning", r"gradient boost", r"ensemble", r"overfit", r"hyperparameter", r"gini", r"information gain", r"bagging", r"scikit")),
             Concept("Logistic Regression", "classical_ml"),
             Concept("Regularization", "classical_ml", aliases=('regularisation', 'weight decay', 'L1 penalty', 'L2 penalty')),
             Concept("Cross-Validation", "classical_ml", aliases=('cross validation', 'k-fold cross-validation', 'k-fold cross validation')),
