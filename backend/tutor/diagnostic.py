@@ -48,10 +48,16 @@ def linked_misconceptions(concept, number, usable=lambda text: True):
     return [texts[(number - 1) % len(texts)]] if texts else []
 
 
+def _math_names():
+    from .math_quiz import MATH_SUBJECT
+
+    return MATH_SUBJECT
+
+
 def distractor_pool(identifier):
     """(related, unrelated, correct): the candidate wrong answers of a question, each tier ordered so that texts close to the correct one in length come first (then by a hash of the question id, so
-    the order is fixed). related: the other answers of the same concept, the common misconceptions the tutor knows for it, then the answers of its siblings in the prerequisite graph; unrelated:
-    answers to other concepts' questions (a learner can rule these out without knowing the concept). A candidate equal to, containing or contained in the correct answer is never used."""
+    the order is fixed). related: the misconception records of the concept (the one linked to this question first), then those of its siblings in the prerequisite graph; unrelated:
+    the misconception records of other concepts (false statements a learner can rule out without knowing the concept). Another question's keyed answer is a true statement and is never a distractor of a concept question (mathematical questions keep their other problems' values). A candidate equal to, containing or contained in the correct answer is never used."""
     concept, number, item = quiz_session._lookup(identifier)
     identifier, correct = question_id(concept, number), item["answer"]
     from .misconception_registry import COMMON_MISCONCEPTIONS
@@ -64,12 +70,21 @@ def distractor_pool(identifier):
         unique = list(dict.fromkeys(t for t in texts if usable(t)))
         return sorted(unique, key=lambda t: (abs(len(t) - len(correct)) // 12, _rank(identifier, t)))
 
-    same = [q["answer"] for q in ASKABLE.get(concept, []) if q is not item]
-    sibling = [q["answer"] for name in _siblings(concept) for q in ASKABLE.get(name, [])]
     linked = linked_misconceptions(concept, number, usable)
-    related = list(dict.fromkeys([*linked, *ordered(same), *ordered(COMMON_MISCONCEPTIONS.get(concept, [])), *ordered(sibling)]))
-    other = [q["answer"] for name, items in ASKABLE.items() if name != concept for q in items if len(q["answer"]) <= 2 * max(len(correct), 40)]
-    return related, [t for t in ordered(other) if t not in related], correct
+    if concept.startswith("Math: ") or concept in _math_names():  # a mathematical question's other answers are other problems' values (wrong here, not claims about the subject): unchanged
+        same = [q["answer"] for q in ASKABLE.get(concept, []) if q is not item]
+        sibling = [q["answer"] for name in _siblings(concept) for q in ASKABLE.get(name, [])]
+        related = list(dict.fromkeys([*linked, *ordered(same), *ordered(COMMON_MISCONCEPTIONS.get(concept, [])), *ordered(sibling)]))
+        other = [q["answer"] for name, items in ASKABLE.items() if name != concept for q in items if len(q["answer"]) <= 2 * max(len(correct), 40)]
+        return related, [t for t in ordered(other) if t not in related], correct
+    # a concept question's wrong options are misconception records (statements that are false), never another question's keyed answer, which is a true statement
+    keyed = {_norm(q["answer"]) for items in ASKABLE.values() for q in items}
+    fresh = lambda texts: ordered(t for t in texts if _norm(t) not in keyed)  # noqa: E731
+    own = fresh(COMMON_MISCONCEPTIONS.get(concept, []))
+    sibling = fresh(t for name in _siblings(concept) for t in COMMON_MISCONCEPTIONS.get(name, []))
+    related = list(dict.fromkeys([*linked, *own, *sibling]))
+    other = [t for name, texts in sorted(COMMON_MISCONCEPTIONS.items()) if name != concept for t in texts if len(t) <= 2 * max(len(correct), 40)]
+    return related, [t for t in fresh(other) if t not in related], correct
 
 
 def options_for(identifier):

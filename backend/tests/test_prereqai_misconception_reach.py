@@ -45,3 +45,12 @@ def test_a_record_no_option_carries_is_reported_unreachable_and_the_share_falls(
     monkeypatch.setattr(misconceptions, "RECORDS", [*misconceptions.RECORDS, orphan])
     report = misconception_reach.evaluate()
     assert report["unreachable"] == ["x-orphan"] and report["share"] < 1.0 and report["records"] == 234
+
+
+def test_no_concept_question_offers_another_questions_true_answer_as_a_wrong_option_and_options_are_deterministic():
+    from backend.prereqai_eval import misconception_reach
+
+    report = misconception_reach.distractor_validity()
+    assert report["questions"] > 300 and report["borrowed_true"] == 0 and report["nondeterministic"] == 0  # was 375 of 375 questions borrowing a keyed answer
+    assert report["without_misconception"] <= 27  # concepts with no record of their own: false statements of other concepts fill in, none is a diagnostic record
+    assert misconception_reach.evaluate()["share"] == 1.0  # every record is still reachable

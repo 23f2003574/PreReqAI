@@ -16,11 +16,21 @@ def test_every_question_has_four_unique_options_in_a_fixed_order_and_ids_still_r
         assert _lookup(identifier)[2]["answer"] in options
 
 
+def test_distractors_come_from_the_misconceptions_of_the_concept_or_its_neighbours_and_are_never_another_questions_true_answer():
+    keyed = {" ".join(q["answer"].lower().split()) for items in ASKABLE.values() for q in items}
+    for identifier in IDS:
+        concept = identifier.rpartition(":")[0]
+        if not concept.startswith("Math") and concept not in diagnostic._math_names():
+            related, unrelated, _ = diagnostic.distractor_pool(identifier)
+            assert not any(" ".join(t.lower().split()) in keyed for t in [*related, *unrelated])
+            assert len(diagnostic.options_for(identifier)) == 4 and diagnostic.options_for(identifier) == diagnostic.options_for(identifier)
+
+
 def test_distractors_come_from_the_same_concept_its_misconceptions_or_its_neighbours():
     for identifier in IDS:
         concept, correct = identifier.rpartition(":")[0], _lookup(identifier)[2]["answer"]
         related, _, _ = diagnostic.distractor_pool(identifier)
-        neighbours = {a["answer"] for name in [concept, *diagnostic._siblings(concept)] for a in ASKABLE.get(name, [])} | set(COMMON_MISCONCEPTIONS.get(concept, []))
+        neighbours = {a["answer"] for name in [concept, *diagnostic._siblings(concept)] for a in ASKABLE.get(name, [])} | {t for name in [concept, *diagnostic._siblings(concept)] for t in COMMON_MISCONCEPTIONS.get(name, [])}
         assert set(related) <= neighbours and correct not in related
         if not diagnostic.weak_distractors(identifier):
             assert set(diagnostic.options_for(identifier)) - {correct} <= set(related)
