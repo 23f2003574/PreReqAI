@@ -19,12 +19,11 @@ def _scanned(path):
     document.save(path)
 
 
-def test_an_image_only_pdf_is_reported_as_having_no_extractable_text(tmp_path):
+def test_an_image_only_pdf_fails_with_a_hint_to_run_ocr(tmp_path):
     path = tmp_path / "scan.pdf"
     _scanned(path)
     outcome = PreReqAIPlatform().analyze(str(path))
-    assert outcome["report"]["concepts"] == []
-    assert any(WARNING in warning and "OCR" in warning for warning in outcome["warnings"]), outcome["warnings"]
+    assert outcome["status"] == "failure" and "session_id" not in outcome and "OCR" in outcome["hint"]  # nothing readable on any page: a failure with a hint, no session
 
 
 def test_a_text_based_pdf_gets_no_such_warning(tmp_path):

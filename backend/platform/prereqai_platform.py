@@ -111,6 +111,15 @@ def _repair_warning(file_path) -> list:
 OCR_TIME_SHARE = 0.5
 
 
+def _has_readable_text(paper) -> bool:
+    """Whether at least one page holds readable text (letters left after the font-encoding placeholders such as (cid:12) are removed)."""
+    for page in paper.pages or []:
+        text = _UNREADABLE.sub("", getattr(page, "text", "") or "")
+        if text.strip() and any(c.isalpha() for c in text):
+            return True
+    return False
+
+
 def _page_list(numbers) -> str:
     return ", ".join(str(n) for n in numbers)
 
@@ -487,6 +496,14 @@ class PreReqAIPlatform:
         # a name that was in the plan but dropped by --known is not "missing from the plan": say what happened
         also_known = [name for name in not_studied if _concept_key(name) in in_plan]
         not_studied = [name for name in not_studied if name not in also_known]
+        if not _has_readable_text(result.paper):  # nothing to analyse: a failure with a hint, never a session whose empty plan reads as a finished analysis
+            stopped = any(getattr(page, "ocr_stopped", False) for page in (result.paper.pages or []))
+            return with_diagnostics(failure_body(
+                "analysis", "No readable text could be extracted from this PDF, so there is nothing to analyse.",
+                error=ValueError("no readable text on any page"),
+                hint=("OCR stopped at the time limit before any page was read: raise the time limit or analyse a smaller scan." if stopped else
+                      "The PDF looks scanned, image-only or font-encoded without a text layer. Upload a text-based PDF, or run OCR on it first and upload the result."),
+            ), result.timings)
         # The session keeps its own copy of the report: the caller owns the one returned below, and
         # changing it must not change what later session requests (tutoring, lookups) read.
         session = session_manager.create(

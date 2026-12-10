@@ -135,18 +135,18 @@ def test_author_is_read_from_the_first_page_when_pdf_metadata_is_empty(tmp_path,
     assert author(without) == "Unknown Author"
 
 
-def test_a_paper_without_extractable_text_warns_instead_of_claiming_readiness(tmp_path, capsys):
+def test_a_paper_without_extractable_text_fails_instead_of_claiming_readiness(tmp_path, capsys):
     path = tmp_path / "blank.pdf"
     doc = pymupdf.open()
     doc.new_page()
     doc.save(path)
 
-    assert main(["prerequisites", "analyze", str(path)]) == 0
-    assert "no extractable text" in capsys.readouterr().out
+    assert main(["prerequisites", "analyze", str(path)]) != 0  # nothing readable: the CLI fails with the reason instead of printing an empty plan
+    assert "No readable text" in capsys.readouterr().err
 
     with path.open("rb") as handle:
         body = TestClient(app).post("/api/prerequisites/analyze", files={"paper": ("b.pdf", handle, "application/pdf")}).json()
-    assert body["status"] == "success" and any("no extractable text" in w for w in body["warnings"])
+    assert body["status"] == "failure" and "No readable text" in body["detail"] and body["hint"] and "session_id" not in body
 
 
 def test_a_known_concept_disappears_from_resources_and_missing_prerequisites_too(capsys):
