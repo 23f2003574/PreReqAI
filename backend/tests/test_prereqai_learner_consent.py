@@ -24,7 +24,7 @@ def test_real_export_needs_a_recorded_consent_and_ignores_typed_text(server):
     seed(server, A)
     assert real(server, A).status_code == 403
     typed = export(server, A, provenance="real", provenance_evidence="pilot", consent_statement="learners agreed", consent_recorded_on="2026-12-01")
-    assert typed.status_code == 403  # free text in the request is not a consent
+    assert typed.status_code in (403, 422)  # free text in the request is not a consent
     assert put(server, A).status_code == 200
     body = real(server, A).json()
     assert body["provenance"] == "real" and body["consent"]["statement"] == STATEMENT

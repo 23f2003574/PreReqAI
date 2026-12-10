@@ -12,7 +12,7 @@ unaffected; the lower-level pipeline return types are not changed.
 from typing import Any, Optional
 
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 SUCCESS = "success"
 FAILURE = "failure"
@@ -134,6 +134,12 @@ def timeout_body(stage: str, message: str, error=None, hint: str | None = None) 
 def failure_response(status_code: int, stage: str, message: str, error=None, hint: str | None = None) -> JSONResponse:
     """failure_body() as an HTTP error response."""
     return JSONResponse(status_code=status_code, content=failure_body(stage, message, error, hint))
+
+
+class StrictRequest(BaseModel):
+    """Base of every request body: a field the endpoint does not define is a 422 naming it, never silently ignored (a typo such as expires_in_days would otherwise drop the setting and still answer 200)."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class FailureEnvelope(BaseModel):

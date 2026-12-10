@@ -151,3 +151,37 @@ def test_a_full_export_budget_names_the_consents_as_truncated(server, monkeypatc
     monkeypatch.setattr(account_data, "EXPORT_MAX_BYTES", 1)
     body = server.get("/api/me/export", headers=A).json()
     assert "consents" in body["truncated"] and body["consents"] == []
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("put", "/api/profiles/default/consent", {"statement": "I agree to research use of my answers", "expires_in_days": 30}),
+    ("patch", "/api/profiles/default", {"known": ["Attention"]}),
+    ("post", "/api/review/answer", {"question_id": "Attention:1", "bogus": 1}),
+    ("post", "/api/curriculum", {"session_ids": [], "extra": True}),
+    ("post", "/api/custom-concepts", {"name": "Zeta Thing", "typo": 1}),
+])
+def test_an_unknown_request_field_is_a_422_that_names_it(server, method, path, body):
+    server.patch("/api/profiles/default", json={"add_known": []}, headers=A)
+    response = getattr(server, method)(path, json=body, headers=A)
+    assert response.status_code == 422, response.text
+    assert any(key in response.json()["detail"] for key in ("expires_in_days", "known", "bogus", "extra", "typo"))
+
+
+def test_a_valid_consent_request_still_stores_its_expiry(server):
+    assert _consent(server, A, expires_days=5).json()["expires_at"]
+
+
+def test_every_request_model_forbids_extra_fields():
+    import importlib
+    import inspect
+
+    from backend.api.workflow_result import StrictRequest
+
+    found = 0
+    for name in ("profile", "review", "session", "custom_concept", "curriculum"):
+        module = importlib.import_module(f"backend.api.{name}_routes")
+        for _, cls in inspect.getmembers(module, inspect.isclass):
+            if cls.__module__ == module.__name__ and hasattr(cls, "model_config"):
+                assert issubclass(cls, StrictRequest), cls
+                found += 1
+    assert found >= 14

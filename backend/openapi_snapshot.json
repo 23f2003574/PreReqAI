@@ -2,6 +2,7 @@
   "components": {
     "schemas": {
       "AdaptiveOverride": {
+        "additionalProperties": false,
         "properties": {
           "action": {
             "title": "Action",
@@ -421,6 +422,7 @@
         "type": "object"
       },
       "AttemptLogRequest": {
+        "additionalProperties": false,
         "properties": {
           "provenance": {
             "default": "unknown",
@@ -634,6 +636,7 @@
         "type": "object"
       },
       "ConsentRequest": {
+        "additionalProperties": false,
         "properties": {
           "expires_days": {
             "anyOf": [
@@ -695,6 +698,7 @@
         "type": "object"
       },
       "CurriculumRequest": {
+        "additionalProperties": false,
         "properties": {
           "accept_mastered": {
             "default": [],
@@ -952,6 +956,7 @@
         "type": "object"
       },
       "DiagnosticAnswer": {
+        "additionalProperties": false,
         "properties": {
           "choice": {
             "title": "Choice",
@@ -1597,6 +1602,7 @@
         "type": "object"
       },
       "NewConcept": {
+        "additionalProperties": false,
         "properties": {
           "aliases": {
             "default": [],
@@ -1623,6 +1629,7 @@
         "type": "object"
       },
       "NewPrerequisite": {
+        "additionalProperties": false,
         "properties": {
           "concept": {
             "title": "Concept",
@@ -1786,6 +1793,7 @@
         "type": "object"
       },
       "PaperQuizAnswer": {
+        "additionalProperties": false,
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -1809,6 +1817,7 @@
         "type": "object"
       },
       "PaperQuizReveal": {
+        "additionalProperties": false,
         "properties": {
           "attempt": {
             "anyOf": [
@@ -2206,6 +2215,7 @@
         "type": "object"
       },
       "ProfileUpdate": {
+        "additionalProperties": false,
         "properties": {
           "add_known": {
             "description": "concepts to mark as known",
@@ -2324,6 +2334,7 @@
         "type": "object"
       },
       "QuestionReport": {
+        "additionalProperties": false,
         "properties": {
           "kind": {
             "default": "wrong_answer",
@@ -2347,6 +2358,7 @@
         "type": "object"
       },
       "QuestionRequest": {
+        "additionalProperties": false,
         "properties": {
           "mode": {
             "$ref": "#/components/schemas/TutorMode",
@@ -2375,6 +2387,7 @@
         "type": "object"
       },
       "QuizOutcome": {
+        "additionalProperties": false,
         "properties": {
           "outcome": {
             "title": "Outcome",
@@ -2760,6 +2773,7 @@
         "type": "object"
       },
       "QuizReveal": {
+        "additionalProperties": false,
         "properties": {
           "question_id": {
             "title": "Question Id",
@@ -3096,6 +3110,7 @@
         "type": "object"
       },
       "ReviewAnswer": {
+        "additionalProperties": false,
         "properties": {
           "choice": {
             "title": "Choice",
@@ -3130,6 +3145,7 @@
         "type": "object"
       },
       "ReviewGrade": {
+        "additionalProperties": false,
         "properties": {
           "concept": {
             "title": "Concept",

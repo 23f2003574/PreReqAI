@@ -4,7 +4,6 @@ from fastapi import (
     Query,
 )
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel
 
 from backend.platform.prereqai_platform import _concept_key
 from backend.prerequisites.personalised_plan import build_plan
@@ -14,7 +13,7 @@ from backend.tutor import diagnostic, paper_quiz as paper_quiz_module, quiz_sess
 from backend.tutor.tutor_provider import TutorConfig
 from backend.tutor.rule_based_tutor import ANSWERABLE_HINT, EXTRACTIVE_PREFIX
 
-from backend.api.workflow_result import (
+from backend.api.workflow_result import (StrictRequest,
     REQUEST_FAILURES,
     failure_response,
     success_body,
@@ -49,7 +48,7 @@ pipeline = platform.learning
 MAX_QUESTION_CHARS = 2000
 
 
-class QuestionRequest(BaseModel):
+class QuestionRequest(StrictRequest):
 
     question: str
 
@@ -346,19 +345,19 @@ def resolve_topic(session, topic):
     return known[_concept_key(topic)], None
 
 
-class QuizReveal(BaseModel):
+class QuizReveal(StrictRequest):
 
     question_id: str
 
 
-class PaperQuizReveal(BaseModel):
+class PaperQuizReveal(StrictRequest):
 
     question_id: str
 
     attempt: str | None = None  # what the learner typed in the blank, if anything: only compared with the answer, never required
 
 
-class PaperQuizAnswer(BaseModel):
+class PaperQuizAnswer(StrictRequest):
 
     question_id: str
 
@@ -367,21 +366,21 @@ class PaperQuizAnswer(BaseModel):
     confidence: str = "medium"  # low, medium or high: how sure the learner is
 
 
-class QuizOutcome(BaseModel):
+class QuizOutcome(StrictRequest):
 
     question_id: str
 
     outcome: str
 
 
-class AdaptiveOverride(BaseModel):
+class AdaptiveOverride(StrictRequest):
 
     concept: str
 
     action: str  # "reject": keep the original hours; "restore": adapt again
 
 
-class DiagnosticAnswer(BaseModel):
+class DiagnosticAnswer(StrictRequest):
 
     question_id: str
 
@@ -424,7 +423,7 @@ def quiz_question(session_id: str, concept: str | None = None):
     return _quiz(session_id, lambda session: quiz_session.next_question(session, concept))
 
 
-class QuestionReport(BaseModel):
+class QuestionReport(StrictRequest):
     question_id: str
     kind: str = "wrong_answer"
     reason: str = ""

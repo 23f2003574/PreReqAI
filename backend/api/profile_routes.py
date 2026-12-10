@@ -3,17 +3,17 @@ Everything needs PREREQAI_PROFILE_DIR; each name is its own file, so profiles ne
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from backend import learner_consent, learner_profile, mastery_model, spaced_review
 from backend.filelock import locked
-from backend.api.workflow_result import failure_response, success_body
+from backend.api.workflow_result import StrictRequest, failure_response, success_body
 
 router = APIRouter(prefix="/api/profiles", tags=["Learner profiles"])
 _NAME_HINT = "A profile name is 1 to 64 letters, digits, hyphens or underscores."
 
 
-class ProfileUpdate(BaseModel):
+class ProfileUpdate(StrictRequest):
     add_known: list[str] = Field(default_factory=list, description="concepts to mark as known")
     add_studied: list[str] = Field(default_factory=list, description="concepts to mark as studied (a known concept stays known)")
     forget: list[str] = Field(default_factory=list, description="concepts to remove from known and studied, so they no longer shape plans")
@@ -119,13 +119,13 @@ def export_profile(name: str):
     return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{path.stem}.prereqai-profile.json"'})
 
 
-class AttemptLogRequest(BaseModel):
+class AttemptLogRequest(StrictRequest):
     salt: str | None = Field(default=None, max_length=256, description="a salt of your choosing for reproducible pseudonyms (kept out of the URL and the file); omit it for a fresh random salt per export")
     provenance: str = Field(default="unknown", pattern="^(real|synthetic|unknown)$", description="what the answers are; `real` needs provenance_evidence")
     provenance_evidence: str = Field(default="", max_length=2000, description="how the answers were collected (source), recorded in the file")
 
 
-class ConsentRequest(BaseModel):
+class ConsentRequest(StrictRequest):
     statement: str = Field(min_length=10, max_length=2000, description="what the learner agreed to")
     expires_days: int | None = Field(default=None, ge=1, le=3650, description="consent lapses after this many days; omit for no expiry")
 

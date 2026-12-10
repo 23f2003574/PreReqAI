@@ -1,14 +1,13 @@
 """The learner's custom concepts: list, confirm and forget (see backend/custom_concepts.py). A concept is added only by this explicit request."""
 from fastapi import APIRouter
-from pydantic import BaseModel
 
 from backend import custom_concepts
-from backend.api.workflow_result import failure_response, success_body
+from backend.api.workflow_result import StrictRequest, failure_response, success_body
 
 router = APIRouter(prefix="/api/custom-concepts", tags=["custom concepts"])
 
 
-class NewConcept(BaseModel):
+class NewConcept(StrictRequest):
     name: str
     aliases: list[str] = []
     definition: str = ""
@@ -29,7 +28,7 @@ def confirm_custom_concept(body: NewConcept):
     return success_body("Custom Concepts", "custom_concepts", concept=concept, note="It is used the next time a paper is analysed; it has no prerequisites until you confirm some the paper states.")
 
 
-class NewPrerequisite(BaseModel):
+class NewPrerequisite(StrictRequest):
     concept: str
     prerequisite: str
     quote: str = ""  # the paper's sentence that states it

@@ -1,9 +1,8 @@
 """GET /api/review: the learner profile's spaced-review queue (see spaced_review.py)."""
 from fastapi import APIRouter, Query
-from pydantic import BaseModel
 
 from backend import learner_profile
-from backend.api.workflow_result import failure_response, success_body
+from backend.api.workflow_result import StrictRequest, failure_response, success_body
 
 router = APIRouter(prefix="/api/review", tags=["Spaced review"])
 
@@ -60,7 +59,7 @@ def review_question(question_id: str, profile: str | None = None):
                         confidence_levels=list(diagnostic.CONFIDENCE), graded=True)
 
 
-class ReviewAnswer(BaseModel):
+class ReviewAnswer(StrictRequest):
     question_id: str
     choice: int
     confidence: str
@@ -106,7 +105,7 @@ def answer_review(body: ReviewAnswer):
                         explanation=QUIZ_EXPLANATIONS.get((concept, item["question"]), ""), calibration=diagnostic.calibration_note(correct, body.confidence), next_review=updated["due"], interval_hours=updated["interval_hours"])
 
 
-class ReviewGrade(BaseModel):
+class ReviewGrade(StrictRequest):
     question_id: str
     concept: str
     grade: str  # again, hard, good or easy

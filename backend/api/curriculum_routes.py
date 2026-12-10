@@ -2,17 +2,16 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter
-from pydantic import BaseModel
 
 from backend import curriculum, learner_profile, study_calendar
-from backend.api.workflow_result import failure_response, success_body
+from backend.api.workflow_result import StrictRequest, failure_response, success_body
 from backend.prerequisites.study_time_estimator import parse_hours_per_day
 from backend.session import session_manager
 
 router = APIRouter(prefix="/api/curriculum", tags=["Curriculum"])
 
 
-class CurriculumRequest(BaseModel):
+class CurriculumRequest(StrictRequest):
     session_ids: list[str]
     profile: str | None = None
     deadline: str | None = None
