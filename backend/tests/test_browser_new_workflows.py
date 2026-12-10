@@ -344,14 +344,30 @@ def test_the_page_analyses_through_an_asynchronous_job_and_shows_the_result(brow
 def test_a_paper_with_nothing_to_analyse_shows_readiness_as_not_assessed_not_ready(browser, plain, tmp_path):
     import pymupdf
 
+    paper = tmp_path / "plain.pdf"  # readable English that names no concept of the registry
+    document = pymupdf.open()
+    document.new_page().insert_text((72, 72), "The market opened early today. Shoppers bought fresh bread and vegetables from the stalls near the river.")
+    paper.write_bytes(document.tobytes())
+    context, page = open_page(browser, plain)
+    analyse(page, paper)
+    text = page.locator("#results").inner_text()
+    assert "Not assessed" in text and "Ready to Read" not in text and "100%" not in text and "null" not in text
+    context.close()
+
+
+def test_a_pdf_with_no_readable_text_shows_the_failure_and_its_hint_not_a_plan(browser, plain, tmp_path):
+    import pymupdf
+
     blank = tmp_path / "blank.pdf"
     document = pymupdf.open()
     document.new_page()
     blank.write_bytes(document.tobytes())
     context, page = open_page(browser, plain)
-    analyse(page, blank)
-    text = page.locator("#results").inner_text()
-    assert "Not assessed" in text and "Ready to Read" not in text and "100%" not in text and "null" not in text
+    page.set_input_files("#paper", str(blank))
+    page.click("#submit")
+    page.wait_for_function("document.body.innerText.includes('No readable text')")
+    body = page.locator("body").inner_text()
+    assert "No readable text" in body and "OCR" in body and "Ready to Read" not in body and page.locator("#results").is_hidden()
     context.close()
 
 
