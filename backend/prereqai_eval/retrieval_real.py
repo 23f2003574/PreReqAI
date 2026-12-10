@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 BLINDED_QUESTIONS = Path(__file__).resolve().parent / "fixtures" / "retrieval_questions_blinded.json"  # written before the query-expansion change and never tuned against: a guard that the gains on QUESTIONS are not tuning
 QUESTIONS = HERE / "fixtures" / "retrieval_questions.json"
+TABLES = HERE / "fixtures" / "retrieval_questions_tables.json"  # 6 PROVISIONAL questions whose answer is a table cell (row-level table evidence): written by the AI assistant, not reviewed by a human
 COT_HOLDOUT = HERE / "fixtures" / "retrieval_questions_cot_holdout.json"  # 12 more Chain-of-Thought questions (the paper the 36 tune-set questions serve worst): written before the co-occurrence experiments, never tuned against
 K = 5
 PDF_DIRS = (HERE / "benchmark" / "pdfs", HERE / "heldout" / "pdfs")
@@ -55,6 +56,7 @@ def rank_of(passages, gold):
 def evaluate(papers, data=None, k=K, searches=None):
     """{"questions", "k", "systems": {name: {recall_at_k, mrr, quotations_verified, by_paper: {id: {questions, recall_at_k, mrr}}}}, "gold_in_text", "by_style", ...} for `papers` ({id: analysed
     paper}); questions of papers not given are left out. `searches` ({name: callable(paper, question, k)}) replaces the lexical and hybrid searches."""
+    from backend.evidence import verify_table_row
     from backend.retrieval import hybrid_search
     from backend.tutor.grounding import search_evidence
 
@@ -83,7 +85,7 @@ def evaluate(papers, data=None, k=K, searches=None):
             reciprocal += 1 / rank if rank else 0.0
             for passage in found:
                 passages_total += 1
-                quotes += passage["sentence"] in pages[q["paper"]].get(passage.get("page_number"), "")
+                quotes += passage["sentence"] in pages[q["paper"]].get(passage.get("page_number"), "") or (passage.get("kind") == "table_row" and verify_table_row(papers[q["paper"]], passage))  # a table row is checked cell by cell
         share = lambda a, b: a / b if b else 1.0
         systems[name] = {"recall_at_k": share(hits, len(questions)), "mrr": share(reciprocal, len(questions)), "quotations_verified": share(quotes, passages_total), "outcomes": outcomes,
                          "by_paper": {pid: {"questions": r["questions"], "recall_at_k": round(r["hits"] / r["questions"], 3), "mrr": round(r["rr"] / r["questions"], 3)} for pid, r in sorted(per.items())}}

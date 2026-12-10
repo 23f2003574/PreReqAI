@@ -127,6 +127,40 @@ def _quotable_sentences(paper):
     return candidates
 
 
+def _flat(text):
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def table_row_passages(paper):
+    """One evidence passage per data row of every table whose rows were extracted: [{passage_id, sentence, page_number, section, concepts, kind="table_row", table, row_label, cells}]. `sentence` is
+    "Table N (caption) row <label>: <column>: <value>; ..." built only from the extracted cells and the caption, so it is a stored text a citation can be checked against, and `cells` lists every cell value used.
+    A row with no number in it, a table without a label or a header row, and tables whose rows were not found (nothing is invented for them) give no passage. `verify_table_row` checks the cells against the page."""
+    passages = []
+    for table in getattr(paper, "tables", []) or []:
+        rows = [[_flat(c) for c in row] for row in (table.rows or [])]
+        if not getattr(table, "detected", True) or len(rows) < 2 or not table.label:
+            continue
+        header = rows[0]
+        caption = _flat(table.caption)[:140]
+        for row in rows[1:]:
+            label = row[0] if row else ""
+            values = [(header[i] if i < len(header) and header[i] else f"column {i}", v) for i, v in enumerate(row) if i and v]
+            if not label or not any(re.search(r"\d", v) for _, v in values):
+                continue
+            text = f"Table {table.label} ({caption}) row {label}: " + "; ".join(f"{h}: {v}" for h, v in values)
+            passages.append({"passage_id": passage_id(f"Table {table.label}", text), "sentence": text, "page_number": table.page_number, "section": f"Table {table.label}", "concepts": [], "kind": "table_row",
+                             "table": table.label, "row_label": label, "cells": [label, *[v for _, v in values]]})
+    return passages
+
+
+def verify_table_row(paper, passage):
+    """Whether every cell of a table-row passage is a verbatim part of the text of the page it cites (whitespace ignored) and the passage cites a real table of the paper."""
+    pages = {page.page_number: _flat(page.text) for page in getattr(paper, "pages", []) or []}
+    text = pages.get(passage.get("page_number"))
+    known = {t.label for t in getattr(paper, "tables", []) or []}
+    return text is not None and passage.get("table") in known and all(_flat(cell) in text for cell in passage.get("cells", []))
+
+
 def build_evidence(paper, limit=MAX_PER_CONCEPT):
     """{concept name: [passage, ...]} for the paper's detected concepts that have at least one quotable sentence, strongest first."""
     concepts = list(getattr(paper, "concepts", []) or [])

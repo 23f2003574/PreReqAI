@@ -232,6 +232,27 @@ def _with_context(paper, found, limit):
     return result
 
 
+TABLE_WEIGHT = 3.0  # the table list is gated strictly (below), so a row that passes outranks a paragraph hit of the other two lists
+TABLE_MIN_TERMS, TABLE_MIN_COVERAGE = 2, 0.6  # a table row is offered only when at least this many distinct question terms, and this share of all of them, occur in its row label, column headers or caption
+
+
+def table_search(paper, question, limit=4):
+    """Table-row passages (backend/evidence.table_row_passages) whose text covers the question's terms, best first (share of the query's terms they contain, ties in paper order); empty unless a row passes the gate above."""
+    from backend.evidence import table_row_passages
+
+    rows = table_row_passages(paper)
+    query = set(_tokens(question))
+    if not rows or len(query) < TABLE_MIN_TERMS:
+        return []
+    scored = []
+    for order, row in enumerate(rows):
+        matched = query & set(_tokens(row["sentence"]))
+        if len(matched) >= TABLE_MIN_TERMS and len(matched) / len(query) >= TABLE_MIN_COVERAGE:
+            scored.append((-len(matched) / len(query), order, row))
+    scored.sort(key=lambda item: item[:2])
+    return [row for _, _, row in scored[:limit]]
+
+
 def hybrid_search(paper, question, limit=4):
     """Lexical and BM25 passages fused by reciprocal rank (score 1 / (RRF_K + rank) summed over the lists a passage is in; the lexical list is the paper's own evidence search, BM25 the weighted statistical one), best
     first, none repeated, then the neighbouring sentence of the best ones as context while room is left; at most `limit`. Both searches always run: a passage that both find rises above one only a single search finds, and a
@@ -242,7 +263,7 @@ def hybrid_search(paper, question, limit=4):
     statistical = bm25_search(paper, question, limit * POOL)
     scores: dict[str, Any] = {}
     passages: dict[str, Any] = {}
-    for weight, ranking in ((1.0, lexical), (BM25_WEIGHT, statistical)):
+    for weight, ranking in ((1.0, lexical), (BM25_WEIGHT, statistical), (TABLE_WEIGHT, table_search(paper, question, limit * POOL))):
         for rank, passage in enumerate(ranking, start=1):
             identifier = passage["passage_id"]
             scores[identifier] = scores.get(identifier, 0.0) + weight / (RRF_K + rank)

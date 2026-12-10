@@ -1,0 +1,49 @@
+{
+ "format": "prereqai-retrieval-questions",
+ "status": "ai_written_unreviewed",
+ "provenance": "PROVISIONAL: 6 questions whose answer is a value in a table of the Mixtral, Mistral 7B and GQA papers (a different question per cell, never a figure the retrieval was tuned on). Written by the AI assistant while building row-level table evidence (backend/evidence.table_row_passages), NOT reviewed by a human; each gold phrase 'column: value' was checked against the extracted table cells and the PDF text. A hit shows the right row was retrieved, not that the question was answered. Not part of the hash-locked held-out fixtures.",
+ "questions": [
+  {
+   "id": "tab-1",
+   "paper": "gqa",
+   "question": "What is the inference time Tinfer of MHA-XXL?",
+   "gold": "Tinfer: 1.51",
+   "style": "table_value"
+  },
+  {
+   "id": "tab-2",
+   "paper": "gqa",
+   "question": "What inference time Tinfer does MQA-XXL have?",
+   "gold": "Tinfer: 0.24",
+   "style": "table_value"
+  },
+  {
+   "id": "tab-3",
+   "paper": "mistral-7b",
+   "question": "What MT Bench score does the Mistral system prompt get among the guardrails system prompts?",
+   "gold": "MT Bench: 6.58",
+   "style": "table_value"
+  },
+  {
+   "id": "tab-4",
+   "paper": "mixtral",
+   "question": "What MT Bench score does Mixtral 8x7B reach compared with GPT-3.5 and LLaMA 2 70B?",
+   "gold": "Mixtral 8x7B: 8.30",
+   "style": "table_value"
+  },
+  {
+   "id": "tab-5",
+   "paper": "mixtral",
+   "question": "What MMLU score does LLaMA 2 70B get compared with GPT-3.5 and Mixtral 8x7B?",
+   "gold": "LLaMA 2 70B: 69.9%",
+   "style": "table_value"
+  },
+  {
+   "id": "tab-6",
+   "paper": "mistral-7b",
+   "question": "What GSM8K score does Mistral 7B get in the comparison with Llama?",
+   "gold": "GSM8K: 52.2%",
+   "style": "table_value"
+  }
+ ]
+}
