@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -183,29 +184,41 @@ def _unit(nodeid, heavy):
 
 
 def _shard_plan(config, items):
-    """(index, count, {unit: tests}, shards, weights, unit_of) for --shard; the partition depends only on the selected units and the recorded durations."""
-    import json
-    from collections import Counter
-
+    """(index, count, {unit: tests}, shards, weights, unit_of) for --shard; the partition depends only on the selected units and the recorded durations (backend/ci_shards.plan, which --verify uses too)."""
     from backend import ci_shards
 
     index, count = ci_shards.parse(config.getoption("--shard"))
     recorded = ci_shards.load_recorded(Path(__file__).parent / "shard_weights.json")  # unreadable weights fall back to scheduling by test count
-    heavy = recorded.get("tests", {})
-    counts = Counter(_unit(item.nodeid, heavy) for item in items)
-    weights = ci_shards.effective_weights({**recorded.get("files", {}), **heavy}, dict(counts))
-    return index, count, counts, ci_shards.assign(weights, count), weights, heavy
+    shards, weights, counts, heavy = ci_shards.plan([item.nodeid for item in items], recorded, count)
+    return index, count, counts, shards, weights, heavy
 
 
 class _ShardPlugin:
-    """Registered under its own name (pytest_configure below), so its hooks never replace the marker hook of this file."""
+    """Registered under its own name (pytest_configure below), so its hooks never replace the marker hook of this file. Under xdist only the workers collect, so each worker hands its shard summary to the
+    controller (workeroutput), which prints it: without that the summary never appeared in a CI log (CI runs -n auto)."""
+
+    def __init__(self):
+        import time
+
+        self.started = time.time()
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, config, items):
         _apply_shard(config, items)
 
+    def pytest_sessionfinish(self, session):
+        info = getattr(session.config, "_prereqai_shard", None)
+        if info and hasattr(session.config, "workeroutput"):
+            session.config.workeroutput["prereqai_shard"] = json.dumps(info)
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node, error):
+        found = getattr(node, "workeroutput", {}).get("prereqai_shard")
+        if found and not hasattr(node.config, "_prereqai_shard"):
+            node.config._prereqai_shard = json.loads(found)
+
     def pytest_terminal_summary(self, terminalreporter, exitstatus, config):
-        _report_shard(terminalreporter, config)
+        _report_shard(terminalreporter, config, self.started)
 
 
 def pytest_configure(config):
@@ -227,15 +240,14 @@ def _apply_shard(config, items):
                               "all_shards": [{"shard": i + 1, "files": len(files), "tests": sum(counts[f] for f in files), "estimated_seconds": round(sum(weights[f] for f in files), 1)} for i, files in enumerate(shards)]}
 
 
-def _report_shard(terminalreporter, config):
+def _report_shard(terminalreporter, config, started):
     """Per-shard counts and duration: one line in the log and, on GitHub Actions, a table in the job summary."""
     info = getattr(config, "_prereqai_shard", None)
     if not info:
         return
     import time
 
-    started = getattr(terminalreporter, "_sessionstarttime", None)
-    seconds = round(time.time() - started, 1) if started else None
+    seconds = round(time.time() - started, 1)
     line = f"shard {info['shard']}: {info['tests']} of {info['selected_total']} selected tests in {info['files']} files, estimated {info['estimated_seconds']}s, took {seconds}s"
     terminalreporter.write_sep("=", line)
     target = os.environ.get("GITHUB_STEP_SUMMARY")

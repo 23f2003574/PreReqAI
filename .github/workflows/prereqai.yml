@@ -33,9 +33,24 @@ jobs:
         # One worker process per CPU (pytest-xdist), and every test file stays whole on one worker (--dist loadfile): the module-scoped fixtures that analyse the six real PDFs are built once per file,
         # not once per worker, and tests of one file that share state never run in two processes. The tests do not share files, ports or environment between files (checked by running the whole
         # suite in parallel and in series with the same results), so no test is skipped, retried or excluded to make this faster.
-        run: python -m pytest -m prereqai backend/tests -q -n auto --dist loadfile --shard ${{ matrix.shard }}/3
+        # The JUnit report records every test's seconds on this runner: the next weights (backend/tests/shard_weights.json) are the median over all shards and Python versions of a run
+        # (python -m backend.ci_shards --record junit-*.xml, after downloading the junit-* artifacts with `gh run download`).
+        run: python -m pytest -m prereqai backend/tests -q -n auto --dist loadfile --shard ${{ matrix.shard }}/3 --junitxml=junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}.xml
+      - name: Measured seconds of this shard (per test file, from the JUnit report)
+        if: always() && hashFiles(format('junit-py{0}-shard{1}.xml', matrix.python-version, matrix.shard)) != ''
+        # one line per test file in the log (prereqai-measured FILE {test: seconds}), so the measurements stay usable where the artifact has expired or cannot be downloaded:
+        # python -m backend.ci_shards --record reads a saved job log like a JUnit report
+        run: python -m backend.ci_shards --measured junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}.xml
+      - name: Keep the JUnit report of this shard
+        if: always() && hashFiles(format('junit-py{0}-shard{1}.xml', matrix.python-version, matrix.shard)) != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}
+          path: junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}.xml
+          retention-days: 30
       - name: Shard completeness (the three shards together are exactly the unsharded selection)
-        # collection only (about 2 minutes): every selected test is in exactly one shard, none is dropped or run twice (backend/ci_shards.py); one Python version is enough, the selection does not depend on it
+        # collection only (about 2 minutes): every selected test is in exactly one shard, none is dropped or run twice (backend/ci_shards.py); one Python version is enough, the selection does not depend on it.
+        # It also prints the per-shard seconds the recorded weights predict ("predicted") and the test files that have no measurement yet and are scheduled by their test count ("unmeasured_units").
         if: matrix.shard == 1 && matrix.python-version == '3.12'
         run: python -m backend.ci_shards --verify 3 -m prereqai backend/tests
       - name: API generation and generated-project release checks

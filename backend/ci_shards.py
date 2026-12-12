@@ -56,32 +56,97 @@ def load_recorded(path):
     return {"files": keep(files), "tests": keep(tests)}
 
 
-def measure(junit_xml):
-    """({file: seconds}, {node id: seconds}) measured by one run, from its JUnit report (`pytest --junitxml`, any xdist or serial run): the seconds of every test of a file summed, except tests of HEAVY_SECONDS or more,
-    which are listed on their own and left out of their file's sum. Only what the report holds is returned (a file that did not run is absent); ValueError for a report with no test case or an unreadable one."""
+MEASURED = "prereqai-measured "  # the prefix of the per-file lines `--measured` prints into a CI log
+
+
+def cases(report):
+    """{node id: seconds} of every test case in one report: a JUnit report (`pytest --junitxml`, any xdist or serial run) or a CI log holding the `--measured` lines of one (one line per test file, so the
+    measurements stay usable where the artifact cannot be downloaded). ValueError for a report with no test case or an unreadable one."""
+    import json
     import xml.etree.ElementTree as ElementTree
 
-    try:
-        root = ElementTree.fromstring(junit_xml)
-    except ElementTree.ParseError as error:
-        raise ValueError(f"not a JUnit report: {error}") from None
+    found: dict[str, float] = {}
+    if MEASURED in report:
+        for line in report.splitlines():
+            if MEASURED in line:
+                name, _, table = line.split(MEASURED, 1)[1].partition(" ")
+                for test, seconds in json.loads(table).items():
+                    found[f"{name}::{test}"] = float(seconds)
+    else:
+        try:
+            root = ElementTree.fromstring(report)
+        except ElementTree.ParseError as error:
+            raise ValueError(f"not a JUnit report: {error}") from None
+        for case in root.iter("testcase"):
+            parts = (case.get("classname") or "").split(".")
+            at = next((i for i, part in enumerate(parts) if part.startswith("test_")), None)
+            if at is None or case.get("time") is None:
+                continue
+            node = "/".join(parts[:at + 1]) + ".py::" + "::".join(parts[at + 1:] + [case.get("name") or ""])
+            found[node] = found.get(node, 0.0) + float(case.get("time") or 0.0)
+    if not found:
+        raise ValueError("the report holds no test case")
+    return found
+
+
+def measured_lines(report):
+    """The `--measured` lines of one JUnit report: per test file, sorted, `prereqai-measured FILE {"test": seconds, ...}`."""
+    import json
+
+    per_file: dict[str, dict[str, float]] = {}
+    for node, seconds in cases(report).items():
+        name, _, test = node.partition("::")
+        per_file.setdefault(name, {})[test] = round(seconds, 3)
+    return [f"{MEASURED}{name} {json.dumps(per_file[name], sort_keys=True)}" for name in sorted(per_file)]
+
+
+def split(seconds_per_test):
+    """({file: seconds}, {node id: seconds}) from {node id: seconds}: the seconds of every test of a file summed, except tests of HEAVY_SECONDS or more, which are listed on their own and left out of their file's sum."""
     files: dict[str, float] = {}
     heavy: dict[str, float] = {}
-    cases = 0
-    for case in root.iter("testcase"):
-        parts = (case.get("classname") or "").split(".")
-        at = next((i for i, part in enumerate(parts) if part.startswith("test_")), None)
-        if at is None or case.get("time") is None:
-            continue
-        cases += 1
-        name, seconds = "/".join(parts[:at + 1]) + ".py", float(case.get("time") or 0.0)
+    for node, seconds in seconds_per_test.items():
+        name = node.split("::")[0]
         if seconds >= HEAVY_SECONDS:
-            heavy[f"{name}::{'::'.join(parts[at + 1:] + [case.get('name') or ''])}"] = round(seconds, 1)
+            heavy[node] = round(seconds, 1)
         else:
             files[name] = files.get(name, 0.0) + seconds
-    if not cases:
-        raise ValueError("the report holds no test case")
     return {name: round(total, 1) for name, total in sorted(files.items())}, dict(sorted(heavy.items()))
+
+
+def measure(junit_xml):
+    """({file: seconds}, {node id: seconds}) measured by one run, from its JUnit report (see `cases` and `split`). Only what the report holds is returned (a file that did not run is absent)."""
+    return split(cases(junit_xml))
+
+
+def combine(reports):
+    """({file: seconds}, {node id: seconds}) from several JUnit reports (CI writes one per shard and Python version): each test's seconds is the median over the reports that ran it, so one slow runner or one
+    Python version does not set a weight alone, then the tests are summed per file as in `split`. The shards of one version are disjoint, so with V versions a test has V measurements. The result depends only on
+    the reports' contents, never on their order. ValueError when `reports` is empty or any report is unreadable."""
+    if not reports:
+        raise ValueError("no JUnit report")
+    seen: dict[str, list[float]] = {}
+    for report in reports:
+        for node, seconds in cases(report).items():
+            seen.setdefault(node, []).append(seconds)
+    return split({node: median(values) for node, values in sorted(seen.items())})
+
+
+def predict(weights, shards):
+    """{"loads": [seconds per shard], "ratio": max/min load} of an assignment (`assign`), the balance the recorded weights predict; ratio is None when a shard is empty."""
+    loads = [round(sum(weights[unit] for unit in shard), 1) for shard in shards]
+    return {"loads": loads, "ratio": round(max(loads) / min(loads), 3) if loads and min(loads) > 0 else None}
+
+
+def plan(node_ids, recorded, count):
+    """(shards, weights, counts, heavy) for the selected `node_ids`: a recorded heavy test is its own unit, every other test belongs to its file's unit; weights are `effective_weights` of the file units (unmeasured files fall back to
+    their test count times the median seconds per test of the measured files), shards are `assign`. conftest.py's --shard and `--verify` share this, so the prediction is the partition CI runs."""
+    from collections import Counter
+
+    heavy = recorded.get("tests", {})
+    counts = Counter(node if node in heavy else node.split("::")[0] for node in node_ids)
+    files = {unit: n for unit, n in counts.items() if unit not in heavy}
+    weights = {**effective_weights(recorded.get("files", {}), files), **{unit: heavy[unit] for unit in counts if unit in heavy}}  # a heavy test never sets the fallback seconds per test
+    return assign(weights, count), weights, dict(counts), heavy
 
 
 def merge(recorded, files, heavy, existing_files=()):
@@ -123,27 +188,45 @@ def verify(args, count):
     for _, ids, _ in per:
         for item in ids:
             seen[item] = seen.get(item, 0) + 1
+    from pathlib import Path
+
+    recorded = load_recorded(Path(__file__).parent / "tests" / "shard_weights.json")
+    shards, weights, counts, _ = plan(whole, recorded, count)
+    measured = set(recorded["files"]) | set(recorded["tests"])
     return {"selected": len(whole), "shards": [{"shard": i, "tests": len(ids), "deselected": deselected} for i, ids, deselected in per], "missing": sorted(set(whole) - set(seen)),
-            "duplicated": sorted(k for k, v in seen.items() if v > 1), "extra": sorted(set(seen) - set(whole))}
+            "duplicated": sorted(k for k, v in seen.items() if v > 1), "extra": sorted(set(seen) - set(whole)), "predicted": predict(weights, shards),
+            "unmeasured_units": sorted(unit for unit in counts if unit not in measured)}
 
 
-if __name__ == "__main__":  # python -m backend.ci_shards --verify N [pytest args...]  |  --record JUNIT.xml [WEIGHTS.json]
+if __name__ == "__main__":  # python -m backend.ci_shards --verify N [pytest args...]  |  --record JUNIT.xml [JUNIT.xml ...] [WEIGHTS.json]  |  --measured JUNIT.xml
     import json
     import sys
 
     arguments = sys.argv[1:]
-    if arguments[:1] == ["--record"] and len(arguments) in (2, 3):
+    if arguments[:1] == ["--record"] and len(arguments) >= 2:  # --record REPORT.xml [REPORT.xml ...] [WEIGHTS.json]
         from pathlib import Path
 
-        target = Path(arguments[2] if len(arguments) == 3 else Path(__file__).parent / "tests" / "shard_weights.json")
-        measured_files, measured_heavy = measure(Path(arguments[1]).read_text(encoding="utf-8"))
+        reports = [Path(a) for a in arguments[1:] if not a.endswith(".json")]  # JUnit reports or saved CI logs with --measured lines
+        targets = [a for a in arguments[1:] if a.endswith(".json")]
+        if not reports or len(targets) > 1:
+            raise SystemExit("usage: python -m backend.ci_shards --record REPORT [REPORT ...] [WEIGHTS.json] (JUnit reports or CI logs)")
+        target = Path(targets[0] if targets else Path(__file__).parent / "tests" / "shard_weights.json")
+        measured_files, measured_heavy = combine(sorted(p.read_text(encoding="utf-8") for p in reports))
         old = json.loads(target.read_text(encoding="utf-8")) if target.is_file() else {}
         weights = merge(load_recorded(target), measured_files, measured_heavy, [str(p.relative_to(Path(__file__).parent.parent)) for p in (Path(__file__).parent / "tests").glob("test_*.py")])
         target.write_text(json.dumps({"format": old.get("format", "prereqai-shard-weights"), "note": old.get("note", ""), **weights}, indent=1) + "\n", encoding="utf-8")
-        print(f"recorded {len(measured_files)} files and {len(measured_heavy)} heavy tests into {target}")
+        print(f"recorded {len(measured_files)} files and {len(measured_heavy)} heavy tests from {len(reports)} reports into {target}")
+        raise SystemExit(0)
+    if arguments[:1] == ["--measured"] and len(arguments) == 2:  # one JUnit report as per-file lines in a CI log; --record reads a saved log like a report
+        from pathlib import Path
+
+        text = Path(arguments[1]).read_text(encoding="utf-8")
+        print("\n".join(measured_lines(text)))
+        measured_files, measured_heavy = measure(text)
+        print(f"{len(measured_files)} files, {len(measured_heavy)} heavy tests, {round(sum(measured_files.values()) + sum(measured_heavy.values()), 1)} test seconds on this runner")
         raise SystemExit(0)
     if len(arguments) < 2 or arguments[0] != "--verify":
         raise SystemExit("usage: python -m backend.ci_shards --verify N [pytest arguments]")
     result = verify(arguments[2:], int(arguments[1]))
-    print(json.dumps({**result, "missing": result["missing"][:10], "duplicated": result["duplicated"][:10], "extra": result["extra"][:10]}, indent=1))
+    print(json.dumps({**result, "missing": result["missing"][:10], "duplicated": result["duplicated"][:10], "extra": result["extra"][:10], "unmeasured_units": result["unmeasured_units"][:20]}, indent=1))
     raise SystemExit(0 if not (result["missing"] or result["duplicated"] or result["extra"]) and sum(s["tests"] for s in result["shards"]) == result["selected"] else 1)
