@@ -226,6 +226,11 @@ def _phrase(text, start, end):
 
 def quantity_phrases(sentence):
     """[(value, relation, head, modifiers)] for the counts a sentence states, each bound to the noun phrase it counts (see `_phrase`). A count written 'one' is left out: it is mostly a pronoun or an article, not a quantity."""
+    return [phrase for _, phrase in _phrase_spans(sentence)]
+
+
+def _phrase_spans(sentence):
+    """quantity_phrases with the (start, end) of each number in the whitespace-normalised sentence."""
     text, found = " ".join(str(sentence).split()), []
     for match in _NUMBER.finditer(text):
         value = _value(match)
@@ -237,8 +242,8 @@ def quantity_phrases(sentence):
         head, modifiers = _phrase(text, match.start(), match.end())
         if head:
             before = text[:match.start()]
-            rel = next((name for pattern, name in ((_LESS, "lt"), (_LESS_EQ, "le"), (_MORE, "gt"), (_MORE_EQ, "ge")) if pattern.search(before)), "eq")
-            found.append((value, rel, head, modifiers))
+            rel = next((name for pattern, name in ((_LESS_EQ, "le"), (_MORE_EQ, "ge"), (_LESS, "lt"), (_MORE, "gt")) if pattern.search(before)), "eq")
+            found.append((match.span(), (value, rel, head, modifiers)))
     return found
 
 
@@ -251,18 +256,20 @@ def quantity_binding(claim, sentences):
     include the claim's ('8 heads' is backed by '8 key-value heads'); a number that occurs in the passage for another noun ('6 decoder layers' for '6 heads') backs nothing.
     * contradicted: the passages state that exact phrase with a value the claim's does not match;
     * insufficient_evidence: the passages count no such thing, count it only with other modifiers (6 heads against 8 key-value heads: the query heads are not stated), or give the number for something else."""
-    stated = [phrase for sentence in sentences for phrase in quantity_phrases(sentence) if phrase[1] == "eq"]
+    stated = [phrase for sentence in sentences for phrase in quantity_phrases(sentence)]
     for value, rel, head, modifiers in quantity_phrases(claim):
-        claimed = ("count", value, rel, False, head)
+        claimed = (value, rel, False)
         peers = [p for p in stated if _same_word(p[2], head)]
         compatible = [p for p in peers if all(any(_same_word(m, n) for n in p[3]) for m in modifiers)]
-        if any(_holds(claimed, ("count", p[0])) for p in compatible):
+        if any(compare_quantities(claimed, p) == "supports" for p in compatible):
             continue
         thing = " ".join([*modifiers, head])
         exact = [p for p in compatible if len(p[3]) == len(modifiers)]
+        if exact and all(compare_quantities(claimed, p) == "contradicts" for p in exact):
+            return CONTRADICTED, f"the claim says {_said(value, rel)} {thing} where the passages state {', '.join(_said(p[0], p[1]) for p in exact)}"
         if exact:
-            return CONTRADICTED, f"the claim says {show_number(value)} {thing} where the passages state {', '.join(show_number(p[0]) for p in exact)}"
-        elsewhere = [p for p in stated if p not in compatible and _holds(claimed, ("count", p[0]))]
+            return INSUFFICIENT, f"the passages state {', '.join(_said(p[0], p[1]) for p in exact)} {thing}, which neither confirms nor rules out {_said(value, rel)}"
+        elsewhere = [p for p in stated if p not in compatible and compare_quantities(claimed, p) == "supports"]
         if elsewhere:
             other = elsewhere[0]
             return INSUFFICIENT, f"the passages give {show_number(value)} for {' '.join([*other[3], other[2]])}, not for {thing}"
@@ -283,7 +290,7 @@ def _quantities(sentence):
     text, found, taken = " ".join(str(sentence).split()), [], []
 
     def relation(before):
-        for pattern, name in ((_LESS, "lt"), (_LESS_EQ, "le"), (_MORE, "gt"), (_MORE_EQ, "ge")):
+        for pattern, name in ((_LESS_EQ, "le"), (_MORE_EQ, "ge"), (_LESS, "lt"), (_MORE, "gt")):
             if pattern.search(before):
                 return name
         return "eq"
@@ -325,11 +332,40 @@ def _stated_values(text):
     return values
 
 
-def _holds(claimed, stated):
-    _, value, relation, approximate, _ = claimed
-    other = stated[1]
-    close = abs(other - value) <= max(1e-9, abs(value) * (0.15 if approximate else 1e-6))
-    return {"eq": close, "lt": other < value, "le": other <= value, "gt": other > value, "ge": other >= value}[relation]
+_INF = float("inf")
+
+
+def _interval(value, relation, approximate=False):
+    """(low, low included, high, high included): the values a quantity allows. 'more than 8' is (8, inf), 'at most 8' is (-inf, 8], '8' is [8, 8] and 'about 8' is [6.8, 9.2]. The relation words are read with
+    'no more than' and 'no fewer than' before 'more than' and 'fewer than' (see _quantities)."""
+    if relation == "eq":
+        tolerance = abs(value) * 0.15 if approximate else 0.0  # 'about 8' allows 15% either way; a plain 8 is 8
+        return (value - tolerance, True, value + tolerance, True)
+    return {"lt": (-_INF, False, value, False), "le": (-_INF, False, value, True), "gt": (value, False, _INF, False), "ge": (value, True, _INF, False)}[relation]
+
+
+def _within(inner, outer):
+    """Every value `inner` allows is one `outer` allows."""
+    low_ok = outer[0] < inner[0] or (outer[0] == inner[0] and (outer[1] or not inner[1]))
+    high_ok = inner[2] < outer[2] or (inner[2] == outer[2] and (outer[3] or not inner[3]))
+    return low_ok and high_ok
+
+
+def _apart(a, b):
+    """No value is allowed by both."""
+    def below(x, y):
+        return x[2] < y[0] or (x[2] == y[0] and not (x[3] and y[1]))
+    return below(a, b) or below(b, a)
+
+
+def compare_quantities(claimed, stated):
+    """'supports' when every value the stated quantity allows satisfies the claim (a passage's 'at least 8' supports 'more than 4'; '12' supports 'more than 8'), 'contradicts' when none does ('more than 8' against
+    a claimed 4), else 'open' (the passage neither confirms nor rules the claim out: 'at most 8' against a claimed 6). Each is (value, relation, approximate); a stated value is taken as written, even with 'about'."""
+    claim = _interval(*claimed)
+    passage = (stated[0], True, stated[0], True) if stated[1] == "eq" else _interval(stated[0], stated[1])  # a stated value is a point
+    if _within(passage, claim):
+        return "supports"
+    return "contradicts" if _apart(passage, claim) else "open"
 
 
 def _article(quantity, written):
@@ -337,14 +373,31 @@ def _article(quantity, written):
     return quantity[0] == "count" and quantity[1] == 1 and written.lower() in ("one", "a", "an")
 
 
+_COMPARATOR_PHRASE = re.compile(rf"\b(?:(?:no|not)\s+)?(?:(?:fewer|less|more|greater|larger|higher|smaller|lower)\s+than|at\s+(?:least|most)|up\s+to|a\s+(?:maximum|minimum)\s+of|over|above|under|below|exceed(?:s|ed|ing)?)"
+                                rf"\s+(?=(?:about\s+|approximately\s+|roughly\s+)?(?:\d|(?:{_alternatives(_NUMBER_WORDS)})\b|an?\s+(?:hundred|{_SCALE})\b))", re.IGNORECASE)
+
+
+def without_comparators(text):
+    """`text` with the words that bound a number removed ('no more than 8' -> '8', 'at least 8' -> '8'): they state a range, which the quantity rules compare, not a negation or a direction of change, so the polarity,
+    antonym and direction rules must not read 'no', 'more', 'least' or 'fewer' in them."""
+    return _COMPARATOR_PHRASE.sub("", str(text))
+
+
+_RELATION_WORDS = {"eq": "", "lt": "fewer than", "le": "at most", "gt": "more than", "ge": "at least"}
+
+
+def _said(value, relation):
+    return f"{_RELATION_WORDS[relation]} {show_number(value)}".strip()
+
+
 def quantity_conflict(claim, sentence):
-    """The reason a claim's quantity disagrees with the same-kind quantity the passage sentence states, else ''. Only a plain stated value is compared (a passage that itself says 'more than 8' is left to the other rules), counts are compared only
-    when the number is followed by the same noun, and a claim with no number of a kind the sentence states is never judged here."""
-    stated = [q for q, written in _quantities(sentence) if q[2] == "eq" and not _article(q, written)]
+    """The reason a claim's quantity disagrees with the same-kind quantity the passage sentence states, else ''. A stated range counts too ('more than 8' rules out a claimed 4); the claim is contradicted only when
+    no stated quantity of its kind allows its value. Counts are compared only when they count the same noun, and a claim with no number of a kind the sentence states is never judged here."""
+    stated = [q for q, written in _quantities(sentence) if not _article(q, written)]
     for claimed in (q for q, written in _quantities(claim) if not _article(q, written)):
         peers = [q for q in stated if q[0] == claimed[0] and (claimed[0] == "ratio" or (q[4] == claimed[4] and claimed[4]))]  # a count with no counted noun is not compared
-        if peers and not any(_holds(claimed, peer) for peer in peers):
-            return f"the claim says {claimed[2] if claimed[2] != 'eq' else ''} {show_number(claimed[1])}".replace("  ", " ") + f" where the passage sentence states {', '.join(show_number(p[1]) for p in peers)}"
+        if peers and all(compare_quantities((claimed[1], claimed[2], claimed[3]), (peer[1], peer[2])) == "contradicts" for peer in peers):
+            return f"the claim says {_said(claimed[1], claimed[2])} where the passage sentence states {', '.join(_said(p[1], p[2]) for p in peers)}"
     return ""
 
 
@@ -397,6 +450,7 @@ def assess(answer, passages, known_text=""):
             continue
         stated = _stated_values(support + " " + known_text)
         restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(abs(_value(m) - v) <= abs(v) * 1e-9 for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
+        restated += [span for span, _ in _phrase_spans(claim)]  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
         missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
         if missing:
@@ -404,15 +458,16 @@ def assess(answer, passages, known_text=""):
             continue
         sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
         best = max(sentences, key=lambda s: len(terms & _terms(s)))
-        if bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) and not _NEGATION.search(known_text[:0]):
+        plain, plain_best = without_comparators(claim), without_comparators(best)  # 'no more than 8', 'at least 8': ranges for the quantity rules, not a negation or a direction
+        if bool(_NEGATION.search(plain)) != bool(_NEGATION.search(plain_best)) and not _NEGATION.search(known_text[:0]):
             fail("contradicted", f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
             continue
-        claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
+        claim_list, best_list = re.findall(r"[a-z]+", plain.lower()), re.findall(r"[a-z]+", plain_best.lower())
         clash = next((f"{a}/{b}" for a, b in ANTONYMS if (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
                       and (claim_list.count(a), claim_list.count(b)) != (best_list.count(a), best_list.count(b))), None)
-        flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(claim) and _COMPARATOR.search(best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
+        flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(plain) and _COMPARATOR.search(plain_best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
         clash = clash or _direction_clash(claim_list, best_list) or None
-        if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, claim, claim_list, best_list):
+        if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
@@ -445,6 +500,7 @@ def _opposes(claim, sentences):
     best = max(sentences, key=lambda sentence: len(terms & _terms(sentence)))
     if len(terms & _terms(best)) < 3:
         return False
+    claim, best = without_comparators(claim), without_comparators(best)
     claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
     return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or bool(_direction_clash(claim_list, best_list))
 

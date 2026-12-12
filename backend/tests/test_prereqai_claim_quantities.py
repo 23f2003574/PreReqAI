@@ -65,3 +65,56 @@ def test_conflicting_magnitudes_are_contradicted_and_equal_ones_supported():
 def test_a_number_written_differently_still_must_be_stated_somewhere():
     passage = ["The base model was pretrained for 1,500,000 steps on the corpus."]
     assert claim_support.assess("The base model was pretrained for 1.5 million steps on 40 GPUs.", passage)[0]["verdict"] != "supported"
+
+
+# Inequalities. A passage that bounded a number ('more than 8') was left to the other rules, which read the bound's words as polarity or direction: 'at least 8' contradicted a claimed 'more than 4' (least/more),
+# 'no more than 8' contradicted a claimed 6 (a negation), a claimed 4 against 'more than 8' was only insufficient, and '12 heads' did not support 'more than 8 heads' because the 8 was not in the passage.
+HEADS = "The model uses {} attention heads in every layer."
+
+
+@pytest.mark.parametrize("passage,claim,verdict", [
+    ("more than 8", "12", "insufficient_evidence"),  # inside the range, but the passage does not say 12
+    ("more than 8", "4", "contradicted"),
+    ("more than 8", "8", "contradicted"),
+    ("greater than 8", "more than 6", "supported"),
+    ("fewer than 8", "12", "contradicted"),
+    ("fewer than 8", "at most 10", "supported"),
+    ("less than 8", "6", "insufficient_evidence"),
+    ("at least 8", "more than 4", "supported"),
+    ("at least 8", "at least 8", "supported"),
+    ("at least 8", "fewer than 6", "contradicted"),
+    ("at least 8", "8", "insufficient_evidence"),
+    ("at most 8", "8", "insufficient_evidence"),
+    ("at most 8", "at most 12", "supported"),
+    ("at most 8", "more than 8", "contradicted"),
+    ("no more than 8", "16", "contradicted"),
+    ("no more than 8", "6", "insufficient_evidence"),  # not a negation the claim lacks
+    ("no fewer than 8", "more than 2", "supported"),
+    ("12", "more than 8", "supported"),
+    ("12", "at least 12", "supported"),
+    ("12", "fewer than 8", "contradicted"),
+    ("12", "at most 10", "contradicted"),
+    ("12", "no more than 12", "supported"),
+])
+def test_bounded_quantities_are_compared_as_ranges(passage, claim, verdict):
+    assert claim_support.assess(HEADS.format(claim), [HEADS.format(passage)])[0]["verdict"] == verdict
+
+
+def test_a_bound_stays_bound_to_its_noun():
+    passage = ["The model uses more than 8 attention heads and 6 decoder layers."]
+    assert claim_support.assess("The model uses 6 attention heads.", passage)[0]["verdict"] == "contradicted"  # 6 is the layers' number; the heads are more than 8
+    assert claim_support.assess("The model uses more than 4 attention heads.", passage)[0]["verdict"] == "supported"
+    assert claim_support.assess("The model uses at least 9 decoder layers.", passage)[0]["verdict"] == "contradicted"
+    assert claim_support.assess("The model uses at least 9 key-value heads.", passage)[0]["verdict"] == "insufficient_evidence"  # another phrase
+
+
+def test_comparator_words_are_not_read_as_negation_or_direction():
+    assert claim_support.without_comparators("no more than 8 heads and at least two million steps") == "8 heads and two million steps"
+    assert claim_support.without_comparators("its norm exceeds a chosen threshold") == "its norm exceeds a chosen threshold"  # no number: a real direction word stays
+    assert claim_support.compare_quantities((4, "gt", False), (8, "ge")) == "supports" and claim_support.compare_quantities((8, "eq", False), (8, "ge")) == "open"
+    assert claim_support.compare_quantities((8, "gt", False), (8, "eq")) == "contradicts" and claim_support.compare_quantities((8, "le", False), (8, "lt")) == "supports"
+
+
+def test_a_contradicted_bound_says_both_ranges():
+    verdict = claim_support.assess(HEADS.format("fewer than 6"), [HEADS.format("at least 8")])[0]
+    assert verdict["verdict"] == "contradicted" and "fewer than 6" in verdict["reason"] and "at least 8" in verdict["reason"]
