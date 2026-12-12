@@ -49,8 +49,11 @@ def encode(value, _path=(), _depth=0):
     path = (*_path, marker)
     if isinstance(value, list):
         return [encode(item, path, _depth + 1) for item in value]
-    if isinstance(value, (tuple, set, frozenset)):
-        return {"__t__": type(value).__name__, "v": [encode(item, path, _depth + 1) for item in value]}
+    if isinstance(value, tuple):
+        return {"__t__": "tuple", "v": [encode(item, path, _depth + 1) for item in value]}
+    if isinstance(value, (set, frozenset)):  # in a canonical order: a set's iteration order depends on the process's string hash seed and on insertion order, so equal sets must not give different files
+        items = [encode(item, path, _depth + 1) for item in value]
+        return {"__t__": type(value).__name__, "v": sorted(items, key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False))}
     if isinstance(value, dict):
         if all(isinstance(key, str) and key != "__t__" for key in value):
             return {key: encode(item, path, _depth + 1) for key, item in value.items()}
