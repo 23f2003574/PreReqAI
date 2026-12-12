@@ -150,21 +150,30 @@ def test_a_missing_profile_and_a_server_refusal_show_the_servers_own_message(bro
         context.close()
 
 
-def test_without_a_valid_token_the_consent_call_is_refused_and_says_so(browser, secured):
+def test_a_refused_token_asks_again_in_the_page_and_a_cancel_shows_the_refusal(browser, secured):
     context = browser.new_context(viewport={"width": 1100, "height": 1800}, bypass_csp=True)
     page = context.new_page()
     page.set_default_timeout(15000)
     try:
-        page.on("dialog", lambda dialog: dialog.dismiss())  # asked for a token, the learner enters none
         page.goto(secured)
-        page.evaluate("sessionStorage.setItem('prereqaiToken', '" + TOKEN + "')")  # the analysis needs the token too
-        page.reload()
+        page.wait_for_selector("#authDialog[open]")  # the history listing on load asks first
+        page.fill("#authToken", TOKEN)
+        page.click("#authUse")
+        page.wait_for_function(f"sessionStorage.getItem('prereqaiToken') === '{TOKEN}'")
         analyse(page, SAMPLE)
         page.fill("#profile", "ada")
-        page.evaluate("sessionStorage.setItem('prereqaiToken', 'wrong-token')")
+        page.evaluate("sessionStorage.setItem('prereqaiToken', 'wrong-token')")  # the kept token has since been rotated
         page.click("#consentCheck")
+        page.wait_for_selector("#authDialog[open]")
+        assert "not accepted" in page.locator("#authError").inner_text()
+        page.click("#authCancel")
         page.wait_for_selector("#consentMsg .msg.error")
         assert "access token is not valid" in page.locator("#consentMsg").inner_text()
         assert call(secured, "/api/profiles/ada/consent", token=TOKEN)["state"] == "none"
+        page.click("#consentCheck")  # a corrected token works without reloading
+        page.wait_for_selector("#authDialog[open]")
+        page.fill("#authToken", TOKEN)
+        page.click("#authUse")
+        assert state_shown(page)[0] == "none"
     finally:
         context.close()

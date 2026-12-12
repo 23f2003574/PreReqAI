@@ -289,18 +289,29 @@ def test_the_profile_table_shows_the_estimate_its_range_the_refresh_state_and_su
     context.close()
 
 
+def enter_token(page, token, expect_error=None):
+    """Answer the page's own access-token dialog (it replaced window.prompt): wait for it, check its message, type the token and submit."""
+    page.wait_for_selector("#authDialog[open]")
+    if expect_error is not None:
+        assert expect_error in page.locator("#authError").inner_text()
+    page.fill("#authToken", token)
+    page.click("#authUse")
+
+
+def asked(page):
+    return int(page.evaluate("document.getElementById('authDialog').dataset.asked || 0"))
+
+
 def test_the_page_asks_for_the_access_token_once_and_then_works_with_it(browser, tmp_path):
     process, url = _launch(tmp_path / "sessions", PREREQAI_API_TOKEN="browser-token-1")
     try:
         context, page = open_page(browser, url)
-        prompts = []
-
-        def answer(dialog):
-            prompts.append(dialog.message)
-            dialog.accept("browser-token-1")
-        page.on("dialog", answer)
-        analyse(page)  # every /api/ call fails once with 401, the page asks, then retries with the token
-        assert len(prompts) == 1 and "PREREQAI_API_TOKEN" in prompts[0]
+        page.on("dialog", lambda dialog: pytest.fail("the page used a browser prompt: " + dialog.message))
+        enter_token(page, "browser-token-1")  # the history listing on load is the first /api/ call
+        page.wait_for_function("sessionStorage.getItem('prereqaiToken') === 'browser-token-1'")
+        assert "PREREQAI_API_TOKEN" in page.locator("#authWhy").inner_text()
+        analyse(page)  # every later /api/ call carries the token: nothing is asked again
+        assert asked(page) == 1
         assert page.evaluate("sessionStorage.getItem('prereqaiToken')") == "browser-token-1"
         assert page.locator("#concepts").inner_text().strip()
         context.close()
@@ -447,14 +458,18 @@ def test_my_data_says_so_when_the_token_is_not_accepted_and_works_with_a_good_on
     process, url = _launch(tmp_path / "sessions", PREREQAI_API_TOKEN="mine-token-1")
     try:
         context, page = open_page(browser, url)
-        good = []  # the page also asks for a token when it lists the history on load: every prompt gets the wrong one until the panel has said so
-        page.on("dialog", lambda dialog: dialog.accept("mine-token-1" if good else "wrong-token"))
+        page.wait_for_selector("#authDialog[open]")
+        page.click("#authCancel")  # the history listing on load: the learner does not enter a token yet
         page.click("#exportMine")
+        enter_token(page, "wrong-token")
+        page.wait_for_selector("#authError:not([hidden])")  # a wrong token is said in the dialog, which asks again
+        assert "not accepted" in page.locator("#authError").inner_text()
+        page.click("#authCancel")
         page.wait_for_function("document.querySelector('#mydataMsg').innerText.includes('not accepted')")
         assert page.evaluate("sessionStorage.getItem('prereqaiToken')") is None
-        good.append(True)
         with page.expect_download():
             page.click("#exportMine")
+            enter_token(page, "mine-token-1")
         assert page.evaluate("sessionStorage.getItem('prereqaiToken')") == "mine-token-1"
         page.click("#eraseStart")
         page.fill("#eraseConfirm", "ERASE")

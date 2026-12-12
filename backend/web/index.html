@@ -38,6 +38,8 @@
   input[type=checkbox] { width: 1.2rem; height: 1.2rem; }
   .actions { margin-top: .5rem; } .known-list { margin-top: .75rem; color: var(--muted); }
   [hidden] { display: none !important; }
+  dialog { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; max-width: 32rem; width: calc(100% - 2rem); } dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  dialog input[type=password] { width: 100%; padding: .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
   svg.trajectory .band { fill: var(--chart-band); fill-opacity: var(--chart-band-opacity); stroke: none; } svg.trajectory .estimate { fill: none; stroke: var(--chart-line); stroke-width: 2; }
   svg.trajectory .right { fill: var(--chart-right); stroke: var(--card); stroke-width: 1; } svg.trajectory .wrong { fill: none; stroke: var(--chart-wrong); stroke-width: 2.5; stroke-linecap: round; }
   svg.trajectory .axis { stroke: var(--line); stroke-width: 1; } .legend svg { vertical-align: middle; }
@@ -187,23 +189,68 @@
     </section>
   </div>
 </main>
+<dialog id="authDialog" aria-labelledby="authTitle" aria-describedby="authWhy">
+  <form id="authForm" method="dialog">
+    <h2 id="authTitle">Access token needed</h2>
+    <p id="authWhy">This PreReqAI server needs its access token (PREREQAI_API_TOKEN) for what you just asked. The page keeps it for this browser tab only, once the server has accepted it.</p>
+    <p id="authError" class="msg error" role="alert" hidden></p>
+    <label for="authToken">Access token</label>
+    <input id="authToken" type="password" autocomplete="off" spellcheck="false" required>
+    <div class="actions"><button id="authUse" type="submit" value="use">Use this token</button> <button id="authCancel" type="button" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
 <script>
 "use strict";
-// When the server sets PREREQAI_API_TOKEN every /api/ call needs it: the page asks once (kept for this browser tab only) and adds it to its own API requests. Without a token configured nothing is asked.
+// When the server sets PREREQAI_API_TOKEN every /api/ call needs it: the page asks for it in its own dialog (kept for this browser tab only, and only once the server has accepted it) and adds it to its own API
+// requests. Only a refusal of the CREDENTIALS asks: 401, or 403 from the authentication stage (a wrong token). Any other 403 (a missing consent, a disabled feature) is the server's answer and is returned as it is.
 var accessToken = function () { try { return sessionStorage.getItem("prereqaiToken") || ""; } catch (e) { return ""; } };
+function askForToken(problem) {
+  var dialog = $("authDialog"), before = document.activeElement;
+  return new Promise(function (resolve) {
+    function closed() {
+      dialog.removeEventListener("close", closed);
+      var value = dialog.returnValue === "use" ? $("authToken").value.trim() : "";
+      $("authToken").value = "";
+      if (before && typeof before.focus === "function" && document.contains(before)) before.focus();  // back to where the learner was
+      resolve(value);
+    }
+    $("authError").textContent = problem || "";
+    $("authError").hidden = !problem;
+    $("authToken").value = "";
+    dialog.returnValue = "";
+    dialog.addEventListener("close", closed);
+    dialog.dataset.asked = String(Number(dialog.dataset.asked || 0) + 1);
+    dialog.showModal();
+    $("authToken").focus();
+  });
+}
 (function () {
   var nativeFetch = window.fetch.bind(window), asking = null;
   function isApi(input) { var url = typeof input === "string" ? input : (input && input.url) || ""; return url.indexOf("/api/") === 0 || url.indexOf(location.origin + "/api/") === 0; }
   function withToken(init, token) { if (!token) return init; var options = Object.assign({}, init || {}), headers = new Headers(options.headers || {}); headers.set("Authorization", "Bearer " + token); options.headers = headers; return options; }
+  async function credentialProblem(response) {  // the server's reason when it refused the credentials, else null
+    if (response.status !== 401 && response.status !== 403) return null;
+    var body = null;
+    try { body = await response.clone().json(); } catch (e) { body = null; }
+    if (response.status === 403 && !(body && body.stage === "authentication")) return null;
+    return (body && typeof body.detail === "string" && body.detail) || "This server needs its access token.";
+  }
+  function ask(problem) {
+    asking = asking || askForToken(problem).finally(function () { setTimeout(function () { asking = null; }, 0); });  // requests refused together share one dialog
+    return asking;
+  }
   window.fetch = async function (input, init) {
     if (!isApi(input)) return nativeFetch(input, init);
-    var response = await nativeFetch(input, withToken(init, accessToken()));
-    if (response.status !== 401 && response.status !== 403) return response;
-    asking = asking || Promise.resolve().then(function () { return window.prompt("This PreReqAI server needs its access token (PREREQAI_API_TOKEN):"); }).finally(function () { setTimeout(function () { asking = null; }, 0); });
-    var entered = ((await asking) || "").trim();
-    if (!entered) return response;
-    try { sessionStorage.setItem("prereqaiToken", entered); } catch (e) { /* the token is then asked for again on the next failure */ }
-    return nativeFetch(input, withToken(init, entered));
+    var sent = accessToken(), response = await nativeFetch(input, withToken(init, sent)), problem = await credentialProblem(response), entered;
+    if (problem && sent) { try { sessionStorage.removeItem("prereqaiToken"); } catch (e) { /* nothing was kept */ } }  // the kept token was refused: it is not offered again
+    while (problem) {
+      entered = await ask(sent || entered ? "The token was not accepted: " + problem + " Check it and try again, or cancel." : "");
+      if (!entered) return response;  // cancelled: the caller shows the refusal
+      response = await nativeFetch(input, withToken(init, entered));
+      problem = await credentialProblem(response);
+      if (!problem) { try { sessionStorage.setItem("prereqaiToken", entered); } catch (e) { /* the token is then asked for again on the next refusal */ } }
+    }
+    return response;
   };
 })();
 // A plain link cannot send the Authorization header: with a token in use the link's click fetches the file with it and saves the result.
@@ -220,6 +267,7 @@ function authLink(anchor, name) {
   });
 }
 var $ = function (id) { return document.getElementById(id); };
+$("authCancel").addEventListener("click", function () { $("authDialog").close("cancel"); });
 
 function el(tag, text, className) {
   var node = document.createElement(tag);
