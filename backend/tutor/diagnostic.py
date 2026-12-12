@@ -6,6 +6,7 @@ learner sees the same options on every request and the system can check the choi
 with high confidence is counted (an overconfident learner is not rated mastered, see learner_profile.mastery) and the response tells the learner when their confidence and accuracy disagree.
 Self-grading stays available (quiz/outcome) as a supplementary signal; it never establishes mastery."""
 from typing import Any
+import functools
 import hashlib
 import time
 
@@ -81,10 +82,56 @@ def distractor_pool(identifier):
     keyed = {_norm(q["answer"]) for items in ASKABLE.values() for q in items}
     fresh = lambda texts: ordered(t for t in texts if _norm(t) not in keyed)  # noqa: E731
     own = fresh(COMMON_MISCONCEPTIONS.get(concept, []))
-    sibling = fresh(t for name in _siblings(concept) for t in COMMON_MISCONCEPTIONS.get(name, []))
-    related = list(dict.fromkeys([*linked, *own, *sibling]))
-    other = [t for name, texts in sorted(COMMON_MISCONCEPTIONS.items()) if name != concept for t in texts if len(t) <= 2 * max(len(correct), 40)]
-    return related, [t for t in fresh(other) if t not in related], correct
+    ranked = _foreign_ranked(concept, item, [t for t in fresh(t for name, texts in sorted(COMMON_MISCONCEPTIONS.items()) if name != concept for t in texts) if len(t) <= 2 * max(len(correct), 40)])
+    related = list(dict.fromkeys([*linked, *own, *(t for t, close in ranked if close)]))
+    return related, [t for t, close in ranked if not close and t not in related], correct
+
+
+@functools.lru_cache(maxsize=4096)
+def _topic(text):
+    """The content terms of a text, as five-letter stems (model, models and modelling are one topic word)."""
+    from backend.session.context_retriever import _terms
+
+    return frozenset(term[:5] for term in _terms(text))
+
+
+@functools.lru_cache(maxsize=1)
+def _concept_patterns():
+    from backend.concepts.concept_registry import ConceptRegistry
+    from backend.evidence import _pattern
+
+    return tuple((c.name, _pattern(c)) for c in ConceptRegistry().all())
+
+
+@functools.lru_cache(maxsize=4096)
+def _mentions(text):
+    """The registry concepts a text names (by name or alias)."""
+    return frozenset(name for name, pattern in _concept_patterns() if pattern.search(text))
+
+
+def _foreign_ranked(concept, item, texts):
+    """[(text, related)] for the misconception records of OTHER concepts, best wrong option first. A record of another concept is only as good a distractor as it is on the question's topic, so they are ranked by:
+    1. tier: a direct prerequisite or dependent of the concept that shares a content term with the question (its stem, the answer or the concept's name); then a concept sharing a prerequisite with it and a term;
+       then a direct prerequisite or dependent without a shared term; everything else after (a concept that merely shares a prerequisite, the 72 'siblings' of Transformer among them, is not close by that alone);
+    2. whether the text names a concept the question does not (an option about Dropout under a question about attention is ruled out by its subject alone);
+    3. how many content terms it shares with the question; 4. the usual length closeness and hash, so the order is fixed.
+    `related` is True for the first three tiers: they count as related distractors (see weak_distractors)."""
+    from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
+    from .misconception_registry import COMMON_MISCONCEPTIONS
+
+    rules = PrerequisiteDetector.PREREQUISITE_RULES
+    direct = set(rules.get(concept, ())) | {name for name, needs in rules.items() if concept in needs}
+    siblings = set(_siblings(concept)) - direct
+    source = {_norm(t): name for name, records in COMMON_MISCONCEPTIONS.items() if name != concept for t in records}
+    asked = f"{concept} {item['question']} {item['answer']}"
+    topic, named = _topic(asked), _mentions(asked) | {concept}
+    scored = []
+    for text in texts:
+        origin, shared = source.get(_norm(text)), len(topic & _topic(text))
+        tier = (0 if origin in direct and shared else 1 if origin in siblings and shared else 2 if origin in direct else 3)
+        off_topic = bool(_mentions(text) - named)
+        scored.append(((tier, off_topic, -shared, abs(len(text) - len(item["answer"])) // 12, _rank(question_id(concept, 0) + "|foreign", text)), text, tier < 3))
+    return [(text, close) for _, text, close in sorted(scored)]
 
 
 def options_for(identifier):

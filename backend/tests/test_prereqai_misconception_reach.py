@@ -54,3 +54,61 @@ def test_no_concept_question_offers_another_questions_true_answer_as_a_wrong_opt
     assert report["questions"] > 300 and report["borrowed_true"] == 0 and report["nondeterministic"] == 0  # was 375 of 375 questions borrowing a keyed answer
     assert report["without_misconception"] <= 27  # concepts with no record of their own: false statements of other concepts fill in, none is a diagnostic record
     assert misconception_reach.evaluate()["share"] == 1.0  # every record is still reachable
+
+
+# The wrong option a concept's own records cannot fill came from any concept sharing a prerequisite (72 such "siblings" for Transformer), in length order: 275 of 426 such options shared no content term with the
+# question and 337 of 1,125 wrong options named a concept the question does not. They are now ranked by relationship and topic (see diagnostic._foreign_ranked).
+def test_wrong_options_stay_on_the_questions_topic():
+    report = misconception_reach.distractor_relevance()
+    assert report["questions"] == 375 and report["wrong_options"] == 1125
+    assert report["foreign"] == report["foreign_floor"] == 426  # each concept has 2 records (9 have none) for 3 questions of 3 wrong options: no selection can need fewer foreign options
+    assert report["foreign_topical"] >= 420  # was 151
+    assert report["names_other_concept"] <= 150  # was 337
+    assert report["topical_share"] >= 0.97  # was 0.737
+
+
+def test_foreign_candidates_rank_direct_neighbours_on_the_topic_first():
+    concept = "Transformer"
+    _, _, item = quiz_session._lookup(diagnostic.question_id(concept, 1))
+    from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
+    from backend.tutor.misconception_registry import COMMON_MISCONCEPTIONS
+
+    rules = PrerequisiteDetector.PREREQUISITE_RULES
+    direct = set(rules.get(concept, ())) | {name for name, needs in rules.items() if concept in needs}
+    texts = [t for name, records in COMMON_MISCONCEPTIONS.items() if name != concept for t in records]
+    ranked = diagnostic._foreign_ranked(concept, item, texts)
+    origin = {t: name for name, records in COMMON_MISCONCEPTIONS.items() for t in records}
+    assert ranked and origin[ranked[0][0]] in direct and ranked[0][1]
+    first_far = next(i for i, (_, close) in enumerate(ranked) if not close)
+    assert all(close for _, close in ranked[:first_far]) and not any(close for _, close in ranked[first_far:])  # the related tier comes first, as one block
+    assert len(ranked) == len(set(texts))
+
+
+def test_an_unrelated_concept_sharing_a_prerequisite_is_not_a_related_distractor_by_that_alone():
+    concept = "Transformer"
+    _, _, item = quiz_session._lookup(diagnostic.question_id(concept, 1))
+    from backend.tutor.misconception_registry import COMMON_MISCONCEPTIONS
+
+    siblings = set(diagnostic._siblings(concept))
+    related, unrelated, correct = diagnostic.distractor_pool(diagnostic.question_id(concept, 1))
+    topic = diagnostic._topic(f"{concept} {item['question']} {item['answer']}")
+    origin = {t: name for name, records in COMMON_MISCONCEPTIONS.items() for t in records}
+    off_topic_siblings = [t for t in related if origin.get(t) in siblings and origin.get(t) != concept and not topic & diagnostic._topic(t)]
+    from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
+
+    rules = PrerequisiteDetector.PREREQUISITE_RULES
+    direct = set(rules.get(concept, ())) | {name for name, needs in rules.items() if concept in needs}
+    assert all(origin.get(t) in direct for t in off_topic_siblings)  # only a direct neighbour stays related without a shared term
+    assert correct not in related and correct not in unrelated
+
+
+def test_the_options_never_include_a_valid_answer_and_are_deterministic_for_every_question():
+    keyed = {" ".join(q["answer"].lower().split()) for items in diagnostic.ASKABLE.values() for q in items}
+    for concept, items in diagnostic.ASKABLE.items():
+        if concept.startswith("Math: "):
+            continue
+        for number, item in enumerate(items, start=1):
+            identifier = diagnostic.question_id(concept, number)
+            options = diagnostic.options_for(identifier)
+            assert options == diagnostic.options_for(identifier) and len(set(options)) == 4 and item["answer"] in options
+            assert not any(" ".join(o.lower().split()) in keyed for o in options if o != item["answer"])

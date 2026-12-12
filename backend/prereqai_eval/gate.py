@@ -303,6 +303,14 @@ def misconception_reach_checks(checks, floors):
     detail = f"{report['reachable']} of {report['records']} records reachable through {report['questions']} questions (AI-written, unreviewed); unreachable {report['unreachable'][:6]}"
     _check(checks, "misconception_reach", "reachable_share", report["share"], floors.get("reachable_share", 1.0), detail, n=report["records"])
     _check(checks, "misconception_reach", "concepts_with_a_reachable_record", 1 - len(report["concepts_without_reachable"]) / report["concepts"], floors.get("concepts_with_a_reachable_record", 1.0), detail, n=report["concepts"])
+    relevance = misconception_reach.distractor_relevance()  # are the wrong options on the question's topic? (counts over AI-written, unreviewed records)
+    wrong, foreign = relevance["wrong_options"], relevance["foreign"]
+    detail = (f"{wrong} wrong options of {relevance['questions']} questions: {foreign} from another concept (fewest possible with the records that exist: {relevance['foreign_floor']}), {relevance['foreign_topical']} of those on the question's topic, "
+              f"{relevance['names_other_concept']} naming a concept the question does not, {relevance['topical']} sharing a content term with the question")
+    _check(checks, "misconception_reach", "wrong_options_on_topic", relevance["topical_share"], floors.get("wrong_options_on_topic", 0.97), detail, n=wrong)
+    _check(checks, "misconception_reach", "foreign_options_on_topic", relevance["foreign_topical"] / foreign if foreign else 1.0, floors.get("foreign_options_on_topic", 0.99), detail, n=foreign or None)
+    _check(checks, "misconception_reach", "options_not_naming_another_concept", 1 - relevance["names_other_concept"] / wrong, floors.get("options_not_naming_another_concept", 0.86), detail, n=wrong)
+    _check(checks, "misconception_reach", "no_avoidable_foreign_options", 1 - (foreign - relevance["foreign_floor"]) / wrong, floors.get("no_avoidable_foreign_options", 1.0), detail, n=wrong)
     return report
 
 
