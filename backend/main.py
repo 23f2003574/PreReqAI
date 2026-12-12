@@ -73,9 +73,6 @@ def cors_origins() -> list[str]:
     return [origin.strip().rstrip("/") for origin in os.environ.get("PREREQAI_CORS_ORIGINS", "").split(",") if origin.strip()]
 
 
-if cors_origins():  # off by default: a same-origin or command-line deployment needs no cross-origin access
-    app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["*"])
-
 from backend.security import LocalSecurityMiddleware  # noqa: E402
 
 from backend.api_auth import ApiTokenMiddleware  # noqa: E402
@@ -139,6 +136,30 @@ app.include_router(account_router)
 app.include_router(
     web_router,
 )
+
+
+def route_methods(application: FastAPI) -> list[str]:
+    """Every HTTP method some route of `application` answers (HEAD and OPTIONS aside), sorted: the single source of the methods a cross-origin page may use.
+    A hand-written list fell behind the routes once (PUT /api/profiles/{name}/consent was refused at preflight), so the list is read from the routes themselves."""
+    def walk(routes) -> set[str]:
+        found: set[str] = set()
+        for route in routes:
+            if getattr(route, "methods", None):
+                found |= set(route.methods)
+            elif hasattr(route, "original_router"):  # FastAPI 0.16x keeps an included router as one entry that points at the router it includes
+                found |= walk(route.original_router.routes)
+            elif hasattr(route, "routes"):  # a mount or an older, flattened include
+                found |= walk(route.routes)
+        return found
+
+    return sorted(walk(application.routes) - {"HEAD", "OPTIONS"})
+
+
+if cors_origins():  # off by default: a same-origin or command-line deployment needs no cross-origin access
+    from starlette.middleware import Middleware
+
+    # appended, not added: the middleware list runs outermost first, and CORS stays the innermost layer it always was. It is installed after every router is included, so the methods cover them all.
+    app.user_middleware.append(Middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=route_methods(app), allow_headers=["*"]))
 
 
 def _is_operator(request: Request) -> bool:
