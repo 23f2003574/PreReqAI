@@ -126,11 +126,18 @@ def verify(raw, answer, evidence, known_text=""):
             passage = stored[identifier]
             verified.append({"passage_id": identifier, "quote": _norm(quote), "sentence": passage["sentence"], "page_number": passage["page_number"],
                              "section": passage["section"]})
-    support = _norm(" ".join([known_text, *(c["sentence"] for c in verified)]))
-    for number in _NUMBER.findall(answer):
-        if not re.search(rf"(?<![\w.]){re.escape(number)}(?![\w]|[.,]\d)", support):
-            raise ProviderError("ungrounded", f"the answer states {number}, which no cited passage supports.")
     from . import claim_support
+
+    support = _norm(" ".join([known_text, *(c["sentence"] for c in verified)]))
+    stated = claim_support._stated_values(support)
+    written = [(m.span(), claim_support._value(m)) for m in claim_support._NUMBER.finditer(_norm(answer)) if m.group("d")]  # 1.5 million, 1,500,000 and 1.5M are one value
+    for found in _NUMBER.finditer(_norm(answer)):
+        number = found.group(0)
+        if re.search(rf"(?<![\w.]){re.escape(number)}(?![\w]|[.,]\d)", support):
+            continue
+        value = next((v for (a, b), v in written if a <= found.start() < b), None)
+        if value is None or not any(abs(value - v) <= abs(v) * 1e-9 for v in stated):
+            raise ProviderError("ungrounded", f"the answer states {number}, which no cited passage supports.")
 
     failed = [item for item in claim_support.assess(answer, [c["sentence"] for c in verified], known_text) if item["verdict"] != claim_support.SUPPORTED]  # every claim must follow from the passages it cites (rule-based, not entailment: see claim_support)
     if failed:

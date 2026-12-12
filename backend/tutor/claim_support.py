@@ -105,9 +105,14 @@ def _wh_mismatch(claim, support_terms, synonyms):
     return ", ".join(missing)
 
 
+MIN_QUANTITY_TERMS = 2  # "GQA uses 6 heads" has two content terms but states a checkable number
+
+
 def claims_of(answer):
-    """The sentences of an answer that make a claim: not a question and with at least MIN_TERMS content terms."""
-    return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?") and len(_terms(sentence)) >= MIN_TERMS]
+    """The sentences of an answer that make a claim: not a question, and with at least MIN_TERMS content terms, or at least MIN_QUANTITY_TERMS when the sentence counts something (a short quantitative claim is
+    specific enough to check; a short sentence without a number stays too vague to judge)."""
+    return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?")
+            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and quantity_phrases(sentence)))]
 
 
 _IGNORED = frozenset({"ones", "one", "ones", "thing", "things", "something", "moving", "move", "moves"})  # stand-ins for a noun the sentence already named
@@ -126,6 +131,7 @@ _FRACTION = re.compile(rf"\b(?:(?P<n>{_WORD})[\s-]+)?(?P<d>{'|'.join(sorted(_DEN
 _SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
 _SUFFIXES = {"k": 1e3, "K": 1e3, "M": 1e6, "B": 1e9}  # 65M parameters, 4k tokens: a suffix glued to a number counts only before a lower-case noun (see _NUMBER), never in a name such as LLaMA-13B or 3B is.
 # The pattern matches the letter case-insensitively (it shares the IGNORECASE flag); a lower-case m or b (metres, bits) is then not a scale and the number is skipped, as before.
+_NAMED_BEFORE = re.compile(r"(?<![A-Za-z])(?!(?:The|A|An|These|Those|Its|Our|Their|Each|With|Only|About|Over|Nearly|Roughly)\b)[A-Z][A-Za-z0-9\-]*\s+$")  # Mistral 7B, LLaMA 65B: a size after a name is part of the name
 _GLUE = "of on in for with and to at by is are was were a an the as from or over than".split()  # a word after 3B that makes it a label, not 3 billion of something
 
 
@@ -154,7 +160,7 @@ def _value(match):
         value = float(match.group("d").replace(",", ""))
         suffix, scale = match.group("s"), (match.group("ds") or "").lower()
         if suffix:
-            if suffix not in _SUFFIXES:
+            if suffix not in _SUFFIXES or _NAMED_BEFORE.search(match.string[:match.start()]):
                 return None
             value *= _SUFFIXES[suffix]
         if scale:
@@ -188,8 +194,91 @@ _FUNCTION_WORDS = frozenset("of on in for with and to at by is are was were a an
 _APPROX = re.compile(r"(?:about|approximately|around|roughly|nearly|almost|some)\s*$", re.IGNORECASE)
 
 
+_PHRASE_STOP = frozenset({*_FUNCTION_WORDS, "and", "or", "but", "which", "that", "each", "per", "be", "been", "has", "have", "had", "use", "uses", "used", "using", "while", "where", "when", "into", "across", "during",
+                          "after", "before", "than", "can", "could", "may", "will", "would", "its", "their", "this", "these", "those", "it", "they", "we", "all", "both"})
+_MAX_PHRASE = 3  # "8 key-value heads", "6 decoder layers", "64 A100 GPUs": the counted thing is a short noun phrase
+
+
+def _norm_word(word):
+    word = word.lower()
+    return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
+
+
+def _phrase(text, start, end):
+    """(head, modifiers) of the noun phrase a count at text[start:end] counts: the words after it up to a function word, punctuation or a verb form (at most _MAX_PHRASE), the last being the head
+    ('8 key-value heads and 6 decoder layers': heads with key-value; layers with decoder). With no word after it the phrase is the one before ('a batch size of 512': size with batch). Words are lower-cased and
+    a plural s dropped."""
+    words: list[str] = []
+    for token in re.finditer(r"[A-Za-z][A-Za-z0-9\-]*|\S", text[end:]):
+        word = token.group(0)
+        if not word[0].isalpha() or word.lower() in _PHRASE_STOP or (words and re.search(r"(?:ing|ed)$", word.lower())) or len(words) == _MAX_PHRASE:
+            break
+        words.append(_norm_word(word))
+        if _norm_word(word) != word.lower():  # the first plural ends the phrase: '8 groups adds', '2 responses humans prefer'
+            break
+    if not words and re.search(r"(?<!\bout )\b(?:of|is|was|to|equals?|=)\s*(?:about\s+|approximately\s+)?$", text[:start], re.IGNORECASE) and not re.match(r"\s*of\b", text[end:]):
+        earlier = [w for w in re.findall(r"[A-Za-z][A-Za-z\-]*", text[:start]) if w.lower() not in _FUNCTION_WORDS]  # 'a batch size of 512': the phrase before the number
+        words = [_norm_word(w) for w in earlier[-2:]]
+    if not words:
+        return "", ()
+    return words[-1], tuple(words[:-1])
+
+
+def quantity_phrases(sentence):
+    """[(value, relation, head, modifiers)] for the counts a sentence states, each bound to the noun phrase it counts (see `_phrase`). A count written 'one' is left out: it is mostly a pronoun or an article, not a quantity."""
+    text, found = " ".join(str(sentence).split()), []
+    for match in _NUMBER.finditer(text):
+        value = _value(match)
+        if value is None or (value == 1 and match.group(0).lower() == "one") or (match.group("u") or "").strip():
+            continue
+        raw = match.group("d") or ""
+        if raw.isdigit() and len(raw) == 4 and 1900 <= value <= 2100:
+            continue
+        head, modifiers = _phrase(text, match.start(), match.end())
+        if head:
+            before = text[:match.start()]
+            rel = next((name for pattern, name in ((_LESS, "lt"), (_LESS_EQ, "le"), (_MORE, "gt"), (_MORE_EQ, "ge")) if pattern.search(before)), "eq")
+            found.append((value, rel, head, modifiers))
+    return found
+
+
+def _same_word(a, b):
+    return a == b or (len(a) >= PREFIX and len(b) >= PREFIX and a[:PREFIX] == b[:PREFIX])
+
+
+def quantity_binding(claim, sentences):
+    """(verdict, reason) when a count the claim states is not backed by the same counted thing in the cited sentences, else None. A count is backed only by a stated count of the same head noun whose modifiers
+    include the claim's ('8 heads' is backed by '8 key-value heads'); a number that occurs in the passage for another noun ('6 decoder layers' for '6 heads') backs nothing.
+    * contradicted: the passages state that exact phrase with a value the claim's does not match;
+    * insufficient_evidence: the passages count no such thing, count it only with other modifiers (6 heads against 8 key-value heads: the query heads are not stated), or give the number for something else."""
+    stated = [phrase for sentence in sentences for phrase in quantity_phrases(sentence) if phrase[1] == "eq"]
+    for value, rel, head, modifiers in quantity_phrases(claim):
+        claimed = ("count", value, rel, False, head)
+        peers = [p for p in stated if _same_word(p[2], head)]
+        compatible = [p for p in peers if all(any(_same_word(m, n) for n in p[3]) for m in modifiers)]
+        if any(_holds(claimed, ("count", p[0])) for p in compatible):
+            continue
+        thing = " ".join([*modifiers, head])
+        exact = [p for p in compatible if len(p[3]) == len(modifiers)]
+        if exact:
+            return CONTRADICTED, f"the claim says {show_number(value)} {thing} where the passages state {', '.join(show_number(p[0]) for p in exact)}"
+        elsewhere = [p for p in stated if p not in compatible and _holds(claimed, ("count", p[0]))]
+        if elsewhere:
+            other = elsewhere[0]
+            return INSUFFICIENT, f"the passages give {show_number(value)} for {' '.join([*other[3], other[2]])}, not for {thing}"
+        if peers:
+            return INSUFFICIENT, f"the passages count {thing} only as {', '.join(' '.join([*p[3], p[2]]) for p in peers)}"
+        return INSUFFICIENT, f"the passages state no number of {thing}"
+    return None
+
+
 def quantities(sentence):
-    """[(kind, value, relation, approximate, noun)] for the numbers a sentence states. kind is `count` (a plain number or number word, noun = the word after it) or `ratio` (a percentage, a fraction such as one half, or `N times`, all as plain numbers: 5% is 0.05, five times is 5).
+    """See `_quantities`: the quantities alone."""
+    return [quantity for quantity, _ in _quantities(sentence)]
+
+
+def _quantities(sentence):
+    """[((kind, value, relation, approximate, noun)] written)] for the numbers a sentence states (`written` is the number as the text writes it). kind is `count` (a plain number or number word, noun = the word after it) or `ratio` (a percentage, a fraction such as one half, or `N times`, all as plain numbers: 5% is 0.05, five times is 5).
     relation is eq, lt, le, gt or ge from the words before it. A number glued to letters or hyphens (GQA-8, T5, 13B) or that looks like a year names something, it is not a quantity."""
     text, found, taken = " ".join(str(sentence).split()), [], []
 
@@ -204,7 +293,7 @@ def quantities(sentence):
         if top is None:
             continue
         before = text[:match.start()]
-        found.append(("ratio", top / _DENOMINATORS[match.group("d").lower()], relation(before), bool(_APPROX.search(before)), ""))
+        found.append((("ratio", top / _DENOMINATORS[match.group("d").lower()], relation(before), bool(_APPROX.search(before)), ""), match.group(0)))
         taken.append(match.span())
     for match in _NUMBER.finditer(text):
         if any(a <= match.start() < b for a, b in taken):
@@ -223,15 +312,8 @@ def quantities(sentence):
             kind = "ratio"
         else:
             kind = "count"
-        noun = ""
-        if kind == "count":
-            after = re.match(r"\s*([A-Za-z]+)", text[match.end():])
-            word = after.group(1).lower() if after else ""
-            if word in _FUNCTION_WORDS or not word:  # "a batch size of 512 on 64 GPUs": the noun is the one before the number
-                earlier = [w for w in re.findall(r"[A-Za-z]+", before.lower()) if w not in _FUNCTION_WORDS]
-                word = earlier[-1] if earlier else ""
-            noun = word[:4]
-        found.append((kind, value, relation(before), bool(_APPROX.search(before)), noun))
+        noun = _phrase(text, match.start(), match.end())[0] if kind == "count" else ""
+        found.append(((kind, value, relation(before), bool(_APPROX.search(before)), noun), match.group(0)))
     return found
 
 
@@ -250,12 +332,17 @@ def _holds(claimed, stated):
     return {"eq": close, "lt": other < value, "le": other <= value, "gt": other > value, "ge": other >= value}[relation]
 
 
+def _article(quantity, written):
+    """A count of one written 'one' ('one response is preferred over another', 'one is preferred'): mostly a pronoun or an article, not a stated quantity, so it is neither checked nor checked against. 'single' and '1' are counts."""
+    return quantity[0] == "count" and quantity[1] == 1 and written.lower() in ("one", "a", "an")
+
+
 def quantity_conflict(claim, sentence):
     """The reason a claim's quantity disagrees with the same-kind quantity the passage sentence states, else ''. Only a plain stated value is compared (a passage that itself says 'more than 8' is left to the other rules), counts are compared only
     when the number is followed by the same noun, and a claim with no number of a kind the sentence states is never judged here."""
-    stated = [q for q in quantities(sentence) if q[2] == "eq"]
-    for claimed in quantities(claim):
-        peers = [q for q in stated if q[0] == claimed[0] and (claimed[0] == "ratio" or q[4] == claimed[4])]
+    stated = [q for q, written in _quantities(sentence) if q[2] == "eq" and not _article(q, written)]
+    for claimed in (q for q, written in _quantities(claim) if not _article(q, written)):
+        peers = [q for q in stated if q[0] == claimed[0] and (claimed[0] == "ratio" or (q[4] == claimed[4] and claimed[4]))]  # a count with no counted noun is not compared
         if peers and not any(_holds(claimed, peer) for peer in peers):
             return f"the claim says {claimed[2] if claimed[2] != 'eq' else ''} {show_number(claimed[1])}".replace("  ", " ") + f" where the passage sentence states {', '.join(show_number(p[1]) for p in peers)}"
     return ""
@@ -303,6 +390,10 @@ def assess(answer, passages, known_text=""):
         conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
         if conflict:
             fail("contradicted", f"{claim!r}: {conflict}")
+            continue
+        bound = quantity_binding(claim, [s for passage in passages for s in split_sentences(" ".join(passage.split()))] + split_sentences(" ".join(known_text.split())))
+        if bound:
+            fail(bound[0], f"{claim!r}: {bound[1]}")
             continue
         stated = _stated_values(support + " " + known_text)
         restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(abs(_value(m) - v) <= abs(v) * 1e-9 for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
