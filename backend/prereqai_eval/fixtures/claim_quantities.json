@@ -1,12 +1,14 @@
 {
  "format": "prereqai-claim-quantity-cases",
  "status": "ai_written_unreviewed",
- "provenance": "Written by an AI assistant on 2026-12-10 after reproducing five false acceptances; PROVISIONAL tuning data, not human-reviewed and not held out.",
+ "provenance": "Written by an AI assistant on 2026-12-10 after reproducing five false acceptances; PROVISIONAL tuning data, not human-reviewed and not held out. Extended on 2026-12-13 with magnitude-word, thousands-separator and K/M/B-suffix cases after reproducing four misreadings ('two hundred thousand' as three numbers, '1.5 million' as 1.5, '65M' not read, '1,500,000 steps' not matched to '1.5 million'); also AI-written, PROVISIONAL and not held out.",
  "passages": [
   "GQA uses 8 key-value heads in the main experiments, reducing memory bandwidth.",
   "T5-XXL was uptrained with 5% of the original pre-training compute.",
   "The model has 12 layers and a hidden size of 768 for the base configuration.",
-  "Training took 3 days on 64 GPUs with a batch size of 512."
+  "Training took 3 days on 64 GPUs with a batch size of 512.",
+  "The base model was pretrained for 1,500,000 steps on a corpus of two hundred thousand documents.",
+  "The large encoder has 65M parameters and was distilled from a teacher with 1.2 billion parameters."
  ],
  "cases": [
   {
@@ -168,6 +170,96 @@
    "claim": "T5-XXL was uptrained with one tenth of the original pre-training compute.",
    "expected": "contradicted",
    "note": ""
+  },
+  {
+   "claim": "The base model was pretrained for 1.5 million steps on the corpus.",
+   "expected": "supported",
+   "note": "1.5 million = 1,500,000 (magnitude word after a decimal)"
+  },
+  {
+   "claim": "The base model was pretrained for 1.5M steps on the corpus.",
+   "expected": "supported",
+   "note": "M suffix"
+  },
+  {
+   "claim": "The base model was pretrained for 1,500,000 steps on the corpus.",
+   "expected": "supported",
+   "note": "thousands separators"
+  },
+  {
+   "claim": "The base model was pretrained for two million steps on the corpus.",
+   "expected": "contradicted",
+   "note": "2,000,000 vs 1,500,000"
+  },
+  {
+   "claim": "The base model was pretrained for 2M steps on the corpus.",
+   "expected": "contradicted",
+   "note": "M suffix, conflicting value"
+  },
+  {
+   "claim": "The base model was pretrained for 1.5 steps on the corpus.",
+   "expected": "contradicted",
+   "note": "1.5 is not 1.5 million"
+  },
+  {
+   "claim": "The corpus holds 200,000 documents for pretraining the base model.",
+   "expected": "supported",
+   "note": "two hundred thousand = 200,000 (composed number words)"
+  },
+  {
+   "claim": "The corpus holds two hundred thousand documents for pretraining the base model.",
+   "expected": "supported",
+   "note": "composed number words on both sides"
+  },
+  {
+   "claim": "The corpus holds 200K documents for pretraining the base model.",
+   "expected": "supported",
+   "note": "K suffix"
+  },
+  {
+   "claim": "The corpus holds two hundred documents for pretraining the base model.",
+   "expected": "contradicted",
+   "note": "200 is not 200,000"
+  },
+  {
+   "claim": "The corpus holds three hundred thousand documents for pretraining the base model.",
+   "expected": "contradicted",
+   "note": "300,000 vs 200,000"
+  },
+  {
+   "claim": "The large encoder has 65 million parameters.",
+   "expected": "supported",
+   "note": "65M = 65 million"
+  },
+  {
+   "claim": "The large encoder has 65,000,000 parameters.",
+   "expected": "supported",
+   "note": "65M = 65,000,000"
+  },
+  {
+   "claim": "The large encoder has 65M parameters.",
+   "expected": "supported",
+   "note": "identical suffix"
+  },
+  {
+   "claim": "The large encoder has 650M parameters.",
+   "expected": "contradicted",
+   "note": "650M vs 65M"
+  },
+  {
+   "claim": "The large encoder was distilled from a teacher with 1.2B parameters.",
+   "expected": "supported",
+   "note": "B suffix = billion"
+  },
+  {
+   "claim": "The large encoder was distilled from a teacher with 1,200 million parameters.",
+   "expected": "supported",
+   "note": "1,200 million = 1.2 billion"
+  },
+  {
+   "claim": "The large encoder was distilled from a teacher with 12 billion parameters.",
+   "expected": "contradicted",
+   "note": "12 billion vs 1.2 billion"
   }
  ],
  "limitations": "Number words with a percent unit ('five percent') and a claim that merely negates a count ('no more than') are judged by the older term and polarity rules, not by quantity; they are not in this set."

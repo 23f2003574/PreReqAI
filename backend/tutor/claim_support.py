@@ -123,7 +123,63 @@ _DENOMINATORS = {"half": 2, "halves": 2, "third": 3, "thirds": 3, "quarter": 4, 
                  "tenth": 10, "tenths": 10, "twentieth": 20, "twentieths": 20, "fiftieth": 50, "hundredth": 100, "hundredths": 100}
 _WORD = "|".join(sorted([*_NUMBER_WORDS, "a", "an"], key=len, reverse=True))
 _FRACTION = re.compile(rf"\b(?:(?P<n>{_WORD})[\s-]+)?(?P<d>{'|'.join(sorted(_DENOMINATORS, key=len, reverse=True))})\b", re.IGNORECASE)
-_NUMBER = re.compile(rf"(?<![A-Za-z0-9.\-])(?P<v>\d[\d,]*(?:\.\d+)?|{'|'.join(sorted(_NUMBER_WORDS, key=len, reverse=True))})(?![A-Za-z0-9]|\.\d)(?P<u>\s*(?:%|percent\b|per\s?cent\b|times\b|[x×](?![A-Za-z])|-?fold\b))?", re.IGNORECASE)
+_SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
+_SUFFIXES = {"k": 1e3, "K": 1e3, "M": 1e6, "B": 1e9}  # 65M parameters, 4k tokens: a suffix glued to a number counts only before a lower-case noun (see _NUMBER), never in a name such as LLaMA-13B or 3B is.
+# The pattern matches the letter case-insensitively (it shares the IGNORECASE flag); a lower-case m or b (metres, bits) is then not a scale and the number is skipped, as before.
+_GLUE = "of on in for with and to at by is are was were a an the as from or over than".split()  # a word after 3B that makes it a label, not 3 billion of something
+
+
+def _alternatives(words):
+    return "|".join(sorted(words, key=len, reverse=True))
+
+
+_UNIT_WORDS = rf"(?:(?:{_alternatives(['twenty', *(w for w, v in _TENS.items() if v < 100)])})(?:[\s-]+(?:{_alternatives([w for w, v in _ONES.items() if 1 <= v <= 9])}))?|{_alternatives(_ONES)})"
+_HUNDREDS = rf"(?:{_UNIT_WORDS}\s+hundred(?:\s+{_UNIT_WORDS})?|(?:an?\s+)?hundred(?:\s+{_UNIT_WORDS})?|{_UNIT_WORDS})"
+_SCALE = _alternatives(_SCALES)
+_WORD_NUMBER = rf"(?:{_HUNDREDS}|an?(?=\s+(?:{_SCALE})\b))(?:\s+(?:{_SCALE})(?:\s+{_HUNDREDS})?)*|single|pair|dozen"  # two hundred thousand, twenty-five, one million two hundred thousand, a million
+_DIGITS = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"  # 1,500,000 is one number; 8,16 is not 816
+_NUMBER = re.compile(rf"(?<![A-Za-z0-9.\-])(?:(?P<d>{_DIGITS})(?:(?P<s>[KkMB])(?=\s+(?!(?:{_alternatives(_GLUE)})\b)[a-z])|\s+(?P<ds>{_SCALE})\b)?|(?P<w>{_WORD_NUMBER}))"
+                     rf"(?![A-Za-z0-9]|\.\d)(?P<u>\s*(?:%|percent\b|per\s?cent\b|times\b|[x×](?![A-Za-z])|-?fold\b))?", re.IGNORECASE)
+
+
+def number_value(text):
+    """The value of the number `text` starts with: digits with thousands separators, a decimal with a scale word or suffix (1.5 million, 65M parameters, 4k tokens), or number words composed in English order
+    (two hundred thousand, twenty-five, a million). None when it does not start with a number."""
+    match = _NUMBER.match(" ".join(str(text).split()))
+    return None if match is None else _value(match)
+
+
+def _value(match):
+    if match.group("d") is not None:
+        value = float(match.group("d").replace(",", ""))
+        suffix, scale = match.group("s"), (match.group("ds") or "").lower()
+        if suffix:
+            if suffix not in _SUFFIXES:
+                return None
+            value *= _SUFFIXES[suffix]
+        if scale:
+            value *= _SCALES[scale]
+        return value
+    words = [w for w in re.split(r"[\s-]+", match.group("w").lower()) if w]
+    if words == ["dozen"] or words == ["single"] or words == ["pair"]:
+        return float(_NUMBER_WORDS[words[0]])
+    total = current = 0.0
+    for word in words:
+        if word in ("a", "an"):
+            current = 1.0
+        elif word == "hundred":
+            current = (current or 1.0) * 100
+        elif word in _SCALES:
+            total += (current or 1.0) * _SCALES[word]
+            current = 0.0
+        else:
+            current += _ONES.get(word, _TENS.get(word, 0))
+    return total + current
+
+
+def show_number(value):
+    """A value as a reader writes it: 1500000 -> 1,500,000; 0.05 -> 0.05."""
+    return f"{int(value):,}" if float(value).is_integer() else f"{value:,.6g}" if abs(value) < 1e6 else f"{value:,.0f}"
 _LESS = re.compile(r"(?:fewer than|less than|under|below|smaller than|lower than)\s*(?:about\s+)?$", re.IGNORECASE)
 _LESS_EQ = re.compile(r"(?:at most|no more than|up to|not more than|a maximum of)\s*$", re.IGNORECASE)
 _MORE = re.compile(r"(?:more than|greater than|over|above|larger than|higher than|exceed(?:s|ing)?)\s*(?:about\s+)?$", re.IGNORECASE)
@@ -153,13 +209,12 @@ def quantities(sentence):
     for match in _NUMBER.finditer(text):
         if any(a <= match.start() < b for a, b in taken):
             continue
-        raw = match.group("v").lower().replace(",", "")
-        try:
-            value = float(raw) if raw[0].isdigit() else float(_NUMBER_WORDS[raw])
-        except (ValueError, KeyError):
+        value = _value(match)
+        if value is None:
             continue
+        raw = match.group("d") or ""
         unit = (match.group("u") or "").strip().lower()
-        if not unit and 1900 <= value <= 2100 and raw.isdigit() and len(raw) == 4:
+        if not unit and raw.isdigit() and len(raw) == 4 and 1900 <= value <= 2100:
             continue
         before = text[:match.start()]
         if unit.startswith(("%", "percent", "per")):
@@ -180,6 +235,14 @@ def quantities(sentence):
     return found
 
 
+def _stated_values(text):
+    """The values of the numbers `text` states, however written (digits, separators, words, scale words or suffixes): a claim that writes one of them differently still names it."""
+    values: set[float] = set()
+    for sentence in split_sentences(" ".join(str(text).split())):
+        values.update(value for value in (_value(m) for m in _NUMBER.finditer(sentence)) if value is not None)
+    return values
+
+
 def _holds(claimed, stated):
     _, value, relation, approximate, _ = claimed
     other = stated[1]
@@ -194,7 +257,7 @@ def quantity_conflict(claim, sentence):
     for claimed in quantities(claim):
         peers = [q for q in stated if q[0] == claimed[0] and (claimed[0] == "ratio" or q[4] == claimed[4])]
         if peers and not any(_holds(claimed, peer) for peer in peers):
-            return f"the claim says {claimed[2] if claimed[2] != 'eq' else ''} {claimed[1]:g}".replace("  ", " ") + f" where the passage sentence states {', '.join(format(p[1], 'g') for p in peers)}"
+            return f"the claim says {claimed[2] if claimed[2] != 'eq' else ''} {show_number(claimed[1])}".replace("  ", " ") + f" where the passage sentence states {', '.join(show_number(p[1]) for p in peers)}"
     return ""
 
 
@@ -241,7 +304,9 @@ def assess(answer, passages, known_text=""):
         if conflict:
             fail("contradicted", f"{claim!r}: {conflict}")
             continue
-        entities = {m.group(0).lower() for m in _ENTITY.finditer(claim)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
+        stated = _stated_values(support + " " + known_text)
+        restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(abs(_value(m) - v) <= abs(v) * 1e-9 for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
+        entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
         missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
         if missing:
             fail("insufficient_evidence", f"{claim!r} names {', '.join(missing)}, which the cited passages do not mention")
