@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PreReqAI</title>
 <style>
-  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#5f5f5a; --card:#fff; --line:#d9d9d3; --accent:#1f5fbf; --on-accent:#fff; --bad:#a3231f; --ok:#1c6b3a; --warn:#8a5a00; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --muted:#a3a39c; --card:#20201f; --line:#3a3a37; --accent:#7aa7f0; --on-accent:#0b1b33; --bad:#ff8d86; --ok:#6fcf97; --warn:#e8b45a; } }
+  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#5f5f5a; --card:#fff; --line:#d9d9d3; --accent:#1f5fbf; --on-accent:#fff; --bad:#a3231f; --ok:#1c6b3a; --warn:#8a5a00;
+          --chart-line:var(--accent); --chart-band:#1f5fbf; --chart-band-opacity:.16; --chart-right:var(--ok); --chart-wrong:var(--bad); }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --muted:#a3a39c; --card:#20201f; --line:#3a3a37; --accent:#7aa7f0; --on-accent:#0b1b33; --bad:#ff8d86; --ok:#6fcf97; --warn:#e8b45a;
+          --chart-band:#7aa7f0; --chart-band-opacity:.22; } }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
   main { max-width: 56rem; margin: 0 auto; padding: 1rem; }
@@ -36,6 +38,9 @@
   input[type=checkbox] { width: 1.2rem; height: 1.2rem; }
   .actions { margin-top: .5rem; } .known-list { margin-top: .75rem; color: var(--muted); }
   [hidden] { display: none !important; }
+  svg.trajectory .band { fill: var(--chart-band); fill-opacity: var(--chart-band-opacity); stroke: none; } svg.trajectory .estimate { fill: none; stroke: var(--chart-line); stroke-width: 2; }
+  svg.trajectory .right { fill: var(--chart-right); stroke: var(--card); stroke-width: 1; } svg.trajectory .wrong { fill: none; stroke: var(--chart-wrong); stroke-width: 2.5; stroke-linecap: round; }
+  svg.trajectory .axis { stroke: var(--line); stroke-width: 1; } .legend svg { vertical-align: middle; }
   @media (max-width: 520px) { main { padding: .5rem; } dl { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -1468,17 +1473,38 @@ $("profileStudied").addEventListener("click", function () { var c = $("profileCo
 // ---- mastery over time: GET /api/profiles/{name}/trajectory (observed answers and model estimates, kept apart) ----
 var TRAJECTORY_MIN_POINTS = 3;
 function trajectoryChart(points) {
+  // Colours come from the theme (--chart-*), and a right and a wrong answer differ in SHAPE as well as colour: a filled disc for right, a cross for wrong. Each marker carries its own tooltip.
   var ns = "http://www.w3.org/2000/svg", width = 360, height = 120, pad = 8, svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 " + width + " " + height); svg.setAttribute("width", width); svg.setAttribute("height", height); svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Estimated ability after each answer, with its 90% interval");
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height); svg.setAttribute("width", width); svg.setAttribute("height", height); svg.setAttribute("role", "img"); svg.setAttribute("class", "trajectory");
+  var right = points.filter(function (q) { return q.correct; }).length;
+  svg.setAttribute("aria-label", "Estimated ability after each of " + points.length + " answers, with its 90% interval; " + right + " right (discs), " + (points.length - right) + " wrong (crosses)");
   function x(i) { return pad + (width - 2 * pad) * (points.length === 1 ? 0.5 : i / (points.length - 1)); }
   function y(v) { return height - pad - (height - 2 * pad) * v; }
   function node(tag, attrs) { var n = document.createElementNS(ns, tag); Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); }); svg.appendChild(n); return n; }
+  node("line", { x1: pad, x2: width - pad, y1: y(0), y2: y(0), "class": "axis" });
   var band = points.map(function (q, i) { return x(i) + "," + y(q.high); }).concat(points.slice().reverse().map(function (q, i) { return x(points.length - 1 - i) + "," + y(q.low); })).join(" ");
-  node("polygon", { points: band, fill: "#9ec5fe", opacity: "0.5" });
-  node("polyline", { points: points.map(function (q, i) { return x(i) + "," + y(q.p); }).join(" "), fill: "none", stroke: "#0b5ed7", "stroke-width": "2" });
-  points.forEach(function (q, i) { node("circle", { cx: x(i), cy: y(q.p), r: "3", fill: q.correct ? "#198754" : "#dc3545" }); });
+  node("polygon", { points: band, "class": "band" });
+  node("polyline", { points: points.map(function (q, i) { return x(i) + "," + y(q.p); }).join(" "), "class": "estimate" });
+  points.forEach(function (q, i) {
+    var cx = x(i), cy = y(q.p), mark = q.correct ? node("circle", { cx: cx, cy: cy, r: "4", "class": "right", "data-outcome": "right" })
+      : node("path", { d: "M" + (cx - 4) + "," + (cy - 4) + "L" + (cx + 4) + "," + (cy + 4) + "M" + (cx - 4) + "," + (cy + 4) + "L" + (cx + 4) + "," + (cy - 4), "class": "wrong", "data-outcome": "wrong" });
+    var title = document.createElementNS(ns, "title");
+    title.textContent = "Answer " + (i + 1) + " (" + q.time.replace("T", " ").replace("Z", " UTC") + "): " + (q.correct ? "right" : "wrong") + "; estimate " + pct(q.p) + ", 90% interval " + pct(q.low) + " to " + pct(q.high);
+    mark.appendChild(title);
+  });
   return svg;
+}
+function trajectoryLegend() {
+  var ns = "http://www.w3.org/2000/svg", p = el("p", "", "meta legend");
+  function sample(draw, label) {
+    var svg = document.createElementNS(ns, "svg"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14"); svg.setAttribute("viewBox", "0 0 14 14"); svg.setAttribute("class", "trajectory"); svg.setAttribute("aria-hidden", "true");
+    draw(svg, ns); p.appendChild(svg); p.appendChild(document.createTextNode(" " + label + "  "));
+  }
+  sample(function (svg, ns) { var c = document.createElementNS(ns, "circle"); c.setAttribute("cx", "7"); c.setAttribute("cy", "7"); c.setAttribute("r", "4"); c.setAttribute("class", "right"); svg.appendChild(c); }, "right answer");
+  sample(function (svg, ns) { var c = document.createElementNS(ns, "path"); c.setAttribute("d", "M3,3L11,11M3,11L11,3"); c.setAttribute("class", "wrong"); svg.appendChild(c); }, "wrong answer");
+  sample(function (svg, ns) { var c = document.createElementNS(ns, "line"); c.setAttribute("x1", "1"); c.setAttribute("x2", "13"); c.setAttribute("y1", "7"); c.setAttribute("y2", "7"); c.setAttribute("class", "estimate"); svg.appendChild(c); }, "model estimate");
+  sample(function (svg, ns) { var c = document.createElementNS(ns, "rect"); c.setAttribute("x", "1"); c.setAttribute("y", "3"); c.setAttribute("width", "12"); c.setAttribute("height", "8"); c.setAttribute("class", "band"); svg.appendChild(c); }, "90% interval");
+  return p;
 }
 function trajectoryBlock(row) {
   var box = el("div", ""), points = row.points || [];
@@ -1486,7 +1512,7 @@ function trajectoryBlock(row) {
   if (row.undated_answers) box.appendChild(el("p", row.undated_answers + " answer(s) have no date, so they are counted but not plotted.", "meta"));
   if (row.history === "none" || !points.length) { box.appendChild(el("p", "No dated graded answers yet, so there is no progress to show.", "meta")); return box; }
   if (row.history === "sparse") box.appendChild(el("p", "Only " + points.length + " dated answer" + (points.length === 1 ? "" : "s") + ": too few to read a trend (at least " + TRAJECTORY_MIN_POINTS + " are needed). The values below are single estimates, not a trend.", "msg warn"));
-  else box.appendChild(trajectoryChart(points));
+  else { box.appendChild(trajectoryChart(points)); box.appendChild(trajectoryLegend()); }
   box.appendChild(table(["When", "Observed answer", "Model estimate", "90% interval", "Mastered?"], points.map(function (q) {
     return [q.time.replace("T", " ").replace("Z", " UTC"), q.correct ? "right" : "wrong", pct(q.p), pct(q.low) + " to " + pct(q.high), q.mastered ? "yes" : "no"]; })));
   return box;
