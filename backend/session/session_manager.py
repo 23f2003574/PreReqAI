@@ -23,16 +23,53 @@ from .learning_session import (
 _log = logging.getLogger("prereqai.session")
 
 
+_PICKLE_BUILTINS = {("builtins", "set"), ("builtins", "frozenset"), ("builtins", "object"), ("copyreg", "_reconstructor"),
+                    ("__builtin__", "set"), ("__builtin__", "frozenset"), ("__builtin__", "object"), ("copy_reg", "_reconstructor")}  # containers pickle names by global, and the protocol 0/1 object recipe
+
+
+def _session_classes(root=None) -> dict:
+    """{(module, qualified name): class} of every dataclass and enum a saved session can hold: the classes reachable from LearningSession's field annotations, and their subclasses.
+    The annotations are the session's own declaration of what it contains, so the list follows the model without a hand-kept copy; anything else is not session data."""
+    import enum
+    import typing
+
+    found: dict = {}
+    pending: list = [LearningSession if root is None else root]
+    while pending:
+        hint = pending.pop()
+        pending.extend(typing.get_args(hint))
+        if not isinstance(hint, type) or not (dataclasses.is_dataclass(hint) or issubclass(hint, enum.Enum)):
+            continue
+        key = (hint.__module__, hint.__qualname__)
+        if key in found:
+            continue
+        found[key] = hint
+        pending.extend(hint.__subclasses__())
+        if dataclasses.is_dataclass(hint):
+            try:
+                hints = typing.get_type_hints(hint)
+            except Exception:  # an annotation that cannot be resolved: its plain value is still used when it is a class
+                hints = {field.name: field.type for field in dataclasses.fields(hint)}
+            pending.extend(hints.values())
+    return found
+
+
 class _SessionUnpickler(pickle.Unpickler):
-    """Loads a saved session, resolving only classes defined in this project. A session file is the project's own dataclasses and plain
-    containers, so anything else a file asks for (os.system, builtins.eval...) is refused instead of run: PREREQAI_SESSION_DIR may hold
-    files this process did not write, and an unrestricted pickle.loads would execute them. A refused file reads as unreadable."""
+    """Reads a pre-JSON (version 1-3) saved session, only to migrate it. A file may name only the session's own data classes (see `_session_classes`) and the containers pickle refers to by name (set, frozenset,
+    the protocol 0/1 object recipe); every other global is refused instead of loaded, whether outside the project (os.system, builtins.eval...) or inside it (a service, a manager or a function of backend.*).
+    Nothing is imported for a file: a class must already be one of the session's own. PREREQAI_SESSION_DIR may hold files this process did not write; a refused file reads as unreadable."""
+
+    _allowed: dict | None = None
 
     def find_class(self, module, name):
-        found = super().find_class(module, name)
-        if (module == "backend" or module.startswith("backend.")) and isinstance(found, type):
-            return found
-        raise pickle.UnpicklingError(f"refused to load {module}.{name} from a saved session")
+        if (module, name) in _PICKLE_BUILTINS:
+            return super().find_class(module, name)
+        if _SessionUnpickler._allowed is None:
+            _SessionUnpickler._allowed = _session_classes()
+        found = _SessionUnpickler._allowed.get((module, name))
+        if found is None:
+            raise pickle.UnpicklingError(f"refused to load {module}.{name} from a saved session: it is not session data")
+        return found
 
 
 def _fill_new_fields(root) -> bool:
