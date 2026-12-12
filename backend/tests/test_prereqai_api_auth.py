@@ -59,11 +59,52 @@ def test_session_access_and_destructive_endpoints_are_protected(secured):
     assert accepted.status_code == 200 and accepted.json()["status"] == "success"
 
 
-def test_health_the_page_and_the_docs_stay_open(secured):
+DOCS = ("/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect")
+
+
+def test_health_and_the_page_stay_open(secured):
     assert client.get("/health").status_code == 200
     page = client.get("/")
     assert page.status_code == 200 and TOKEN not in page.text and "PREREQAI_API_TOKEN" in page.text
-    assert client.get("/docs").status_code == 200
+
+
+def test_the_schema_and_documentation_need_the_token_when_one_is_configured(secured):
+    for path in DOCS:
+        missing = client.get(path)
+        assert missing.status_code == 401 and missing.headers["www-authenticate"] == "Bearer", path
+        assert "/api/" not in missing.text and "paths" not in missing.text, path  # the refusal does not leak the schema
+        assert client.get(path, headers=bearer("wrong-token")).status_code == 403, path
+        assert client.get(path, headers={"Authorization": f"Basic {TOKEN}"}).status_code == 403, path
+    schema = client.get("/openapi.json", headers=bearer(TOKEN))
+    assert schema.status_code == 200 and "/api/profiles/{name}/consent" in schema.json()["paths"]
+    assert client.get("/docs", headers=bearer(TOKEN)).status_code == 200
+    assert client.get("/redoc", headers=bearer(TOKEN)).status_code == 200
+
+
+def test_a_second_rotation_token_also_opens_the_documentation(secured, monkeypatch):
+    monkeypatch.setenv("PREREQAI_API_TOKEN_NEXT", "next-token-VALUE-0815")
+    assert client.get("/openapi.json", headers=bearer("next-token-VALUE-0815")).status_code == 200
+    assert client.get("/openapi.json").status_code == 401
+
+
+def test_public_documentation_is_an_explicit_opt_in(secured, monkeypatch):
+    monkeypatch.setenv(api_auth.PUBLIC_DOCS_ENV, "1")
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert client.get(path).status_code == 200, path
+    assert client.get("/api/session").status_code == 401  # opening the documentation opens nothing else
+    monkeypatch.setenv(api_auth.PUBLIC_DOCS_ENV, "no")
+    assert client.get("/openapi.json").status_code == 401
+
+
+def test_without_a_token_the_documentation_stays_open_for_local_use(monkeypatch):
+    monkeypatch.delenv(api_auth.TOKEN_ENV, raising=False)
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert client.get(path).status_code == 200, path
+
+
+def test_a_lookalike_path_is_not_mistaken_for_the_documentation(secured):
+    assert api_auth.protected("/docs") and api_auth.protected("/docs/oauth2-redirect") and api_auth.protected("/openapi.json")
+    assert not api_auth.protected("/docsearch") and not api_auth.protected("/openapi.json.bak") and not api_auth.protected("/")
 
 
 def test_the_token_is_never_echoed_or_logged(secured, caplog):

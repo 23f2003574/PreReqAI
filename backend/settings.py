@@ -33,6 +33,7 @@ REGISTRY = (
     S("PREREQAI_AUTH_MAX_FAILURES", "int", "10", "Wrong tokens one client may send per lockout window before it is throttled.", "authentication", minimum=1),
     S("PREREQAI_AUTH_LOCKOUT_SECONDS", "float", "60", "Length of the wrong-token window.", "authentication", minimum=0),
     S("PREREQAI_AUTH_DIR", "path", "per-user temp folder", "Where the wrong-token counters shared by worker processes are kept.", "authentication"),
+    S("PREREQAI_PUBLIC_DOCS", "bool", "off", "Keep /openapi.json, /docs and /redoc open while a token is configured (off: they need the token too).", "authentication"),
     S("PREREQAI_TRUSTED_PROXY", "bool", "off", "Count clients by the last X-Forwarded-For entry (set it only behind one reverse proxy).", "network"),
     S("PREREQAI_TRUSTED_HOSTS", "list", "loopback names", "Extra Host header names (name or name:port) the server answers to.", "network"),
     S("PREREQAI_CORS_ORIGINS", "list", "none", "Browser origins allowed to call the API.", "network"),

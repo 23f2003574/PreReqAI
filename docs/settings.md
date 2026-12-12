@@ -14,6 +14,7 @@ Generated from `backend/settings.py` (`python -m backend.settings`); a test fail
 | `PREREQAI_AUTH_MAX_FAILURES` | int | 10 | Wrong tokens one client may send per lockout window before it is throttled. |
 | `PREREQAI_AUTH_LOCKOUT_SECONDS` | float | 60 | Length of the wrong-token window. |
 | `PREREQAI_AUTH_DIR` | path | per-user temp folder | Where the wrong-token counters shared by worker processes are kept. |
+| `PREREQAI_PUBLIC_DOCS` | bool | off | Keep /openapi.json, /docs and /redoc open while a token is configured (off: they need the token too). |
 
 ## Network
 

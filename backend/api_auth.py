@@ -2,8 +2,9 @@
 
 PreReqAI's server is built for the learner's own computer (see backend/security.py), where anything that can reach it can list, read and delete sessions and profiles. A deployment that must be
 reachable by others sets PREREQAI_API_TOKEN: every path under /api/ then needs `Authorization: Bearer <token>`. A request without the header gets 401 (with WWW-Authenticate), a request with a
-wrong token or another scheme gets 403, and the token is compared in constant time. Not protected: /health (a liveness probe), the page itself at / (it holds no data and asks the learner for the
-token), and the interactive documentation. With no token set nothing changes, so local use needs no setup; the server then logs a warning when it is asked to listen on a non-loopback address
+wrong token or another scheme gets 403, and the token is compared in constant time. Not protected: /health (a liveness probe) and the page itself at / (it holds no data and asks the learner for the
+token). The API schema and the interactive documentation (/openapi.json, /docs, /redoc) need the token too while one is configured, because the schema lists every endpoint, parameter and model of the
+deployment; PREREQAI_PUBLIC_DOCS=1 opts back into public documentation. With no token set nothing changes, so local use needs no setup; the server then logs a warning when it is asked to listen on a non-loopback address
 (`--host 0.0.0.0` or UVICORN_HOST), because that exposes every session unauthenticated. The token is never logged, echoed in a response or placed in an error message."""
 from typing import Any
 import contextlib
@@ -24,6 +25,20 @@ from backend.private_dir import private_dir
 
 TOKEN_ENV = "PREREQAI_API_TOKEN"
 PROTECTED_PREFIX = "/api/"
+PUBLIC_DOCS_ENV = "PREREQAI_PUBLIC_DOCS"
+DOC_PATHS = ("/openapi.json", "/docs", "/redoc")  # the schema and the two pages FastAPI serves from it (/docs/oauth2-redirect included)
+
+
+def public_docs():
+    """Whether PREREQAI_PUBLIC_DOCS asks for the schema and documentation to stay open while a token is configured (1, true, yes or on). Off by default: an authenticated deployment does not publish its API."""
+    return (os.environ.get(PUBLIC_DOCS_ENV) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def protected(path):
+    """Whether `path` needs the token when one is configured: everything under /api/, and the schema and documentation unless PREREQAI_PUBLIC_DOCS opens them."""
+    if path.startswith(PROTECTED_PREFIX):
+        return True
+    return not public_docs() and any(path == doc or path.startswith(doc + "/") for doc in DOC_PATHS)
 LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
 _log = logging.getLogger("prereqai.security")
 
@@ -284,11 +299,11 @@ class ApiTokenMiddleware:
     async def __call__(self, scope, receive, send):
         token = configured_tokens() or None
         registry = _registry_state() if scope["type"] == "http" else "off"
-        if scope["type"] == "http" and (named_tokens()[1] or registry == "broken") and scope["path"].startswith(PROTECTED_PREFIX) and scope["method"] != "OPTIONS":  # a broken PREREQAI_API_TOKENS serves nothing, whatever else is configured
+        if scope["type"] == "http" and (named_tokens()[1] or registry == "broken") and protected(scope["path"]) and scope["method"] != "OPTIONS":  # a broken PREREQAI_API_TOKENS serves nothing, whatever else is configured
             _event("auth_misconfigured", level=logging.ERROR)
             body = json.dumps({"status": "failure", "stage": "authentication", "detail": "This server requires authentication but its access-token configuration is not usable.", "hint": f"Fix {NAMED_ENV} (see the server log)."}).encode()
             return await self._send(send, 503, body)
-        if scope["type"] != "http" or not scope["path"].startswith(PROTECTED_PREFIX) or scope["method"] == "OPTIONS":
+        if scope["type"] != "http" or not protected(scope["path"]) or scope["method"] == "OPTIONS":
             return await self.app(scope, receive, send)
         if token is None and registry != "on":
             if auth_state() == "misconfigured":  # authentication was asked for (or a token was set) but there is none to check: nothing is served, rather than everything
