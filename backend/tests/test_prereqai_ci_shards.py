@@ -1,5 +1,6 @@
-"""The CI shards: a deterministic, balanced partition of the test files whose union is exactly the unsharded selection. Regenerate backend/tests/shard_weights.json from a run with
-`python -m pytest -m prereqai backend/tests -q -n 4 --dist loadfile --durations=0` summed per file (the file lists seconds per test file) after a large change; stale weights only unbalance the shards, never drop a test."""
+"""The CI shards: a deterministic, balanced partition of the test files whose union is exactly the unsharded selection. Regenerate backend/tests/shard_weights.json from a CI run after a large change: every shard job
+keeps its JUnit report (artifact junit-pyV-shardI) and prints it as `prereqai-measured` lines in its log; `python -m backend.ci_shards --record REPORT [REPORT ...]` takes the reports or the saved job logs and records
+each test's median. Stale weights only unbalance the shards, never drop a test."""
 import json
 from pathlib import Path
 
@@ -129,3 +130,118 @@ def test_unreadable_weights_fall_back_to_scheduling_by_test_count(tmp_path):
         assert loaded["tests"] == {} and set(loaded["files"]) <= {"b.py"}
         weights = ci_shards.effective_weights({**loaded["files"]}, {"a.py": 4, "b.py": 1})
         assert set(weights) == {"a.py", "b.py"} and sum(len(s) for s in ci_shards.assign(weights, 2)) == 2
+
+
+def junit(*cases):
+    rows = "".join(f'<testcase classname="backend.tests.{module}" name="{name}" time="{seconds}"/>' for module, name, seconds in cases)
+    return f"<testsuites><testsuite>{rows}</testsuite></testsuites>"
+
+
+def test_several_ci_reports_combine_by_the_median_of_each_test_whatever_their_order():
+    py310 = junit(("test_a", "test_1", 3.0), ("test_a", "test_2", 1.0), ("test_b.TestK", "test_slow", 50.0))
+    py312 = junit(("test_a", "test_1", 1.0), ("test_a", "test_2", 1.0), ("test_b.TestK", "test_slow", 70.0))
+    py314 = junit(("test_a", "test_1", 2.0), ("test_a", "test_2", 9.0), ("test_b.TestK", "test_slow", 90.0), ("test_c", "test_only_here", 4.0))
+    combined = ci_shards.combine([py310, py312, py314])
+    assert combined == ({"backend/tests/test_a.py": 3.0, "backend/tests/test_c.py": 4.0}, {"backend/tests/test_b.py::TestK::test_slow": 70.0})  # 2.0 + 1.0; the median, 70 s, makes the test heavy
+    assert ci_shards.combine([py314, py310, py312]) == ci_shards.combine([py312, py314, py310]) == combined
+    with pytest.raises(ValueError):
+        ci_shards.combine([])
+    with pytest.raises(ValueError):
+        ci_shards.combine([py310, "not xml"])
+
+
+def test_the_prediction_is_the_load_of_each_shard_and_the_max_over_min_ratio():
+    weights = {"a": 6.0, "b": 5.0, "c": 4.0, "d": 3.0}
+    shards = ci_shards.assign(weights, 2)
+    assert ci_shards.predict(weights, shards) == {"loads": [9.0, 9.0], "ratio": 1.0}
+    assert ci_shards.predict({"a": 1.0}, [["a"], []])["ratio"] is None
+
+
+def test_the_plan_makes_heavy_tests_their_own_unit_and_schedules_unmeasured_files_by_count():
+    recorded = {"files": {"backend/tests/test_a.py": 10.0}, "tests": {"backend/tests/test_a.py::test_slow": 80.0}}
+    nodes = ["backend/tests/test_a.py::test_1", "backend/tests/test_a.py::test_slow", "backend/tests/test_new.py::test_1", "backend/tests/test_new.py::test_2"]
+    shards, weights, counts, heavy = ci_shards.plan(nodes, recorded, 2)
+    assert counts == {"backend/tests/test_a.py": 1, "backend/tests/test_a.py::test_slow": 1, "backend/tests/test_new.py": 2}
+    assert weights["backend/tests/test_new.py"] == 20.0 and shards[0] == ["backend/tests/test_a.py::test_slow"]  # 2 tests x the median 10 s per test of the measured files
+
+
+def test_the_recorder_takes_every_shard_report_and_keeps_files_no_report_covered(tmp_path):
+    import subprocess
+    import sys
+
+    target = tmp_path / "w.json"
+    target.write_text(json.dumps({"format": "prereqai-shard-weights", "note": "n", "files": {"backend/tests/test_prereqai_ci_shards.py": 7.0, "backend/tests/test_prereqai_predictive.py": 5.0}, "tests": {}}), encoding="utf-8")
+    one, two = tmp_path / "junit-py3.10-shard1.xml", tmp_path / "junit-py3.12-shard1.xml"
+    one.write_text(junit(("test_prereqai_ci_shards", "test_x", 1.0)), encoding="utf-8")
+    two.write_text(junit(("test_prereqai_ci_shards", "test_x", 3.0)), encoding="utf-8")
+    done = subprocess.run([sys.executable, "-m", "backend.ci_shards", "--record", str(one), str(two), str(target)], capture_output=True, text=True, cwd=TESTS.parent.parent)
+    assert done.returncode == 0, done.stderr
+    written = json.loads(target.read_text(encoding="utf-8"))
+    assert written["files"] == {"backend/tests/test_prereqai_ci_shards.py": 2.0, "backend/tests/test_prereqai_predictive.py": 5.0} and written["note"] == "n"
+
+
+def test_a_ci_log_with_the_measured_lines_is_read_like_the_junit_report_it_came_from(tmp_path):
+    import subprocess
+    import sys
+
+    report = junit(("test_a", "test_1", 1.5), ("test_a", "test_2[x-1]", 2.0), ("test_b.TestK", "test_slow", 75.25), ("test_b", "test_fast", 0.5))
+    path = tmp_path / "junit.xml"
+    path.write_text(report, encoding="utf-8")
+    done = subprocess.run([sys.executable, "-m", "backend.ci_shards", "--measured", str(path)], capture_output=True, text=True, cwd=TESTS.parent.parent)
+    assert done.returncode == 0, done.stderr
+    lines = [line for line in done.stdout.splitlines() if line.startswith("prereqai-measured ")]
+    assert len(lines) == 2 and lines == ci_shards.measured_lines(report)
+    log = "\n".join(f"2026-12-13T10:00:0{n}.000Z {line}" for n, line in enumerate(done.stdout.splitlines()))  # as GitHub prints a step's output
+    assert ci_shards.cases(log) == ci_shards.cases(report) and ci_shards.measure(log) == ci_shards.measure(report)
+    assert ci_shards.combine([log, report]) == ci_shards.measure(report)
+
+
+def test_verify_reports_the_predicted_balance_and_the_unmeasured_files():
+    result = ci_shards.verify(["-m", "prereqai", *SUBSET], 3)
+    assert len(result["predicted"]["loads"]) == 3 and result["predicted"]["ratio"] >= 1.0
+    recorded = json.loads((TESTS / "shard_weights.json").read_text(encoding="utf-8"))
+    assert all(unit not in recorded["files"] for unit in result["unmeasured_units"])
+
+
+def test_the_full_selection_is_predicted_to_be_balanced_within_fifteen_percent():
+    recorded = ci_shards.load_recorded(TESTS / "shard_weights.json")
+    files = sorted(str(p.relative_to(TESTS.parent.parent)) for p in TESTS.glob("test_*.py"))
+    nodes = [f"{name}::t" for name in files if name in recorded["files"]] + list(recorded["tests"])
+    shards, weights, _, _ = ci_shards.plan(nodes, recorded, 3)
+    predicted = ci_shards.predict(weights, shards, ci_shards.CI_WORKERS)
+    assert predicted["ratio"] < 1.15, predicted  # a prediction from the recorded CI medians; whether CI realises it is measured by the next CI run, not here
+
+
+def test_a_shard_is_as_slow_as_its_busiest_worker_and_a_file_never_spans_two_workers():
+    weights = {"a.py": 4.0, "b.py": 4.0, "c.py::t1": 6.0, "c.py::t2": 6.0}
+    assert ci_shards.makespan(list(weights), weights, 1) == 20.0
+    assert ci_shards.makespan(list(weights), weights, 2) == 12.0  # c.py's two heavy tests run on one worker under --dist loadfile
+    assert ci_shards.makespan(["a.py"], weights, 4) == 4.0
+
+
+def test_heavy_tests_of_one_file_go_to_different_shards_when_the_workers_would_otherwise_wait_on_them():
+    weights = {"a.py": 60.0, "gate.py::t1": 50.0, "gate.py::t2": 50.0, "b.py": 40.0}
+    by_sum = ci_shards.assign(weights, 2, workers=1)
+    by_wall = ci_shards.assign(weights, 2, workers=4)
+    assert by_sum == [["a.py", "b.py"], ["gate.py::t1", "gate.py::t2"]] and ci_shards.predict(weights, by_sum, 4) == {"loads": [60.0, 100.0], "ratio": 1.667}  # equal sums, one worker waits 100 s
+    assert ci_shards.predict(weights, by_wall, 4) == {"loads": [60.0, 50.0], "ratio": 1.2}
+    assert all(sum(u.startswith("gate.py") for u in shard) == 1 for shard in by_wall)
+    assert sorted(u for shard in by_wall for u in shard) == sorted(weights) and ci_shards.assign(dict(reversed(list(weights.items()))), 2, workers=4) == by_wall
+
+
+def test_the_shard_summary_reaches_the_log_when_the_tests_run_in_parallel(tmp_path):
+    import subprocess
+    import sys
+
+    summary = tmp_path / "summary.md"
+    done = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", str(TESTS / "test_prereqai_ci_shards.py"), "-k", "ties_go", "-n", "2", "--shard", "1/1"],
+                          capture_output=True, text=True, cwd=TESTS.parent.parent, env={**__import__("os").environ, "GITHUB_STEP_SUMMARY": str(summary)})
+    assert done.returncode == 0, done.stdout[-600:]
+    assert "shard 1/1: 1 of 1 selected tests in 1 files" in done.stdout and "took None" not in done.stdout  # under xdist only the workers collect: the summary used to be lost
+    assert "### Shard 1/1" in summary.read_text(encoding="utf-8")
+
+
+def test_the_workflow_keeps_each_shards_junit_report_and_prints_its_measurements():
+    text = (TESTS.parent.parent / ".github" / "workflows" / "prereqai.yml").read_text(encoding="utf-8")
+    assert "--junitxml=junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}.xml" in text and "python -m backend.ci_shards --measured junit-py" in text
+    assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in text and "name: junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}" in text
