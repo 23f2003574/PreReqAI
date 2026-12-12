@@ -3,7 +3,11 @@
 A versioned, pseudonymous attempt log (`prereqai-attempt-log`, version 1) holds graded answers: {format, version, provenance, provenance_evidence, events: [{learner, concept, question_id, time, correct, confidence, answer_format}]}.
 `evaluate` replays each learner's answers per concept in time order (answers of unknown time keep their file order, before timed ones). Before each answer it predicts P(correct) from the ability posterior
 (backend/mastery_model.py `ability_posterior`) built ONLY from the earlier answers of that learner and concept, then scores the prediction and only then adds the answer: no future answer can reach an earlier prediction.
-Scores: log-loss and Brier against two baselines (always 0.5; the running base rate of earlier answers), and a reliability table with a 95% Wilson interval per bin.
+Scores: log-loss and Brier against two baselines (always 0.5; the running base rate of earlier answers), and a reliability table with a 95% Wilson interval per bin. Reliability bins start as BINS equal-width
+bins of the predicted probability; a bin with fewer than MIN_BIN_ANSWERS answers is merged with its neighbours, left to right, until it has enough (a short remainder joins the bin before it), and every
+reported bin states the answers it rests on. The expected calibration error (ECE) is the answer-weighted mean of |mean predicted - observed| over those merged bins, with a 95% percentile interval from
+BOOTSTRAP_RESAMPLES resamples of whole learners (their answers are not independent) under a fixed seed. Bins and the ECE are computed per provenance group: answers of real, synthetic and unknown sources are
+never pooled into one bin.
 Provenance: a log is `real` only when it says so AND carries non-empty `provenance_evidence` AND reaches MIN_REAL_LEARNERS learners and MIN_REAL_ANSWERS scored answers; otherwise it is reported as synthetic or unknown and the report
 says that nothing has been validated on real learners. With no log the evaluator runs on a SIMULATED log generated from known probabilities, which shows the harness recovers them, not that the model is right for people."""
 from typing import Any
@@ -20,6 +24,8 @@ from backend import mastery_model as mm
 
 FORMAT, VERSION = "prereqai-attempt-log", 1
 MIN_REAL_LEARNERS, MIN_REAL_ANSWERS, BINS, WINDOW = 30, 300, 10, 40
+MIN_BIN_ANSWERS = 20  # a reliability bin rests on at least this many answers: a bin of 1-5 answers says nothing about calibration (its 95% interval spans most of 0-1)
+BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED = 1000, 20261213  # the calibration-error interval: learners resampled with replacement, a fixed seed so the report is reproducible
 EPS = 1e-6
 _PROVENANCE = ("synthetic", "real", "unknown")
 ANSWER_FORMATS = ("choice", "text", "self_graded", "mixed", "unknown")
@@ -193,6 +199,11 @@ def _wilson(k, n, z=1.96):
 
 def predictions(events):
     """[(learner, concept, predicted P(correct), correct)] in replay order; every prediction uses only the earlier answers of its own learner and concept."""
+    return [row[:4] for row in _predictions(events)]
+
+
+def _predictions(events):
+    """predictions() with each row's source number (the `source` of a merged log's event, else 0) as a fifth item."""
     groups: dict[Any, Any] = {}
     for index, event in enumerate(events):
         groups.setdefault((event["learner"], event["concept"]), []).append((index, event))
@@ -204,7 +215,7 @@ def predictions(events):
             space = mm.answer_space(event["question_id"])
             guess, slip = mm.guess_slip(event.get("confidence", "medium"), mm.difficulty_of(event["question_id"]) or "Medium", space)
             ability = mm.ability_posterior(history[-WINDOW:])["mean"]  # the earlier answers only
-            scored.append((learner, concept, ability * (1 - slip) + (1 - ability) * guess, event["correct"]))
+            scored.append((learner, concept, ability * (1 - slip) + (1 - ability) * guess, event["correct"], int(event.get("source", 0) or 0)))
             history.append((event["correct"], *mm.guess_slip(event.get("confidence", "medium"), mm.difficulty_of(event["question_id"]) or "Medium", space, event["correct"]), 1.0))
     return scored
 
@@ -214,23 +225,81 @@ def _scores(pairs):
     return {"answers": n, "log_loss": -sum(log(max(EPS, min(1 - EPS, p if ok else 1 - p))) for p, ok in pairs) / n, "brier": sum((p - ok) ** 2 for p, ok in pairs) / n}
 
 
+def _merged_bins(pairs, bins, minimum):
+    """[(first, last, members)]: equal-width bins of the predicted probability merged left to right until each holds `minimum` answers; a short remainder joins the bin before it. Empty bins at the start are skipped."""
+    groups: list[Any] = []
+    start: int | None = None
+    members: list[Any] = []
+    for b in range(bins):
+        part = [(p, ok) for p, ok in pairs if min(bins - 1, int(p * bins)) == b]
+        if part and start is None:
+            start = b
+        members = members + part
+        if len(members) >= minimum:
+            groups.append((start, b, members))
+            start, members = None, []
+    if members and groups:  # the remainder is too small: it joins the last full bin
+        first, _, previous = groups.pop()
+        groups.append((first, bins - 1, previous + members))
+    return groups
+
+
+def reliability_bins(pairs, bins=BINS, minimum=MIN_BIN_ANSWERS):
+    """The reliability table of [(predicted, correct)] over the merged bins (see `_merged_bins`). Each bin: its range, `answers` (its effective sample size), mean predicted, observed share and a 95% Wilson interval.
+    [] when all the answers together are fewer than `minimum`: no bin would mean anything."""
+    if len(pairs) < minimum:
+        return []
+    table = []
+    for first, last, items in _merged_bins(pairs, bins, minimum):
+        k = sum(ok for _, ok in items)
+        table.append({"bin": f"{first / bins:.1f}-{(last + 1) / bins:.1f}", "answers": len(items), "mean_predicted": round(sum(p for p, _ in items) / len(items), 3), "observed": round(k / len(items), 3),
+                      "observed_95_interval": [round(x, 3) for x in _wilson(k, len(items))]})
+    return table
+
+
+def expected_calibration_error(pairs, bins=BINS, minimum=MIN_BIN_ANSWERS):
+    """The answer-weighted mean of |mean predicted - observed| over the merged reliability bins (unrounded); None when there are too few answers for one bin."""
+    if len(pairs) < minimum:
+        return None
+    total = len(pairs)
+    return sum(len(items) / total * abs(sum(p for p, _ in items) / len(items) - sum(ok for _, ok in items) / len(items)) for _, _, items in _merged_bins(pairs, bins, minimum))
+
+
+def calibration(rows, resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRAP_SEED):
+    """{"ece", "ece_95_interval", "answers", "learners", "min_bin_answers", "binning", "resamples", "seed"} for [(learner, concept, predicted, correct, ...)]. The interval resamples whole learners with replacement (a learner's
+    answers are correlated); with fewer than two learners or too few answers it is None."""
+    pairs = [(row[2], row[3]) for row in rows]
+    by_learner: dict[Any, list[Any]] = {}
+    for row in rows:
+        by_learner.setdefault(row[0], []).append((row[2], row[3]))
+    ece = expected_calibration_error(pairs)
+    interval = None
+    if ece is not None and len(by_learner) >= 2:
+        rng, learners, values = random.Random(seed), sorted(by_learner, key=str), []
+        for _ in range(resamples):
+            sample = [pair for _ in learners for pair in by_learner[rng.choice(learners)]]
+            value = expected_calibration_error(sample)
+            if value is not None:
+                values.append(value)
+        values.sort()
+        if values:
+            interval = [round(values[int(0.025 * (len(values) - 1))], 4), round(values[int(0.975 * (len(values) - 1))], 4)]
+    return {"ece": None if ece is None else round(ece, 4), "ece_95_interval": interval, "answers": len(pairs), "learners": len(by_learner), "min_bin_answers": MIN_BIN_ANSWERS,
+            "binning": f"{BINS} equal-width bins of the predicted probability, merged left to right until each has {MIN_BIN_ANSWERS}+ answers; ECE weights each bin by its answers",
+            "resamples": resamples if interval else 0, "seed": seed}
+
+
 def evaluate(log_):
     """The predictive report of an attempt log; LogError for a malformed one."""
     events = validate(log_)
-    scored = predictions(events)
+    rows = _predictions(events)
+    scored = [row[:4] for row in rows]
     pairs = [(p, ok) for _, _, p, ok in scored]
     learners = len({s[0] for s in scored})
     base, seen_ok, seen_n = [], 0, 0
     for _, ok in pairs:
         base.append((seen_ok / seen_n if seen_n else 0.5, ok))
         seen_ok, seen_n = seen_ok + ok, seen_n + 1
-    bins = []
-    for b in range(BINS):
-        members = [(p, ok) for p, ok in pairs if min(BINS - 1, int(p * BINS)) == b]
-        if members:
-            k = sum(ok for _, ok in members)
-            bins.append({"bin": f"{b / BINS:.1f}-{(b + 1) / BINS:.1f}", "answers": len(members), "mean_predicted": round(sum(p for p, _ in members) / len(members), 3), "observed": round(k / len(members), 3),
-                         "observed_95_interval": [round(x, 3) for x in _wilson(k, len(members))]})
     sources = log_.get("sources")
     if not isinstance(sources, list) or not sources:
         sources = [{"provenance": log_.get("provenance"), "provenance_evidence": log_.get("provenance_evidence"), "consent": log_.get("consent"), "learners": learners, "answers": len(pairs)}]
@@ -244,6 +313,12 @@ def evaluate(log_):
         entry["sources"] += 1
         entry["learners"] += int(source.get("learners", 0))
         entry["answers"] += int(source.get("answers", 0))
+    kind_of = {number: kind for number, kind in enumerate(kinds)}
+    by_kind: dict[str, list[Any]] = {}
+    for row in rows:  # a source number a log does not list is of unknown provenance
+        by_kind.setdefault(kind_of.get(row[4], "unknown"), []).append(row)
+    calibration_by_provenance = {kind: {"reliability": reliability_bins([(r[2], r[3]) for r in group]), "calibration": calibration(group)} for kind, group in sorted(by_kind.items())}
+    single = next(iter(calibration_by_provenance.values())) if len(calibration_by_provenance) == 1 else {"reliability": [], "calibration": None}  # mixed provenance: no pooled table
     claimed = kinds[0] if len(set(kinds)) == 1 else "mixed"
     # conservative: real only when EVERY contributing log is real with evidence, and the whole reaches the size floors
     real = set(kinds) == {"real"} and learners >= MIN_REAL_LEARNERS and len(pairs) >= MIN_REAL_ANSWERS
@@ -251,7 +326,8 @@ def evaluate(log_):
     note = "Scores on real learners." if real else ("SIMULATED answers: this shows the harness works, not that the model predicts people." if label == "synthetic" else
                                                     f"Provenance is not validated real-learner data (claimed {claimed!r}; every input log needs real provenance evidence, and the whole needs {MIN_REAL_LEARNERS}+ learners and {MIN_REAL_ANSWERS}+ answers): nothing here validates the model on real learners.")
     return {"format": "prereqai-predictive-report", "version": VERSION, "provenance": label, "validated_on_real_learners": real, "note": note, "learners": learners, "by_provenance": by_provenance, "model": scored and _scores(pairs),
-            "baseline_half": _scores([(0.5, ok) for _, ok in pairs]), "baseline_running_rate": _scores([(min(1 - EPS, max(EPS, p)), ok) for p, ok in base]), "reliability": bins}
+            "baseline_half": _scores([(0.5, ok) for _, ok in pairs]), "baseline_running_rate": _scores([(min(1 - EPS, max(EPS, p)), ok) for p, ok in base]), "reliability": single["reliability"], "calibration": single["calibration"],
+            "by_provenance_calibration": calibration_by_provenance}
 
 
 def merge(logs):
@@ -263,7 +339,7 @@ def merge(logs):
         shared = (item.get("export") or {}).get("key_id")
         prefix = f"key-{shared}" if shared else str(number)
         for e in found:
-            event = {**e, "learner": f"{prefix}:{e['learner']}"}
+            event = {**e, "learner": f"{prefix}:{e['learner']}", "source": number}  # which source the answer came from: calibration is reported per provenance, never pooled
             identity = (event["learner"], event["question_id"], event.get("time"), event["correct"], event.get("confidence"))
             if shared and event.get("time") is not None and identity in seen:
                 continue  # the same answer exported twice
@@ -290,5 +366,9 @@ def render(report):
     lines = [f"predictive validation: {report['provenance'].upper()} answers, {report['learners']} learners, {m['answers']} scored answers", report["note"],
              f"  model        log-loss {m['log_loss']:.3f}  Brier {m['brier']:.3f}", f"  always 0.5   log-loss {b['log_loss']:.3f}  Brier {b['brier']:.3f}",
              f"  running rate log-loss {report['baseline_running_rate']['log_loss']:.3f}  Brier {report['baseline_running_rate']['brier']:.3f}"]
-    lines += [f"  {r['bin']}: predicted {r['mean_predicted']:.2f}, observed {r['observed']:.2f} {r['observed_95_interval']} (n={r['answers']})" for r in report["reliability"]]
+    for kind, part in report.get("by_provenance_calibration", {}).items():
+        c = part["calibration"]
+        ece = "too few answers for a bin" if c["ece"] is None else f"ECE {c['ece']:.3f}" + (f" (95% interval {c['ece_95_interval'][0]:.3f}-{c['ece_95_interval'][1]:.3f}, {c['resamples']} learner resamples)" if c["ece_95_interval"] else " (no interval: fewer than two learners)")
+        lines.append(f"  calibration on {kind.upper()} answers ({c['answers']} answers, {c['learners']} learners): {ece}; bins of {c['min_bin_answers']}+ answers")
+        lines += [f"    {r['bin']}: predicted {r['mean_predicted']:.2f}, observed {r['observed']:.2f} {r['observed_95_interval']} (n={r['answers']})" for r in part["reliability"]]
     return "\n".join(lines)
