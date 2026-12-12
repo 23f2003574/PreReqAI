@@ -6,7 +6,7 @@ compatible. Failures share `FailureEnvelope` (backend/api/workflow_result.py).
 Regenerate the snapshot after an intended API change with: python -m backend.openapi_contract"""
 from typing import Annotated, Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SuccessEnvelope(BaseModel):
@@ -270,10 +270,71 @@ Profiles = _model("ProfilesResponse", "The learner profiles this server keeps.",
 Profile = _model("ProfileResponse", "One learner profile: what the learner knows, has studied and answered.", name=(str, ...), known=(Optional[list[str]], None), studied=(Optional[list[str]], None), schema_version=(Optional[int], None))
 ProfileExport = _model("ProfileExportResponse", "A learner profile as an importable document (it carries no profile name: the importer chooses one).", format=(Optional[str], None), schema_version=(Optional[int], None),
                       known=(Optional[list[str]], None), studied=(Optional[list[str]], None))
-AttemptLogExport = _model("AttemptLogExportResponse", "A learner's graded answers as a pseudonymised prereqai-attempt-log (version 1): pseudonymised, not anonymous.", format=(Optional[str], None), version=(Optional[int], None),
-                         provenance=(Optional[str], None), provenance_evidence=(Optional[str], None), events=(Optional[list[dict]], None), export=(Optional[dict], None))
-Trajectory = _model("MasteryTrajectoryResponse", "A learner's mastery progression per concept: the estimate (ability, with its 90% interval) after each dated assessed answer; sparse or undated histories are said so.", profile=(str, ...), concepts=(list[dict], Field(default_factory=list)))
-LearnerConsent = _model("LearnerConsentResponse", "A learner's recorded consent to research export of their attempts (state none, granted, revoked, expired or invalid; valid only when granted).", state=(str, ...), valid=(bool, False))
+class AttemptLogEvent(_Open):
+    """One graded answer of an attempt log, as backend/prereqai_eval/predictive.py reads it."""
+
+    learner: str = Field(description="a keyed pseudonym, not the profile name")
+    concept: str
+    question_id: str
+    time: Optional[str] = Field(default=None, description="ISO 8601; null when the answer was saved without a time")
+    correct: bool
+    confidence: Optional[Literal["low", "medium", "high"]] = None
+    answer_format: Literal["choice", "text", "self_graded", "mixed", "unknown"] = "choice"
+
+
+Probability = Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class TrajectoryPoint(_Open):
+    """The estimate after one dated assessed answer: observed (`correct`) and estimated (`p` with its 90% interval) kept apart."""
+
+    time: str = Field(description="when the answer was given, ISO 8601 UTC")
+    answers: int = Field(ge=1, description="assessed answers up to and including this one")
+    correct: bool
+    p: Probability
+    low: Probability
+    high: Probability
+    mastered: bool
+
+
+class TrajectoryConcept(_Open):
+    """One concept's progression; `history` is none (no assessed answer), sparse (fewer than 3 dated answers: no trend) or ok."""
+
+    concept: str
+    quantity: Literal["ability"] = "ability"
+    interval: float = 0.9
+    answers: int = Field(ge=0)
+    undated_answers: int = Field(default=0, ge=0)
+    history: Literal["none", "sparse", "ok"]
+    points: list[TrajectoryPoint] = Field(default_factory=list)
+
+
+AttemptLogExport = _model("AttemptLogExportResponse", "A learner's graded answers as a pseudonymised prereqai-attempt-log (version 1): pseudonymised, not anonymous.", format=(Literal["prereqai-attempt-log"], ...), version=(Literal[1], ...),
+                         provenance=(Literal["real", "synthetic", "unknown"], ...), provenance_evidence=(Optional[str], None), events=(list[AttemptLogEvent], ...), export=(Optional[dict], None))
+Trajectory = _model("MasteryTrajectoryResponse", "A learner's mastery progression per concept: the estimate (ability, with its 90% interval) after each dated assessed answer; sparse or undated histories are said so.", profile=(str, ...), concepts=(list[TrajectoryConcept], Field(default_factory=list)))
+
+
+class LearnerConsentResponse(SuccessEnvelope):
+    """A learner's recorded consent to research export of their attempts (state none, granted, revoked, expired or invalid; valid only when granted)."""
+
+    state: Literal["none", "granted", "revoked", "expired", "invalid"]
+    valid: bool = False
+    learner: Optional[str] = None
+    purpose: Optional[Literal["attempt-log-export"]] = None
+    statement: Optional[str] = None
+    granted_at: Optional[str] = Field(default=None, description="ISO 8601")
+    expires_at: Optional[str] = Field(default=None, description="ISO 8601; null for no end date")
+    revoked_at: Optional[str] = Field(default=None, description="ISO 8601; set once consent is withdrawn")
+    reason: Optional[str] = Field(default=None, description="why an invalid record is not valid")
+
+    @model_validator(mode="after")
+    def _valid_only_when_granted(self):
+        if self.valid != (self.state == "granted"):
+            raise ValueError("valid must be true exactly when the state is granted")
+        return self
+
+
+LearnerConsent = LearnerConsentResponse
 ProfileDeleted = _model("ProfileDeletedResponse", "A learner profile was deleted.", name=(str, ...), deleted=(bool, True))
 Review = _model("ReviewResponse", "Spaced review: the due queue, a question, a graded answer or the schedule.", profile=(str, ...), question_id=(Optional[str], None), due=(Optional[list[ReviewItem]], None), upcoming=(Optional[list[ReviewItem]], None), next_review=(Optional[str], None))
 Curriculum = _model("CurriculumResponse", "A combined plan for several analyses.", papers=(list[CurriculumPaper], Field(default_factory=list)), citations=(Optional[dict[str, list[Any]]], None))

@@ -298,25 +298,89 @@
         "title": "AnalysisResponse",
         "type": "object"
       },
-      "AttemptLogExportResponse": {
+      "AttemptLogEvent": {
         "additionalProperties": true,
-        "description": "A learner's graded answers as a pseudonymised prereqai-attempt-log (version 1): pseudonymised, not anonymous.",
+        "description": "One graded answer of an attempt log, as backend/prereqai_eval/predictive.py reads it.",
         "properties": {
-          "events": {
+          "answer_format": {
+            "default": "choice",
+            "enum": [
+              "choice",
+              "text",
+              "self_graded",
+              "mixed",
+              "unknown"
+            ],
+            "title": "Answer Format",
+            "type": "string"
+          },
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "confidence": {
             "anyOf": [
               {
-                "items": {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
-                "type": "array"
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "title": "Events"
+            "title": "Confidence"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "boolean"
+          },
+          "learner": {
+            "description": "a keyed pseudonym, not the profile name",
+            "title": "Learner",
+            "type": "string"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "string"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO 8601; null when the answer was saved without a time",
+            "title": "Time"
+          }
+        },
+        "required": [
+          "learner",
+          "concept",
+          "question_id",
+          "correct"
+        ],
+        "title": "AttemptLogEvent",
+        "type": "object"
+      },
+      "AttemptLogExportResponse": {
+        "additionalProperties": true,
+        "description": "A learner's graded answers as a pseudonymised prereqai-attempt-log (version 1): pseudonymised, not anonymous.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptLogEvent"
+            },
+            "title": "Events",
+            "type": "array"
           },
           "export": {
             "anyOf": [
@@ -345,28 +409,18 @@
             "title": "Feature"
           },
           "format": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Format"
+            "const": "prereqai-attempt-log",
+            "title": "Format",
+            "type": "string"
           },
           "provenance": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "real",
+              "synthetic",
+              "unknown"
             ],
-            "default": null,
-            "title": "Provenance"
+            "title": "Provenance",
+            "type": "string"
           },
           "provenance_evidence": {
             "anyOf": [
@@ -399,16 +453,9 @@
             "type": "string"
           },
           "version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Version"
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
           },
           "warnings": {
             "items": {
@@ -418,6 +465,12 @@
             "type": "array"
           }
         },
+        "required": [
+          "format",
+          "version",
+          "provenance",
+          "events"
+        ],
         "title": "AttemptLogExportResponse",
         "type": "object"
       },
@@ -1319,6 +1372,19 @@
         "additionalProperties": true,
         "description": "A learner's recorded consent to research export of their attempts (state none, granted, revoked, expired or invalid; valid only when granted).",
         "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO 8601; null for no end date",
+            "title": "Expires At"
+          },
           "feature": {
             "anyOf": [
               {
@@ -1331,6 +1397,70 @@
             "default": null,
             "description": "The feature that answered, e.g. Spaced Review",
             "title": "Feature"
+          },
+          "granted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO 8601",
+            "title": "Granted At"
+          },
+          "learner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Learner"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "const": "attempt-log-export",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Purpose"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "why an invalid record is not valid",
+            "title": "Reason"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO 8601; set once consent is withdrawn",
+            "title": "Revoked At"
           },
           "stage": {
             "anyOf": [
@@ -1345,8 +1475,27 @@
             "title": "Stage"
           },
           "state": {
+            "enum": [
+              "none",
+              "granted",
+              "revoked",
+              "expired",
+              "invalid"
+            ],
             "title": "State",
             "type": "string"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Statement"
           },
           "status": {
             "const": "success",
@@ -1379,8 +1528,7 @@
         "properties": {
           "concepts": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/TrajectoryConcept"
             },
             "title": "Concepts",
             "type": "array"
@@ -3848,6 +3996,115 @@
           "concept"
         ],
         "title": "Topic",
+        "type": "object"
+      },
+      "TrajectoryConcept": {
+        "additionalProperties": true,
+        "description": "One concept's progression; `history` is none (no assessed answer), sparse (fewer than 3 dated answers: no trend) or ok.",
+        "properties": {
+          "answers": {
+            "minimum": 0,
+            "title": "Answers",
+            "type": "integer"
+          },
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "history": {
+            "enum": [
+              "none",
+              "sparse",
+              "ok"
+            ],
+            "title": "History",
+            "type": "string"
+          },
+          "interval": {
+            "default": 0.9,
+            "title": "Interval",
+            "type": "number"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TrajectoryPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "quantity": {
+            "const": "ability",
+            "default": "ability",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "undated_answers": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Undated Answers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "concept",
+          "answers",
+          "history"
+        ],
+        "title": "TrajectoryConcept",
+        "type": "object"
+      },
+      "TrajectoryPoint": {
+        "additionalProperties": true,
+        "description": "The estimate after one dated assessed answer: observed (`correct`) and estimated (`p` with its 90% interval) kept apart.",
+        "properties": {
+          "answers": {
+            "description": "assessed answers up to and including this one",
+            "minimum": 1,
+            "title": "Answers",
+            "type": "integer"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "boolean"
+          },
+          "high": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "High",
+            "type": "number"
+          },
+          "low": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Low",
+            "type": "number"
+          },
+          "mastered": {
+            "title": "Mastered",
+            "type": "boolean"
+          },
+          "p": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P",
+            "type": "number"
+          },
+          "time": {
+            "description": "when the answer was given, ISO 8601 UTC",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "answers",
+          "correct",
+          "p",
+          "low",
+          "high",
+          "mastered"
+        ],
+        "title": "TrajectoryPoint",
         "type": "object"
       },
       "TreeNode": {
