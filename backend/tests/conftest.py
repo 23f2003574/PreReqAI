@@ -219,6 +219,9 @@ class _ShardPlugin:
 
 def pytest_configure(config):
     config.pluginmanager.register(_ShardPlugin(), "prereqai-shard")
+    if config.getoption("--shard", None) and hasattr(config.option, "loadscopereorder"):
+        # pytest-xdist reorders the files by test count unless told not to, which starts a file of one twenty-minute test last; with --shard the files are already in the order that balances the workers
+        config.option.loadscopereorder = False
 
 
 def _apply_shard(config, items):
@@ -226,15 +229,17 @@ def _apply_shard(config, items):
     if not config.getoption("--shard"):
         return
     index, count, counts, shards, weights, heavy = _shard_plan(config, items)
+    from backend import ci_shards
+
     mine = set(shards[index - 1])
-    kept = [item for item in items if _unit(item.nodeid, heavy) in mine]
+    rank = {name: n for n, name in enumerate(ci_shards.run_order(shards[index - 1], weights))}
+    kept = sorted((item for item in items if _unit(item.nodeid, heavy) in mine), key=lambda item: rank[item.nodeid.split("::")[0]])  # costliest file first; stable, so a file's tests keep their order
     dropped = [item for item in items if _unit(item.nodeid, heavy) not in mine]
     if dropped:
         config.hook.pytest_deselected(items=dropped)
     items[:] = kept
-    from backend import ci_shards
-
-    wall = lambda units: round(ci_shards.makespan(units, weights, ci_shards.CI_WORKERS), 1)  # noqa: E731  (the busiest of the CI workers, not the sum)
+    overhead = ci_shards.load_recorded(Path(__file__).parent / "shard_weights.json").get("overhead")
+    wall = lambda units: round(ci_shards.wall(units, weights, counts, ci_shards.CI_WORKERS, overhead), 1)  # noqa: E731  (the files dispatched to the CI workers as pytest-xdist does, plus the fitted overhead)
     config._prereqai_shard = {"shard": f"{index}/{count}", "files": len(mine), "tests": len(kept), "selected_total": len(kept) + len(dropped), "estimated_seconds": wall(shards[index - 1]),
                               "all_shards": [{"shard": i + 1, "files": len(files), "tests": sum(counts[f] for f in files), "estimated_seconds": wall(files)} for i, files in enumerate(shards)]}
 
@@ -247,7 +252,7 @@ def _report_shard(terminalreporter, config, started):
     import time
 
     seconds = round(time.time() - started, 1)
-    line = f"shard {info['shard']}: {info['tests']} of {info['selected_total']} selected tests in {info['files']} files, estimated {info['estimated_seconds']}s, took {seconds}s"
+    line = f"shard {info['shard']}: {info['tests']} of {info['selected_total']} selected tests in {info['files']} files, estimated {info['estimated_seconds']}s, took {seconds}s (files longest first)"  # backend.ci_shards.observed reads this line
     terminalreporter.write_sep("=", line)
     target = os.environ.get("GITHUB_STEP_SUMMARY")
     if target:
