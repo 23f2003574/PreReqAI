@@ -235,4 +235,7 @@ def delete_profile(name: str, confirm: bool = False):
         return failure_response(404, "profiles", f"There is no profile named {name!r}.")
     path.unlink()
     learner_consent.erase(path.parent, path.stem)  # a deleted learner's consent record goes with the profile
+    from backend import review_servings
+
+    review_servings.erase(path.parent, path.stem)  # and so do its open review servings
     return success_body("Learner Profile", "profile", name=name, deleted=True)

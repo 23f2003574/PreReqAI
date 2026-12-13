@@ -15,14 +15,14 @@ def post(url, path, body, method="POST"):
 
 
 def answer(url, question_id, concept, profile, right=True):
-    from backend.tutor import diagnostic, quiz_session
+    from backend.tutor import quiz_session
 
     _, _, item = quiz_session._lookup(question_id)
     post(url, "/api/review/grade", {"question_id": question_id, "concept": concept, "grade": "good", "profile": profile})
-    entry = json.load(urllib.request.urlopen(f"{url}/api/profiles/{profile}/export", timeout=20))["quiz"][question_id]
-    options = diagnostic.order_for_attempt(question_id, entry.get("graded_attempts", 0) + entry.get("attempts", 0))
+    served = json.load(urllib.request.urlopen(f"{url}/api/review/question?question_id={question_id}&profile={profile}", timeout=20))  # each serving takes one answer
+    options = served["options"]
     index = options.index(item["answer"]) if right else next(i for i, o in enumerate(options) if o != item["answer"])
-    post(url, "/api/review/answer", {"question_id": question_id, "choice": index, "confidence": "medium", "profile": profile})
+    post(url, "/api/review/answer", {"question_id": question_id, "choice": index, "confidence": "medium", "profile": profile, "serving": served["serving"]})
 
 
 @pytest.fixture
@@ -46,8 +46,14 @@ def open_trajectory(browser, url, profile, color_scheme="light"):  # noqa: F811
     return context, page
 
 
-def test_several_dated_answers_show_a_chart_and_a_table_that_separate_observed_from_estimated(browser, lone):
-    for number in (1, 2, 3, 1):
+def test_several_dated_answers_show_a_chart_and_a_table_that_separate_observed_from_estimated(browser, lone, tmp_path):
+    from datetime import timedelta
+
+    from backend import learner_profile, spaced_review
+
+    earlier = spaced_review.now() - timedelta(days=2)  # an answer two days ago: answering Softmax:1 again a moment after its answer was shown would be practice, not evidence
+    learner_profile.record_quiz(tmp_path / "profiles" / "learner.json", "Softmax:1", "Softmax", "knew", moment=earlier, graded={"correct": True, "confidence": "medium", "answer_format": "choice"})
+    for number in (1, 2, 3):
         answer(lone, f"Softmax:{number}", "Softmax", "learner")
     answer(lone, "Attention:1", "Attention", "learner", right=False)
     context, page = open_trajectory(browser, lone, "learner")

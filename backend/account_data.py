@@ -88,6 +88,9 @@ def erase_data():
         from backend import learner_consent
 
         learner_consent.erase(folder)  # consent records are erased with the learner's data
+        from backend import review_servings
+
+        review_servings.erase(folder)  # open review servings too
     path = custom_concepts.store_path()
     if path is not None and path.is_file():
         counts["custom_concepts"] = _unlink_all([path])

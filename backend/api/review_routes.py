@@ -38,7 +38,8 @@ def derive_grade(correct, confidence):
 @router.get("/question")
 def review_question(question_id: str, profile: str | None = None):
     """A question the profile holds, served for review with its answer options (and without the answer) in an order that changes with each serving, so it cannot be answered by where the right option stood. The answer is checked by
-    the server (POST /api/review/answer), never by the learner."""
+    the server (POST /api/review/answer), never by the learner. Each call opens a serving (`serving`, see backend/review_servings.py) that takes exactly one answer; `graded` is False when the question's
+    answer was shown less than REVEAL_HOURS ago, so a reply now would be checked but not recorded."""
     from backend.tutor import diagnostic, quiz_session
 
     path = _profile_path(profile)
@@ -54,9 +55,16 @@ def review_question(question_id: str, profile: str | None = None):
         return failure_response(404, "review", str(error), hint="Use a question_id from GET /api/review.")
     if entry is None:
         return failure_response(404, "review", f"The profile has no question {question_id!r}.", hint="Review the questions listed by GET /api/review.")
+    from backend import review_servings, spaced_review
+
     options = diagnostic.order_for_attempt(quiz_session.question_id(concept, number), entry.get("graded_attempts", 0) + entry.get("attempts", 0))
+    moment = spaced_review.now()
+    try:
+        serving = review_servings.open_serving(path.parent, path.stem, question_id, options, moment)
+    except OSError as error:
+        return failure_response(500, "review", f"The review could not be opened ({getattr(error, 'strerror', None) or error}).")
     return success_body("Spaced Review", "review", profile=path.stem, question_id=question_id, concept=concept, difficulty=item["difficulty"], question=item["question"], options=options,
-                        confidence_levels=list(diagnostic.CONFIDENCE), graded=True)
+                        confidence_levels=list(diagnostic.CONFIDENCE), graded=not review_servings.revealed_recently(entry, moment), serving=serving)
 
 
 class ReviewAnswer(StrictRequest):
@@ -64,12 +72,15 @@ class ReviewAnswer(StrictRequest):
     choice: int
     confidence: str
     profile: str | None = None
+    serving: str | None = None  # the `serving` of GET /api/review/question; optional, but when sent it must name the open serving
 
 
 @router.post("/answer")
 def answer_review(body: ReviewAnswer):
     """Grade a review answer on the server (the option picked against the question's answer) and record it with its confidence as objectively graded evidence: it enters the mastery estimate, restarts the forgetting clock and sets the
-    next review time from the grade it earns (again, hard, good or easy; see derive_grade)."""
+    next review time from the grade it earns (again, hard, good or easy; see derive_grade). One answer per serving: the question must have been fetched (GET /api/review/question) and not yet answered since,
+    else 409 and nothing changes. A question whose answer was shown less than review_servings.REVEAL_HOURS (12) ago is checked and explained (`evidence` "practice", `recorded` False) but not recorded: neither
+    the mastery estimate nor the schedule moves, so re-answering right after seeing the answer can neither raise mastery nor push the next review away."""
     from backend.tutor import diagnostic, quiz_session
 
     path = _profile_path(body.profile)
@@ -87,21 +98,35 @@ def answer_review(body: ReviewAnswer):
         return failure_response(404, "review", str(error), hint="Use a question_id from GET /api/review.")
     if entry is None:
         return failure_response(404, "review", f"The profile has no question {body.question_id!r}.", hint="Review the questions listed by GET /api/review.")
-    options = diagnostic.order_for_attempt(quiz_session.question_id(concept, number), entry.get("graded_attempts", 0) + entry.get("attempts", 0))
-    if isinstance(body.choice, bool) or not 0 <= body.choice < len(options):
+    from backend import review_servings, spaced_review
+
+    shown = len(diagnostic.order_for_attempt(quiz_session.question_id(concept, number), entry.get("graded_attempts", 0) + entry.get("attempts", 0)))
+    if isinstance(body.choice, bool) or not 0 <= body.choice < shown:
+        return failure_response(422, "review", f"choice must be a number from 0 to {shown - 1}, the position of the option picked.", hint="Send the index of one of the served options.")
+    moment = spaced_review.now()
+    serving = review_servings.take(path.parent, path.stem, body.question_id, body.serving, moment)
+    if serving is None:
+        return failure_response(409, "review", "This question has no open serving: it was already answered, never fetched, or fetched too long ago.",
+                                hint="Fetch it again with GET /api/review/question; each serving takes one answer.")
+    options = serving["options"]
+    if not 0 <= body.choice < len(options):
         return failure_response(422, "review", f"choice must be a number from 0 to {len(options) - 1}, the position of the option picked.", hint="Send the index of one of the served options.")
     correct = options[body.choice] == item["answer"]
     graded = {"correct": correct, "confidence": body.confidence, "answer_format": "choice"}
     if not correct and (origin := diagnostic.option_origin(options[body.choice], concept)):
         graded["confused_with"] = origin
     grade = derive_grade(correct, body.confidence)
-    try:
-        updated = learner_profile.record_review(path, body.question_id, concept, grade, difficulty=item["difficulty"], graded=graded)
-    except (learner_profile.ProfileError, OSError) as error:
-        return failure_response(422, "review", str(error), hint="Review a question the profile knows.")
     from backend.tutor.quiz_bank import QUIZ_EXPLANATIONS
 
-    return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, correct=correct, confidence=body.confidence, answer=item["answer"], grade=grade, evidence="assessed",
+    if review_servings.revealed_recently(entry, moment):
+        return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, correct=correct, confidence=body.confidence, answer=item["answer"], grade=grade, evidence="practice", recorded=False,
+                            explanation=QUIZ_EXPLANATIONS.get((concept, item["question"]), ""), calibration=diagnostic.calibration_note(correct, body.confidence), next_review=entry["due"], interval_hours=entry["interval_hours"],
+                            note=f"The answer to this question was shown less than {review_servings.REVEAL_HOURS:.0f} hours ago, so this reply was checked but not recorded.")
+    try:
+        updated = learner_profile.record_review(path, body.question_id, concept, grade, moment=moment, difficulty=item["difficulty"], graded=graded)
+    except (learner_profile.ProfileError, OSError) as error:
+        return failure_response(422, "review", str(error), hint="Review a question the profile knows.")
+    return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, correct=correct, confidence=body.confidence, answer=item["answer"], grade=grade, evidence="assessed", recorded=True,
                         explanation=QUIZ_EXPLANATIONS.get((concept, item["question"]), ""), calibration=diagnostic.calibration_note(correct, body.confidence), next_review=updated["due"], interval_hours=updated["interval_hours"])
 
 

@@ -1340,13 +1340,15 @@ async function loadReviews() {
     fill("reviewList", box);
   } catch (e) { showStatus("error", "Could not reach the PreReqAI server.", "Check that it is running and your connection, then try again.", "reviewMsg"); }
 }
-// A due question answered here is graded by the server (POST /api/review/answer) and counts as assessed evidence; the learner never grades themselves.
+// A due question answered here is graded by the server (POST /api/review/answer) and counts as assessed evidence; the learner never grades themselves. Each serving takes one answer (the
+// server closes it), and a question whose answer was shown in the last few hours is checked but not recorded: the page says so.
 async function askReview(item, slot, name) {
   slot.textContent = "";
   try {
     var response = await fetch("/api/review/question?question_id=" + encodeURIComponent(item.question_id) + (name ? "&profile=" + encodeURIComponent(name) : "")), body = await response.json();
     if (!response.ok || body.status !== "success") { var text = failureText(body, response.status); showStatus("error", text[0], text[1], "reviewMsg"); return; }
     slot.appendChild(el("p", body.question, "reviewPrompt"));
+    if (body.graded === false) slot.appendChild(el("p", "You saw this answer recently, so this try is practice: it is checked but not recorded.", "meta"));
     var group = el("div", ""); group.setAttribute("role", "radiogroup");
     body.options.forEach(function (option, index) {
       var label = document.createElement("label"), radio = document.createElement("input");
@@ -1360,10 +1362,10 @@ async function askReview(item, slot, name) {
     send.addEventListener("click", async function () {
       var picked = group.querySelector("input:checked");
       if (!picked) { result.textContent = "Pick an answer first."; return; }
-      var reply = await fetch("/api/review/answer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question_id: item.question_id, choice: Number(picked.value), confidence: sure.value, profile: name || null }) }), answered = await reply.json();
+      var reply = await fetch("/api/review/answer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question_id: item.question_id, choice: Number(picked.value), confidence: sure.value, profile: name || null, serving: body.serving || null }) }), answered = await reply.json();
+      send.disabled = true;  // one answer per serving: fetch the question again to try again
       if (!reply.ok || answered.status !== "success") { var t = failureText(answered, reply.status); result.textContent = t[0]; return; }
-      result.textContent = (answered.correct ? "Correct. " : "Not quite. The answer is: " + answered.answer + ". ") + (answered.explanation || "") + " Next review: " + answered.next_review + " (graded " + answered.grade + ").";
-      send.disabled = true;
+      result.textContent = (answered.correct ? "Correct. " : "Not quite. The answer is: " + answered.answer + ". ") + (answered.explanation || "") + (answered.recorded === false ? " Practice only: not recorded." : " Next review: " + answered.next_review + " (graded " + answered.grade + ").");
     });
     slot.appendChild(group); slot.appendChild(sure); slot.appendChild(send); slot.appendChild(result);
   } catch (e) { showStatus("error", "Could not reach the PreReqAI server.", "Check that it is running and your connection, then try again.", "reviewMsg"); }

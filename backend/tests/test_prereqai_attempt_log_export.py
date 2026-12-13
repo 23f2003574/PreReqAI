@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from backend.main import app
 from backend.prereqai_eval import predictive
-from backend.tutor import diagnostic, quiz_session
+from backend.tutor import quiz_session
 
 pytestmark = pytest.mark.prereqai
 ALICE, BOB = "alice-token-123456", "bob-token-1234567"
@@ -29,10 +29,10 @@ def server(tmp_path, monkeypatch):
 def answer(client, headers, question_id, profile="me", right=True, confidence="medium"):
     concept, number, item = quiz_session._lookup(question_id)
     client.post("/api/review/grade", json={"question_id": question_id, "concept": concept, "grade": "good", "profile": profile}, headers=headers)  # puts the question into the profile, as a review would
-    entry = next((q for q in client.get(f"/api/profiles/{profile}/export", headers=headers).json()["quiz"].items() if q[0] == question_id), (None, {}))[1]
-    options = diagnostic.order_for_attempt(question_id, entry.get("graded_attempts", 0) + entry.get("attempts", 0))
+    served = client.get("/api/review/question", params={"question_id": question_id, "profile": profile}, headers=headers).json()  # each serving takes one answer
+    options = served["options"]
     index = options.index(item["answer"]) if right else next(i for i, o in enumerate(options) if o != item["answer"])
-    return client.post("/api/review/answer", json={"question_id": question_id, "choice": index, "confidence": confidence, "profile": profile}, headers=headers)
+    return client.post("/api/review/answer", json={"question_id": question_id, "choice": index, "confidence": confidence, "profile": profile, "serving": served["serving"]}, headers=headers)
 
 
 def seed(client, headers, profile="me"):

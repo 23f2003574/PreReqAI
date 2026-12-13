@@ -336,8 +336,18 @@ def test_a_due_review_is_answered_in_the_page_and_graded_by_the_server(browser, 
     page.select_option("#reviewList select", "high")
     page.click("#reviewList button:has-text('Check my answer')")
     page.wait_for_selector("#reviewList [role=status]:has-text('Correct')")
+    assert page.locator("#reviewList button:has-text('Check my answer')").is_disabled()  # one answer per serving
     entry = learner_profile.load_full(tmp / "profiles" / "default.json")[0]["quiz"]["Softmax:1"]
     assert entry["graded_attempts"] == 1 and entry["graded_history"][-1].startswith("1h@") and entry["last_grade"] == "easy"
+    again = page.evaluate("""async () => {
+      const served = await (await fetch('/api/review/question?question_id=Softmax:1')).json();
+      const body = {question_id: 'Softmax:1', choice: 0, confidence: 'high', serving: served.serving};
+      const post = () => fetch('/api/review/answer', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      const first = await (await post()).json(), second = await post();
+      return {graded: served.graded, evidence: first.evidence, recorded: first.recorded, second: second.status};
+    }""")
+    assert again == {"graded": False, "evidence": "practice", "recorded": False, "second": 409}  # seen the answer a moment ago: practice; the same serving cannot be answered twice
+    assert learner_profile.load_full(tmp / "profiles" / "default.json")[0]["quiz"]["Softmax:1"]["graded_attempts"] == 1
     context.close()
 
 
