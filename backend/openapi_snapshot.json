@@ -6011,7 +6011,7 @@
     },
     "/api/session/{session_id}/adaptive-plan": {
       "get": {
-        "description": "The plan adapted to the learner's assessed answers: each change with its reason, the remediation lists, hours before and after, and (with a deadline) feasibility before and after.",
+        "description": "The plan adapted to the learner's assessed answers: each change with its reason, the remediation lists, hours before and after, and (with a deadline) feasibility before and after. `guard_adaptation`\nsays the paper's text could not be read reliably, so the plan only follows the answers once the learner allows it (`adaptation_confirmed`, POST /adaptive-plan/confirm); `guarded` is the two together.",
         "operationId": "adaptive_plan_view_api_session__session_id__adaptive_plan_get",
         "parameters": [
           {

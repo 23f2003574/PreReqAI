@@ -475,7 +475,7 @@ function renderConfidence(report) {
   (c.warnings || []).forEach(function (w) { box.appendChild(el("p", w.signal.replace("_", " ") + ": " + w.message + (w.action ? " " + w.action : ""), "meta")); });
   var fx = report.confidence_effects, flagged = (report.learning_plan || []).filter(function (s) { return s.confidence_flag; });
   if (flagged.length) box.appendChild(el("p", flagged.length + " plan step" + (flagged.length === 1 ? " rests" : "s rest") + " on a part of the extraction that is in doubt (" + flagged[0].confidence_flag.stage + "): check " + (flagged.length === 1 ? "it" : "them") + " against the paper.", "msg warn"));
-  if (fx && fx.guard_adaptation) box.appendChild(el("p", "Because the paper's text could not be read reliably, your plan is not changed automatically from your answers until you confirm it.", "msg warn"));
+  if (fx && fx.guard_adaptation) box.appendChild(el("p", "Because the paper's text could not be read reliably, your plan is not changed automatically from your answers until you confirm it under \u201cAdapt my plan to what I know\u201d.", "msg warn"));
   fill("confidence", box);
 }
 
@@ -1163,12 +1163,25 @@ async function adStart() {
     });
     card.appendChild(send); $("adQuestions").appendChild(card);
   });
+  adShowPlan();  // the plan (and, for an unreliable extraction, the choice to let it adapt) is shown from the start, not only after a first answer
 }
 
 async function adShowPlan() {
   var response = await fetch(adUrl("adaptive-plan")), body = await response.json(), box = el("div");
   if (!response.ok) { fill("adPlan", el("p", body.detail || "The adapted plan is not available.", "msg error")); return; }
   box.appendChild(el("h3", "Your plan: " + body.hours_before + " h planned, " + body.hours_after + " h after adapting"));
+  if (body.guard_adaptation) {  // the extraction is unreliable: the plan follows the answers only once the learner allows it, and the learner can withdraw that (POST /adaptive-plan/confirm)
+    var gate = el("div", null, "card"), allowed = !!body.adaptation_confirmed;
+    gate.appendChild(el("p", allowed ? "You allowed this plan to follow your answers although the paper's text could not be read reliably." : "The paper's text could not be read reliably, so your answers do not change this plan until you allow it. Check the plan's subjects against the paper first.", allowed ? "msg info" : "msg warn"));
+    var toggle = el("button", allowed ? "Stop adapting my plan" : "Adapt my plan anyway", "small"); toggle.type = "button"; toggle.id = "adConfirm";
+    toggle.addEventListener("click", async function () {
+      toggle.disabled = true;
+      var r = await fetch(adUrl("adaptive-plan/confirm?confirm=" + (allowed ? "false" : "true")), { method: "POST" });
+      if (!r.ok) { var t = failureText(await r.json(), r.status); $("adMsg").textContent = t[0]; toggle.disabled = false; return; }
+      adShowPlan();
+    });
+    gate.appendChild(toggle); box.appendChild(gate);
+  }
   if (!body.adjustments.length) box.appendChild(el("p", "Nothing has changed yet: answer some questions above.", "msg info"));
   (body.confusions || []).forEach(function (c) { box.appendChild(el("p", c.advice + " (" + c.count + " wrong answers)", "msg info")); });
   body.adjustments.forEach(function (a) {

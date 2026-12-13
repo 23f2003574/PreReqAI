@@ -78,3 +78,31 @@ def test_the_confirm_endpoint_and_the_page_are_wired():
     routes = (Path(__file__).resolve().parents[1] / "api" / "session_routes.py").read_text(encoding="utf-8")
     page = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
     assert "/adaptive-plan/confirm" in routes and "confidence_flag" in page and "guard_adaptation" in page
+
+
+def test_the_adapted_plan_reports_the_guard_and_the_confirmation_and_the_page_can_change_it(tmp_path, monkeypatch):
+    """GET /adaptive-plan names the guard and the learner's confirmation, so the page can offer the choice; the page calls /adaptive-plan/confirm both ways (it had no control for it)."""
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+    from backend.session import session_manager
+
+    monkeypatch.setenv("PREREQAI_SESSION_DIR", str(tmp_path))
+    client = TestClient(app)
+    with open(Path(__file__).resolve().parents[2] / "examples" / "prerequisites" / "sample-paper.pdf", "rb") as handle:
+        session_id = client.post("/api/prerequisites/analyze", files={"paper": ("p.pdf", handle, "application/pdf")}).json()["session_id"]
+    plan = client.get(f"/api/session/{session_id}/adaptive-plan").json()
+    assert plan["guard_adaptation"] is False and plan["adaptation_confirmed"] is False and plan["guarded"] is False
+    session = session_manager.get(session_id)
+    session.report["confidence_effects"] = {**(session.report.get("confidence_effects") or {}), "guard_adaptation": True}
+    plan = client.get(f"/api/session/{session_id}/adaptive-plan").json()
+    assert plan["guard_adaptation"] is True and plan["adaptation_confirmed"] is False and plan["guarded"] is True
+    assert client.post(f"/api/session/{session_id}/adaptive-plan/confirm", params={"confirm": "true"}).status_code == 200
+    plan = client.get(f"/api/session/{session_id}/adaptive-plan").json()
+    assert plan["adaptation_confirmed"] is True and plan["guarded"] is False
+    assert client.post(f"/api/session/{session_id}/adaptive-plan/confirm", params={"confirm": "false"}).status_code == 200
+    assert client.get(f"/api/session/{session_id}/adaptive-plan").json()["guarded"] is True
+    page = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    assert 'adUrl("adaptive-plan/confirm?confirm="' in page and "Adapt my plan anyway" in page and "Stop adapting my plan" in page

@@ -475,7 +475,8 @@ def adaptive_assessment(session_id: str, limit: int = 6):
 
 @router.get("/{session_id}/adaptive-plan")
 def adaptive_plan_view(session_id: str, deadline: str | None = None, hours_per_day: float | None = None, today: str | None = None):
-    """The plan adapted to the learner's assessed answers: each change with its reason, the remediation lists, hours before and after, and (with a deadline) feasibility before and after."""
+    """The plan adapted to the learner's assessed answers: each change with its reason, the remediation lists, hours before and after, and (with a deadline) feasibility before and after. `guard_adaptation`
+    says the paper's text could not be read reliably, so the plan only follows the answers once the learner allows it (`adaptation_confirmed`, POST /adaptive-plan/confirm); `guarded` is the two together."""
     session = session_manager.get(session_id)
     if session is None:
         return session_not_found(session_id)
@@ -488,7 +489,8 @@ def adaptive_plan_view(session_id: str, deadline: str | None = None, hours_per_d
         result = adaptive_plan.propose(session.report, session.quiz_attempts, session.report.get("adaptive_overrides", {}), calendar, adaptive_plan.profile_quiz(session))
     except study_calendar.CalendarError as error:
         return failure_response(422, "adaptive_plan", str(error), hint="Send dates as YYYY-MM-DD and hours per day above 0 and at most 24.")
-    return success_body("Adaptive Plan", "adaptive_plan", session_id=session_id, **result)
+    return success_body("Adaptive Plan", "adaptive_plan", session_id=session_id, **result, guard_adaptation=bool((session.report.get("confidence_effects") or {}).get("guard_adaptation")),
+                        adaptation_confirmed=bool(session.report.get("adaptation_confirmed")))
 
 
 @router.post("/{session_id}/adaptive-plan/confirm")
