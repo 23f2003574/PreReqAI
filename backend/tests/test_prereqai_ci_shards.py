@@ -243,7 +243,7 @@ def test_the_shard_summary_reaches_the_log_when_the_tests_run_in_parallel(tmp_pa
 
 
 UPLOAD_PINNED = re.compile(r"^actions/upload-artifact@[0-9a-f]{40}$")
-JUNIT = "junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}"
+JUNIT_NAME = "junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}"
 
 
 def junit_upload_problems(text):
@@ -254,10 +254,10 @@ def junit_upload_problems(text):
     job = wf.parse(text)["jobs"]["prereqai"]
     problems = []
     run = wf.find_step(job, "-m prereqai backend/tests")
-    if run is None or f"--junitxml={JUNIT}.xml" not in str(run.get("run", "")):
+    if run is None or f"--junitxml={JUNIT_NAME}.xml" not in str(run.get("run", "")):
         problems.append("the shard's pytest run does not write its JUnit report")
     measured = wf.find_step(job, "python -m backend.ci_shards --measured")
-    if measured is None or f"{JUNIT}.xml" not in str(measured.get("run", "")) or not str(measured.get("if", "")).startswith("always()"):
+    if measured is None or f"{JUNIT_NAME}.xml" not in str(measured.get("run", "")) or not str(measured.get("if", "")).startswith("always()"):
         problems.append("the measurements are not printed from the report on every outcome")
     upload = next((step for step in wf.steps(job) if str(step.get("uses", "")).split("@")[0] == "actions/upload-artifact"), None)
     if upload is None:
@@ -267,7 +267,7 @@ def junit_upload_problems(text):
     if not str(upload.get("if", "")).startswith("always()"):
         problems.append("the report is not kept when the tests fail")
     settings = upload.get("with") or {}
-    if settings.get("name") != JUNIT or settings.get("path") != f"{JUNIT}.xml":
+    if settings.get("name") != JUNIT_NAME or settings.get("path") != f"{JUNIT_NAME}.xml":
         problems.append(f"the artifact is not named and filled per shard: {settings!r}")
     return problems
 
