@@ -644,19 +644,39 @@ class ProfileRun:
         return outcome
 
 
-RECURRING_CONFUSION = 2  # a pair counts as a recurring confusion from this many wrong answers: one slip is not a misconception
+RECURRING_CONFUSION = 2  # a pair is never a confusion on fewer wrong answers than this (one slip is not a misconception); it must also beat guessing, see backend/confusion_stats.py
 
 
-def confusion_pairs(quiz, minimum=RECURRING_CONFUSION):
-    """[{concept, confused_with, count, questions}] the concept pairs the learner keeps mixing up: over a profile's quiz entries, the number of wrong answers of `concept` questions that picked the answer of
-    `confused_with`, for pairs with at least `minimum` of them, most frequent first. A single wrong answer never changes a mastery estimate; this only reports the pattern."""
-    pairs: dict[Any, Any] = {}
+def confusion_rows(wrong, picks):
+    """Confusion rows from {concept: {question id: wrong answers}} and {(concept, other): {question id: picks of other}}: each pair with at least RECURRING_CONFUSION picks, tested against guessing
+    (confusion_stats.assess), as {concept, confused_with, count, questions, expected, p_value, threshold, status}; recurring ones first, then by count."""
+    from backend import confusion_stats
+
+    rows = []
+    for (concept, other), by_question in picks.items():
+        if sum(by_question.values()) < RECURRING_CONFUSION:
+            continue
+        mine = wrong.get(concept, {})
+        comparisons = len(confusion_stats.origins_of(mine) | {b for (a, b) in picks if a == concept})
+        verdict = confusion_stats.assess(other, mine, by_question, comparisons)
+        rows.append({"concept": concept, "confused_with": other, "questions": sorted(by_question), **verdict})
+    return sorted(rows, key=lambda row: (row["status"] != "recurring", -row["count"], row["concept"], row["confused_with"]))
+
+
+def confusion_pairs(quiz):
+    """The concept pairs a learner may be mixing up, over a profile's quiz entries: for each pair (concept, confused_with), the wrong answers to `concept` questions that picked an option traced to
+    `confused_with`, tested against what guessing among each question's wrong options would give (confusion_rows). `status` "recurring" is beyond guessing; "possible" is not. A wrong answer never
+    changes a mastery estimate; this only reports the pattern."""
+    wrong: dict[Any, Any] = {}
+    picks: dict[Any, Any] = {}
     for identifier, entry in (quiz or {}).items():
+        concept = entry.get("concept")
+        missed = max(0, int(entry.get("graded_attempts", 0) or 0) - int(entry.get("graded_correct", 0) or 0))
+        if missed:
+            wrong.setdefault(concept, {})[identifier] = missed
         for other, count in (entry.get("confusions") or {}).items():
-            row = pairs.setdefault((entry.get("concept"), other), {"concept": entry.get("concept"), "confused_with": other, "count": 0, "questions": []})
-            row["count"] += count
-            row["questions"].append(identifier)
-    return sorted((row for row in pairs.values() if row["count"] >= minimum), key=lambda row: (-row["count"], row["concept"], row["confused_with"]))
+            picks.setdefault((concept, other), {})[identifier] = count
+    return confusion_rows(wrong, picks)
 
 
 def mastery_graph_view(rows):

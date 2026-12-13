@@ -38,10 +38,11 @@ def test_confusions_persist_in_the_profile_and_export_and_recur_into_a_pair(tmp_
     quiz = learner_profile.load_full(path)[0]["quiz"]
     assert quiz[f"{A}:1"]["confusions"] == {B: 2}
     pairs = learner_profile.confusion_pairs(quiz)
-    assert pairs == [{"concept": A, "confused_with": B, "count": 2, "questions": [f"{A}:1"]}]
+    assert [(p["concept"], p["confused_with"], p["count"], p["questions"]) for p in pairs] == [(A, B, 2, [f"{A}:1"])]
+    assert pairs[0]["status"] == "possible" and pairs[0]["p_value"] > pairs[0]["threshold"]  # two picks in two wrong answers is what guessing gives 1 time in 9 here: reported, not called recurring
     assert json.loads(path.read_text())["quiz"][f"{A}:1"]["confusions"] == {B: 2}  # exported with the profile file
     learner_profile.record_quiz(path, f"{A}:2", A, "missed", graded={"correct": False, "confidence": "medium", "confused_with": "Softmax"})
-    assert len(learner_profile.confusion_pairs(learner_profile.load_full(path)[0]["quiz"])) == 1  # a single slip is not a recurring confusion
+    assert len(learner_profile.confusion_pairs(learner_profile.load_full(path)[0]["quiz"])) == 1  # a single slip is not a confusion at all
 
 
 def test_a_single_distractor_pick_does_not_change_the_mastery_estimate():
@@ -52,7 +53,7 @@ def test_a_single_distractor_pick_does_not_change_the_mastery_estimate():
     assert "confus" not in inspect.getsource(mastery_model.estimate)
 
 
-def test_the_adaptive_plan_reports_a_recurring_confusion_with_advice():
+def test_the_adaptive_plan_reports_a_repeated_confusion_with_advice():
     report = {"learning_plan": [], "math_plan": [], "missing_prerequisites": []}
     attempts = [{"graded": True, "correct": False, "concept": A, "confused_with": B, "question_id": f"{A}:1", "confidence": "medium"}] * 2
     result = adaptive_plan.propose(report, attempts)

@@ -203,12 +203,19 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
                                 "reason": f"you said you know {subject}, but you are struggling with {dependent}, which needs it, and no assessed answers show {subject}: it is planned again before {dependent} (a quick check will confirm it)."})
     from backend import learner_profile
 
-    pairs: dict[Any, Any] = {}
-    for attempt in attempts:  # this session's wrong graded answers that picked another concept's answer
-        if attempt.get("graded") and not attempt.get("correct") and attempt.get("confused_with"):
-            pairs[(attempt["concept"], attempt["confused_with"])] = pairs.get((attempt["concept"], attempt["confused_with"]), 0) + 1
-    confusions = [{"concept": a, "confused_with": b, "count": n, "advice": f"You keep taking {a} for {b}: study how they differ before the next quiz."} for (a, b), n in sorted(pairs.items(), key=lambda item: (-item[1], item[0]))
-                  if n >= learner_profile.RECURRING_CONFUSION]
+    wrong: dict[Any, Any] = {}
+    picks: dict[Any, Any] = {}
+    for attempt in attempts:  # this session's wrong graded answers, and those that picked another concept's answer
+        if attempt.get("graded") and not attempt.get("correct"):
+            question = attempt.get("question_id") or f"{attempt.get('concept')}:?"
+            mine = wrong.setdefault(attempt.get("concept"), {})
+            mine[question] = mine.get(question, 0) + 1
+            if attempt.get("confused_with"):
+                pair = picks.setdefault((attempt["concept"], attempt["confused_with"]), {})
+                pair[question] = pair.get(question, 0) + 1
+    confusions = [{**row, "advice": f"You keep taking {row['concept']} for {row['confused_with']}, more often than guessing would: study how they differ before the next quiz." if row["status"] == "recurring"
+                   else f"You picked {row['confused_with']}'s answer for {row['concept']} {row['count']} times, which guessing could also explain: worth a look at how they differ."}
+                  for row in learner_profile.confusion_rows(wrong, picks)]
     result = {"guarded": guarded(report), "confusions": confusions, "adjustments": adjustments, "plan": plan, "remediation": remediation, "hours_before": round(sum(s.estimated_hours for s in steps), 2), "hours_after": round(sum(p["hours"] for p in plan), 2)}
     if calendar:
         from types import SimpleNamespace
