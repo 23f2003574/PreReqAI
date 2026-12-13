@@ -146,3 +146,50 @@ def test_the_real_papers_job_runs_the_server_test_without_skips_and_the_live_wor
     assert "--junitxml" in run and wf.find_step(job, "Fail if any real-paper test was skipped") and wf.step_index(job, "--require-hashes") < wf.step_index(job, "test_prereqai_real_papers_server.py")
     live = wf.load("real-paper-live.yml")
     assert list(live["on"]) == ["workflow_dispatch"]  # downloads from arXiv: never on a push or a schedule
+
+
+def test_every_browser_test_file_runs_in_the_browser_job():
+    """The browser job selects the browser tests by glob, so a new test_browser_*.py file runs without anyone editing the workflow; its completeness check counts against pytest's own collection."""
+    import fnmatch
+
+    from backend.tests import browser_count
+
+    job = JOBS["browser"]
+    collect, run = wf.find_step(job, "--collect-only"), wf.find_step(job, "--junitxml=browser-results.xml")
+    assert collect and run and wf.step_index(job, "--collect-only") < wf.step_index(job, "--junitxml=browser-results.xml")
+    for step in (collect, run):
+        selected = [word for word in str(step["run"]).split() if word.startswith("backend/tests/")]
+        assert selected == ["backend/tests/test_browser_*.py"] and "-m browser" in step["run"], step["run"]
+        assert all(fnmatch.fnmatch(f"backend/tests/{name}", selected[0]) for name in browser_count.browser_files())
+    check = wf.find_step(job, "backend.tests.browser_count")
+    assert check and check.get("if") == "always()" and "browser-collected.txt browser-results.xml" in check["run"]
+    assert not re.search(r"tests\s*>=\s*\d+", str(job)), "a fixed lower bound let whole files drop out unnoticed"
+
+
+def _junit(path, tests, skipped=0):
+    path.write_text(f'<testsuites><testsuite name="pytest" tests="{tests}" skipped="{skipped}" failures="0" errors="0"/></testsuites>', encoding="utf-8")
+    return path
+
+
+def test_the_browser_count_names_a_file_whose_tests_were_left_out(tmp_path):
+    from backend.tests import browser_count
+
+    folder = tmp_path / "tests"
+    folder.mkdir()
+    for name in ("test_browser_a.py", "test_browser_b.py", "test_browser_new.py"):
+        (folder / name).write_text("", encoding="utf-8")
+    collected = "backend/tests/test_browser_a.py::test_one\nbackend/tests/test_browser_b.py::test_two[x]\n\n2 tests collected in 0.1s\n"
+    found, expected, tests, _ = browser_count.problems(collected, _junit(tmp_path / "r.xml", 2), folder)
+    assert expected == 2 and tests == 2 and found == ["no browser test was collected from test_browser_new.py"]  # a new file no selection reaches is named, not silently passed
+
+
+def test_the_browser_count_fails_on_fewer_run_than_collected_and_on_skips(tmp_path):
+    from backend.tests import browser_count
+
+    folder = tmp_path / "tests"
+    folder.mkdir()
+    (folder / "test_browser_a.py").write_text("", encoding="utf-8")
+    collected = "backend/tests/test_browser_a.py::test_one\nbackend/tests/test_browser_a.py::test_two\n"
+    assert browser_count.problems(collected, _junit(tmp_path / "ok.xml", 2), folder)[0] == []
+    assert browser_count.problems(collected, _junit(tmp_path / "short.xml", 1), folder)[0] == ["2 browser tests were collected but 1 ran"]
+    assert browser_count.problems(collected, _junit(tmp_path / "skip.xml", 2, 1), folder)[0] == ["1 browser tests were skipped"]

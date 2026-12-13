@@ -139,18 +139,14 @@ jobs:
           cache-dependency-path: requirements-browser.lock
       - run: pip install --require-hashes -r requirements-browser.lock
       - run: python -m playwright install --with-deps chromium
-      - name: Browser tests of the web page (core workflows, then evidence, quiz explanations, reviews, calendar, reading list, curriculum, profile and cited answers)
-        run: python -m pytest -m browser backend/tests/test_browser_web_workflow.py backend/tests/test_browser_new_workflows.py -v -rs --junitxml=browser-results.xml
-      - name: Fail if any browser test was skipped (a skipped test is not a passed one)
-        run: |
-          python - <<'PY'
-          import xml.etree.ElementTree as ET
-          suite = ET.parse("browser-results.xml").getroot()
-          suite = suite if suite.tag == "testsuite" else suite[0]
-          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
-          print(f"{tests} browser tests, {skipped} skipped")
-          assert tests >= 19 and skipped == 0, "the browser tests did not all run"
-          PY
+      - name: Collect the browser tests (every backend/tests/test_browser_*.py file, found by the glob, never listed by hand)
+        # a list of names left four files (19 tests: the consent panel, the token dialog, the progress chart and the review app) out of this job without anyone noticing; the glob takes every file as it is added
+        run: python -m pytest -m browser backend/tests/test_browser_*.py --collect-only -q -p no:cacheprovider > browser-collected.txt
+      - name: Browser tests of the web page (core workflows, evidence, quiz explanations, reviews, calendar, reading list, curriculum, profile, cited answers, consent, token dialog, progress chart, review app)
+        run: python -m pytest -m browser backend/tests/test_browser_*.py -v -rs --junitxml=browser-results.xml
+      - name: Fail if a collected browser test did not run or was skipped (a skipped test is not a passed one)
+        if: always()
+        run: python -m backend.tests.browser_count browser-collected.txt browser-results.xml
 
   ocr:
     # The real Tesseract engine behind the OCR paths: a scanned page, a rotated scan, a noisy scan, a scanned region next to a text layer, the OCR budget and language data. The unit tests of the
