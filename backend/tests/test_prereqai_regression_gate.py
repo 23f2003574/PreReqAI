@@ -21,8 +21,9 @@ def check(report, group, metric):
 
 
 def test_the_gate_passes_on_the_shipped_pipeline_and_covers_every_group(shipped):
-    assert shipped["passed"] and {c["group"] for c in shipped["checks"]} == {"text_fixtures", "synthetic_pdf", "synthetic_evidence", "real_papers_provisional", "mastery_simulation", "mastery_misspecification", "claim_grounding", "claim_grounding_heldout", "claim_verdicts", "domain_controls", "misconception_reach", "fixture_locks", "answer_grounding", "heldout_invariants", "retrieval", "prerequisite_graph", "captions", "math_subtopics", "retrieval_real", "math_real", "negative_controls", "prerequisites_real"}
-    assert all(c["value"] >= c["threshold"] for c in shipped["checks"]) and len(shipped["checks"]) >= 20
+    assert shipped["passed"], gate.failed_checks(shipped)
+    assert {c["group"] for c in shipped["checks"]} == {"text_fixtures", "synthetic_pdf", "synthetic_evidence", "real_papers_provisional", "mastery_simulation", "mastery_misspecification", "claim_grounding", "claim_grounding_heldout", "claim_verdicts", "domain_controls", "misconception_reach", "fixture_locks", "answer_grounding", "heldout_invariants", "retrieval", "prerequisite_graph", "captions", "math_subtopics", "retrieval_real", "math_real", "negative_controls", "prerequisites_real"}
+    assert all(c["value"] >= c["threshold"] for c in shipped["checks"]) and len(shipped["checks"]) >= 20, gate.failed_checks(shipped)
     assert check(shipped, "synthetic_evidence", "exact_quotation")["value"] == 1.0 and check(shipped, "real_papers_provisional", "evaluated_papers")["value"] == 3
 
 
@@ -34,8 +35,11 @@ def test_the_thresholds_file_names_every_metric_the_gate_checks():
 
 
 def test_a_real_regression_fails_the_gate_with_the_names_of_what_went_wrong(monkeypatch):
+    shared, cached = gate._PAPERS, set(gate._PAPERS)
+    monkeypatch.setattr(gate, "_PAPERS", {})  # the papers analysed under the patch go into a cache of their own: left in the worker's shared cache they made every later in-process gate on that worker fail retrieval (blinded recall 0.708, MRR 0.594)
     monkeypatch.setattr(scientific_section_parser, "layout_headings", lambda pages: [])  # typography is no longer used to find headings
     report = gate.run_gate()
+    assert set(shared) == cached and gate._PAPERS is not shared  # the worker's shared cache was not touched
     failed = [c for c in report["checks"] if not c["passed"]]
     assert not report["passed"] and any(c["group"] == "real_papers_provisional" and c["metric"] == "headings_f1" for c in failed)
     headings = check(report, "real_papers_provisional", "headings_f1")

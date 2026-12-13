@@ -559,6 +559,11 @@ def run_gate(thresholds=None, benchmark_manifest=None):
                             "human_reviewed": real.get("human_reviewed"), "provisional": real.get("provisional")}}
 
 
+def failed_checks(report):
+    """[(group, metric, value, threshold)] of every check the report failed, in report order: what an assertion on a gate report prints, so a failure names its cause."""
+    return [(c["group"], c["metric"], c["value"], c["threshold"]) for c in report.get("checks", []) if not c["passed"]]
+
+
 def render_gate(report):
     lines = ["REGRESSION GATE: " + ("PASSED" if report["passed"] else "FAILED")]
     for check in report["checks"]:

@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from backend.tests import shipped_gate  # first, so it records the environment before this file changes it
+
 os.environ.setdefault("PREREQAI_ENABLE_RECOVERY_API", "1")  # the recovery-decision API is opt-in; its endpoint tests import backend.main with it on (test_prereqai_recovery_api_optin.py checks the default in a fresh process)
 
 from backend.ingestion.arxiv_resolver import ArxivResolver
@@ -42,7 +44,8 @@ def _quotable_cache_does_not_outlive_its_test():
 @pytest.fixture(autouse=True)
 def _gate_paper_cache_holds_only_real_papers():
     """The regression gate caches the analysed real papers in a module-level dict (backend/prereqai_eval/gate.py `_PAPERS`). A test that patches the pipeline caches stand-in papers there, which a later gate test on the same worker
-    would then read: whether that happens depends on which files share a worker, i.e. on the shard. Stand-ins are removed after every test; real papers stay cached (analysing six PDFs is slow)."""
+    would then read: whether that happens depends on which files share a worker, i.e. on the shard. Stand-ins are removed after every test; real papers stay cached (analysing six PDFs is slow). A real Paper analysed
+    while a pipeline stage is patched cannot be told apart here, so a test that patches analysis and runs the gate gives it a cache of its own (monkeypatch.setattr(gate, "_PAPERS", {})), as the regression-gate test does."""
     yield
     import sys
 
@@ -116,18 +119,11 @@ def _metrics_folder(tmp_path_factory):
     yield
 
 
-_GATE_RUN: dict = {}
-
-
 @pytest.fixture(scope="session")
-def _shipped_gate_run():
-    """The regression gate run once per test session (per xdist worker) on the shipped pipeline and thresholds; see `gate_report`. A test that changes the pipeline or the thresholds and expects the gate to react
-    (test_a_real_regression_fails_the_gate_with_the_names_of_what_went_wrong) calls gate.run_gate() itself."""
-    from backend.prereqai_eval import gate
-
-    if "report" not in _GATE_RUN:
-        _GATE_RUN["report"] = gate.run_gate()
-    return _GATE_RUN["report"]
+def _shipped_gate_run(tmp_path_factory):
+    """The regression gate on the shipped pipeline and thresholds, computed once per test run in a fresh interpreter (backend/tests/shipped_gate.py), so the caches and environment of this worker cannot change its
+    verdict. A test that changes the pipeline or the thresholds and expects the gate to react (test_a_real_regression_fails_the_gate_with_the_names_of_what_went_wrong) calls gate.run_gate() itself."""
+    return shipped_gate.shipped_report(shipped_gate.run_folder(tmp_path_factory))
 
 
 @pytest.fixture
