@@ -3282,6 +3282,17 @@
           "question_id": {
             "title": "Question Id",
             "type": "string"
+          },
+          "serving": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serving"
           }
         },
         "required": [
@@ -5483,7 +5494,7 @@
     },
     "/api/profiles/{name}/import": {
       "post": {
-        "description": "Create the profile from an exported document (version 1 or 2). An existing profile is not overwritten unless `replace=true`; an invalid or newer document changes nothing.",
+        "description": "Create the profile from an exported document (version 1 or 2). An existing profile is not overwritten unless `replace=true`; an invalid or newer document changes nothing. Every question with\nassessed answers is tagged `imported_at` (learner_profile.mark_imported): those answers keep counting for the learner's own plans and mastery, but a research export with provenance real leaves them out.",
         "operationId": "import_profile_api_profiles__name__import_post",
         "parameters": [
           {
@@ -5641,7 +5652,7 @@
     },
     "/api/review/answer": {
       "post": {
-        "description": "Grade a review answer on the server (the option picked against the question's answer) and record it with its confidence as objectively graded evidence: it enters the mastery estimate, restarts the forgetting clock and sets the\nnext review time from the grade it earns (again, hard, good or easy; see derive_grade).",
+        "description": "Grade a review answer on the server (the option picked against the question's answer) and record it with its confidence as objectively graded evidence: it enters the mastery estimate, restarts the forgetting clock and sets the\nnext review time from the grade it earns (again, hard, good or easy; see derive_grade). One answer per serving: the question must have been fetched (GET /api/review/question) and not yet answered since,\nelse 409 and nothing changes. A question whose answer was shown less than review_servings.REVEAL_HOURS (12) ago is checked and explained (`evidence` \"practice\", `recorded` False) but not recorded: neither\nthe mastery estimate nor the schedule moves, so re-answering right after seeing the answer can neither raise mastery nor push the next review away.",
         "operationId": "answer_review_api_review_answer_post",
         "requestBody": {
           "content": {
@@ -5725,7 +5736,7 @@
     },
     "/api/review/question": {
       "get": {
-        "description": "A question the profile holds, served for review with its answer options (and without the answer) in an order that changes with each serving, so it cannot be answered by where the right option stood. The answer is checked by\nthe server (POST /api/review/answer), never by the learner.",
+        "description": "A question the profile holds, served for review with its answer options (and without the answer) in an order that changes with each serving, so it cannot be answered by where the right option stood. The answer is checked by\nthe server (POST /api/review/answer), never by the learner. Each call opens a serving (`serving`, see backend/review_servings.py) that takes exactly one answer; `graded` is False when the question's\nanswer was shown less than REVEAL_HOURS ago, so a reply now would be checked but not recorded.",
         "operationId": "review_question_api_review_question_get",
         "parameters": [
           {
