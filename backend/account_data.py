@@ -8,6 +8,8 @@ from backend.session import session_manager
 
 EXPORT_MAX_BYTES = 8 * 1024 * 1024
 FORMAT = "prereqai-learner-export"
+SCHEMA_VERSION = 2  # 2: session_records (the answers and choices saved in each session), not only the session summaries
+MAX_SESSION_ATTEMPTS = 5000  # the quiz attempts kept per session record; a session with more is cut short and says so (attempts_truncated)
 STORE_NAMES = ("custom_concepts", "question_flags")
 STORE_NAME = "custom_concepts"  # custom_concepts.json lives in the profile folder and has a valid profile name, but it is the custom-concept store, not a profile
 
@@ -20,9 +22,31 @@ def _size(value):
     return len(json.dumps(value, default=str).encode("utf-8"))
 
 
+def _plain(value):
+    """`value` as JSON data (anything JSON cannot hold becomes its text)."""
+    return json.loads(json.dumps(value, default=str))
+
+
+def session_record(session):
+    """What a session holds about the learner, for the export: its quiz attempts as recorded (each answer with its question, what was picked, the outcome, whether it was graded, confidence, format and time), the subjects
+    claimed known and the plan steps marked studied, the plan's start day, the adaptive-plan overrides and confirmation, and the suggestions the learner dismissed."""
+    from backend import adaptive_plan
+    from backend.study_plan_markdown import studied_concepts
+
+    report = getattr(session, "report", None) or {}
+    attempts = list(getattr(session, "quiz_attempts", None) or [])
+    kept = [_plain(attempt) for attempt in attempts[:MAX_SESSION_ATTEMPTS] if isinstance(attempt, dict)]
+    return {"session_id": session.session_id, "paper_title": getattr(session, "paper_title", ""), "created_at": getattr(session, "created_at", None), "profile": getattr(session, "profile", None),
+            "plan_start": getattr(session, "plan_start", None), "quiz_attempts": kept, **({"attempts_truncated": len(attempts) - MAX_SESSION_ATTEMPTS} if len(attempts) > MAX_SESSION_ATTEMPTS else {}),
+            "known": adaptive_plan.claimed_known(report), "studied": sorted(studied_concepts(report)),
+            "adaptive_overrides": _plain(dict(report.get("adaptive_overrides") or {})), "adaptation_confirmed": report.get("adaptation_confirmed"),
+            "dismissed_suggestions": _plain(list(getattr(session, "dismissed_suggestions", None) or []))}
+
+
 def export_data():
-    """{format, profiles: [{name, ...profile}], sessions: [summary], custom_concepts, consents (state, purpose, statement and dates per learner), truncated: [names of lists cut short]} for the current learner."""
-    budget, truncated, out = EXPORT_MAX_BYTES, [], {"format": FORMAT, "schema_version": 1}
+    """{format, schema_version, profiles: [{name, ...profile}], sessions: [summary], session_records: [session_record], custom_concepts, consents (state, purpose, statement and dates per learner),
+    truncated: [names of lists cut short]} for the current learner."""
+    budget, truncated, out = EXPORT_MAX_BYTES, [], {"format": FORMAT, "schema_version": SCHEMA_VERSION}
 
     def take(name, items):
         nonlocal budget
@@ -43,6 +67,7 @@ def export_data():
         profiles.append({"name": name, **profile, **({"problem": problem} if problem else {})})
     take("profiles", profiles)
     take("sessions", session_manager.summaries())
+    take("session_records", [session_record(session) for session in session_manager.list()])
     concepts, _problem = custom_concepts.load()
     take("custom_concepts", concepts)
     from backend import question_flags

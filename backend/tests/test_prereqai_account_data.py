@@ -185,3 +185,36 @@ def test_every_request_model_forbids_extra_fields():
                 assert issubclass(cls, StrictRequest), cls
                 found += 1
     assert found >= 14
+
+
+def test_the_export_holds_each_sessions_answers_and_choices_not_only_a_count(server):
+    """GET /api/me/export used to carry, per session, only a summary with the number of quiz attempts: the answers, the claimed and studied concepts, the plan start, adaptive-plan overrides and
+    confirmation and the dismissed suggestions stayed in the session file. session_records now carries them (schema_version 2)."""
+    from backend.session import session_manager
+
+    session_id = populate(server, A, "Rolling buffer cache")
+    stored = next(s for s in session_manager.sessions.values() if s.session_id == session_id)
+    step = stored.report["learning_plan"][0]["concept"]
+    assert server.post(f"/api/session/{session_id}/adaptive-plan/confirm", params={"confirm": "true"}, headers=A).status_code == 200
+    assert server.post(f"/api/session/{session_id}/adaptive-plan/override", json={"concept": step, "action": "reject"}, headers=A).status_code == 200
+    assert server.post(f"/api/session/{session_id}/plan-start", params={"date": "2026-12-01"}, headers=A).status_code == 200
+    assert server.post(f"/api/session/{session_id}/suggestions/dismiss", params={"concept": step}, headers=A).status_code == 200
+    stored = next(s for s in session_manager.sessions.values() if s.session_id == session_id)
+    stored.quiz_attempts.append({"question_id": "Softmax:1", "concept": "Softmax", "outcome": "missed", "graded": True, "correct": False, "confidence": "high", "format": "choice", "options": 4, "confused_with": "Attention", "at": "2026-12-02T10:00:00Z"})
+    body = server.get("/api/me/export", headers=A).json()
+    assert body["schema_version"] == account_data.SCHEMA_VERSION == 2
+    record = next(r for r in body["session_records"] if r["session_id"] == session_id)
+    assert record["quiz_attempts"][-1] == stored.quiz_attempts[-1]  # the answer itself, not a count
+    assert record["adaptation_confirmed"] is True and record["adaptive_overrides"] == {step: "reject"} and record["plan_start"] == "2026-12-01"
+    assert step in record["dismissed_suggestions"] and isinstance(record["known"], list) and isinstance(record["studied"], list)
+    assert len(record["quiz_attempts"]) == next(s for s in body["sessions"] if s["session_id"] == session_id)["quiz_attempts"]  # the summary's count and the records agree
+    assert "Window attention" not in json.dumps(body["session_records"])
+
+
+def test_a_session_record_is_bounded_and_says_what_it_cut(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(account_data, "MAX_SESSION_ATTEMPTS", 3)
+    session = SimpleNamespace(session_id="s", paper_title="t", created_at=1.0, profile=None, plan_start=None, report={}, dismissed_suggestions=[], quiz_attempts=[{"question_id": f"Softmax:{n}"} for n in range(5)])
+    record = account_data.session_record(session)
+    assert len(record["quiz_attempts"]) == 3 and record["attempts_truncated"] == 2

@@ -1706,6 +1706,13 @@
             "default": null,
             "title": "Schema Version"
           },
+          "session_records": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedSession"
+            },
+            "title": "Session Records",
+            "type": "array"
+          },
           "sessions": {
             "items": {
               "$ref": "#/components/schemas/ExportedSession"

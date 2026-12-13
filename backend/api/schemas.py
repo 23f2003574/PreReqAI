@@ -340,7 +340,7 @@ Review = _model("ReviewResponse", "Spaced review: the due queue, a question, a g
 Curriculum = _model("CurriculumResponse", "A combined plan for several analyses.", papers=(list[CurriculumPaper], Field(default_factory=list)), citations=(Optional[dict[str, list[Any]]], None))
 CustomConcepts = _model("CustomConceptsResponse", "The learner's confirmed custom concepts and prerequisites.", concepts=(Optional[list[CustomConcept]], None), store=(Optional[str], None))
 MyExport = _model("MyDataExportResponse", "Everything the API can read for the authenticated learner.", format=(Optional[str], None), schema_version=(Optional[int], None), profiles=(list[ExportedProfile], Field(default_factory=list)),
-                  sessions=(list[ExportedSession], Field(default_factory=list)), custom_concepts=(Optional[list[CustomConcept]], None), question_flags=(list[Any], Field(default_factory=list)), truncated=(list[str], Field(default_factory=list)))
+                  sessions=(list[ExportedSession], Field(default_factory=list)), session_records=(list[ExportedSession], Field(default_factory=list)), custom_concepts=(Optional[list[CustomConcept]], None), question_flags=(list[Any], Field(default_factory=list)), truncated=(list[str], Field(default_factory=list)))
 MyErased = _model("MyDataErasedResponse", "What an erase removed, by kind.", removed=(dict[str, int], ...))
 
 
