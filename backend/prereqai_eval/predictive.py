@@ -131,12 +131,14 @@ def export_profiles(paths, provenance="unknown", provenance_evidence="", salt=No
 
 
 def export_documents(documents, provenance="unknown", provenance_evidence="", salt=None, consent=None):
-    """`export_profiles` for [(learner name, profile document)] already in memory (the API endpoint uses this: nothing is written to disk)."""
+    """`export_profiles` for [(learner name, profile document)] already in memory (the API endpoint uses this: nothing is written to disk). A question tagged `imported_at` (its answers arrived through a profile
+    import, see learner_profile.mark_imported) is left out of a "real" export, which may only hold answers collected under this installation's consent; `export.excluded_imported_questions` counts them. Any
+    other provenance keeps them, with `origin` "imported" on each of their events."""
     if provenance == "real" and not _consent_ok(consent):
         raise LogError("provenance real needs a recorded consent (statement and date); a label and free-text evidence are not enough")
     chosen = salt if salt else installation_key()
     pseudonyms: dict[str, str] = {}
-    events = []
+    events, excluded = [], 0
     for name, data in documents:
         quiz = data.get("quiz", {})
         learner = pseudonym(name, chosen)
@@ -144,6 +146,10 @@ def export_documents(documents, provenance="unknown", provenance_evidence="", sa
             raise LogError("two learners received the same pseudonym; export them separately")
         for question_id, entry in (quiz.items() if isinstance(quiz, dict) else []):
             if not isinstance(entry, dict):
+                continue
+            imported = bool(entry.get("imported_at"))
+            if imported and provenance == "real":
+                excluded += 1
                 continue
             try:
                 sequence, moments = mm.timed_sequence_from_counters(entry, question_id)
@@ -154,9 +160,9 @@ def export_documents(documents, provenance="unknown", provenance_evidence="", sa
             for index, (ok, confidence, *_rest) in enumerate(sequence):
                 when = moments[index] if index < len(moments) else None
                 events.append({"learner": learner, "concept": entry.get("concept", question_id.split(":")[0]), "question_id": question_id, "time": when.isoformat() if when else None,
-                               "correct": bool(ok), "confidence": confidence, "answer_format": answer_format})
+                               "correct": bool(ok), "confidence": confidence, "answer_format": answer_format, **({"origin": "imported"} if imported else {})})
     return {"format": FORMAT, "version": VERSION, "provenance": provenance, "provenance_evidence": provenance_evidence, **({"consent": consent_record(consent["statement"], consent["recorded_on"])} if provenance == "real" else {}), "events": events,
-            "export": {**({"key_id": key_id(chosen)} if not salt else {}), "schema": f"{FORMAT}/{VERSION}", "generator": "prereqai export_profiles", "source": "learner profiles (prereqai-learner-profile)",
+            "export": {**({"key_id": key_id(chosen)} if not salt else {}), "schema": f"{FORMAT}/{VERSION}", "generator": "prereqai export_profiles", "source": "learner profiles (prereqai-learner-profile)", **({"excluded_imported_questions": excluded} if provenance == "real" else {}),
                        "pseudonymisation": {"method": "hmac-sha256, 16 hex digits", "salt": "caller-supplied" if salt else "installation key (stable across exports)", "salt_stored": False, "anonymous": False, "note": PSEUDONYMISATION_NOTE}}}
 
 

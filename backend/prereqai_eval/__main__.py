@@ -84,7 +84,9 @@ def main(argv=None):
                 return 2
         document = predictive.export_profiles(args.profile, args.provenance, args.provenance_evidence, args.salt, consent)
         if not document["events"]:
-            print("no assessed answers were found in the given profiles; nothing was exported", file=sys.stderr)
+            imported = document["export"].get("excluded_imported_questions")
+            print(f"every assessed answer in the given profiles was imported ({imported} question(s)), so none can be exported as real; nothing was exported" if imported
+                  else "no assessed answers were found in the given profiles; nothing was exported", file=sys.stderr)
             return 1
         text = json.dumps(document, indent=1)
         if args.out:

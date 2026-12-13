@@ -191,6 +191,8 @@ def export_attempt_log(name: str, body: AttemptLogRequest):
         document = predictive.export_documents([(path.stem, profile)], body.provenance, body.provenance_evidence, body.salt, consent)
     except predictive.LogError as error:
         return failure_response(422, "profiles", str(error), hint="Check the consent record and the provenance.")
+    if not document["events"] and document["export"].get("excluded_imported_questions"):
+        return failure_response(422, "profiles", "Every assessed answer in this profile was imported, not collected here, so none can be exported as real.", hint="Export with another provenance, or answer questions in PreReqAI first.")
     if not document["events"]:
         return failure_response(404, "profiles", "The profile has no assessed answers to export.", hint="Answer graded questions first.")
     return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{path.stem}.attempt-log.json"', "Cache-Control": "no-store"})
@@ -198,7 +200,8 @@ def export_attempt_log(name: str, body: AttemptLogRequest):
 
 @router.post("/{name}/import")
 async def import_profile(name: str, request: Request, replace: bool = False):
-    """Create the profile from an exported document (version 1 or 2). An existing profile is not overwritten unless `replace=true`; an invalid or newer document changes nothing."""
+    """Create the profile from an exported document (version 1 or 2). An existing profile is not overwritten unless `replace=true`; an invalid or newer document changes nothing. Every question with
+    assessed answers is tagged `imported_at` (learner_profile.mark_imported): those answers keep counting for the learner's own plans and mastery, but a research export with provenance real leaves them out."""
     path, failure = _located(name)
     if failure:
         return failure
@@ -213,7 +216,7 @@ async def import_profile(name: str, request: Request, replace: bool = False):
         if path.exists() and not replace:
             return failure_response(409, "profiles", f"A profile named {name!r} already exists.", hint="Send replace=true to overwrite it, or import under another name.")
         try:
-            learner_profile.save(path, profile["known"], profile["studied"], profile["quiz"])
+            learner_profile.save(path, profile["known"], profile["studied"], learner_profile.mark_imported(profile["quiz"], spaced_review.now()))
         except OSError as error:
             return failure_response(500, "profiles", f"The profile could not be saved ({getattr(error, 'strerror', None) or error}).")
     detail, failure = _detail(path)

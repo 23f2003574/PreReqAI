@@ -135,6 +135,10 @@ def _quiz_entries(value):
             if not all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 10**8 for n in pair) or pair[1] > pair[0] * spaced_review.MAX_SECONDS or pair[0] > graded.get("graded_attempts", 0):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
             graded = {**graded, "timed_answers": pair[0], "timed_seconds": pair[1]}
+        if "imported_at" in entry:  # when this question's assessed answers arrived through an import (see mark_imported): they were not collected by this installation, so a real research export leaves them out (an optional field, no version bump)
+            if spaced_review.parse_time(entry["imported_at"]) is None:
+                raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
+            graded = {**graded, "imported_at": entry["imported_at"]}
         if "ease" in entry or "last_grade" in entry:  # present only on entries reviewed with a grade (again, hard, good, easy)
             if (isinstance(entry.get("ease"), bool) or not isinstance(entry.get("ease"), (int, float)) or not 1.3 <= entry["ease"] <= 3.5 or entry.get("last_grade") not in spaced_review.GRADES):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
@@ -248,6 +252,16 @@ def load(path):
         return [], [], f"the learner profile {target} was not used and was left unchanged: {error}"
     except OSError as error:
         return [], [], f"the learner profile {target} could not be read ({getattr(error, 'strerror', None) or error}); it was left unchanged"
+
+
+def mark_imported(quiz, moment):
+    """`quiz` with every question that holds an assessed answer tagged `imported_at` (the UTC time of the import, or the earlier time an entry already carries, so a profile exported and imported again keeps
+    its first import time). An imported document is a claim about answers given somewhere else: nothing shows they were collected under this installation's consent and assessment, so the research
+    export (predictive.export_documents with provenance "real") leaves these questions out, whatever is answered on them later. An entry without assessed answers is returned unchanged."""
+    from backend import spaced_review
+
+    stamp = spaced_review.stamp(moment)
+    return {identifier: ({**entry, "imported_at": entry.get("imported_at") or stamp} if entry.get("graded_attempts") else dict(entry)) for identifier, entry in quiz.items()}
 
 
 def save(path, known, studied, quiz=None):

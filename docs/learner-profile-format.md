@@ -22,6 +22,7 @@ A learner profile is one JSON file, `<name>.json`, in `PREREQAI_PROFILE_DIR` (or
 * A file is rejected, and never overwritten, when it is not valid JSON, has another `format`, a newer `schema_version`, a malformed entry, more than 2000 names or 5000 questions, or is larger than 1 MiB.
 
 * An entry may carry `answer_formats`, `{format: assessed answers given in it}` (format is `choice`, `text` or `self_graded`). It is optional and needs no version bump; an entry saved before it existed has none, and an export then says `unknown` instead of assuming `choice`.
+* An entry may carry `imported_at`, the UTC time its assessed answers arrived through `POST /api/profiles/{name}/import`. Imported answers still count for the learner's plans and mastery, but a research export with provenance `real` (the attempt-log endpoint and `--export-log`) leaves the whole question out and counts it in `export.excluded_imported_questions`, because nothing shows those answers were collected under this installation's consent. The tag survives later answers, a re-export and a re-import (the first import time is kept). It is optional and needs no version bump.
 
 ## Exporting attempts for the predictive evaluation
 

@@ -94,7 +94,7 @@ def _timing(entry, graded):
 def _graded(entry, graded, moment=None):
     result = _graded_counters(entry, graded, moment)
     confusions, choices, formats = _confusions(entry, graded), _choices(entry, graded), _formats(entry, graded)
-    return {**result, **({"confusions": confusions} if confusions else {}), **({"choices": choices} if choices else {}), **({"answer_formats": formats} if formats else {}), **_timing(entry, graded)}
+    return {**result, **({"imported_at": entry["imported_at"]} if entry.get("imported_at") else {}), **({"confusions": confusions} if confusions else {}), **({"choices": choices} if choices else {}), **({"answer_formats": formats} if formats else {}), **_timing(entry, graded)}
 
 
 def _graded_counters(entry, graded, moment=None):
