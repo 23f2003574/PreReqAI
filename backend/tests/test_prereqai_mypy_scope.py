@@ -11,8 +11,10 @@ ENTRY_POINTS = ("backend.main", "backend.cli")
 # Reachable but deliberately not checked, each with its reason. A new module under any other path must be in mypy.ini's `files`.
 EXCLUDED = {
     "backend/agent_": "generated agent_* service packages, imported only by the session subsystem's own bookkeeping; none of the learner flows call into them",
-    "backend/session/": "11 generated research_workspace_* projection/receipt modules (319 hidden errors when checked); the learner flows use only backend/session/__init__ and the session manager",
+    "backend/session/": "generated research_workspace_* projection/receipt modules (319 hidden errors when checked); the session modules the learner flows run on are checked (SESSION_PRODUCT)",
 }
+# The part of backend/session the shipped app depends on: persistence, learner isolation (LearningSession.owner), the on-disk codec and the cross-worker merge. The prefix above must never hide them.
+SESSION_PRODUCT = ("backend/session/__init__.py", "backend/session/session_manager.py", "backend/session/learning_session.py", "backend/session/session_codec.py", "backend/session/session_merge.py")
 
 
 def _module_path(root, module):
@@ -87,3 +89,23 @@ def test_a_new_shipped_module_outside_the_checked_scope_fails_the_gate(tmp_path)
     assert unchecked(closure(tmp_path, ["backend.main"]), scope(tmp_path)) == ["backend/newpkg/__init__.py", "backend/newpkg/thing.py"]
     (tmp_path / "mypy.ini").write_text("[mypy]\nfiles = backend/*.py, backend/newpkg\n")
     assert unchecked(closure(tmp_path, ["backend.main"]), scope(tmp_path)) == []
+
+
+def test_the_session_modules_the_learner_flows_run_on_are_checked():
+    reachable = closure(ROOT, ENTRY_POINTS)
+    assert set(SESSION_PRODUCT) <= reachable, "the shipped app no longer reaches one of these: update SESSION_PRODUCT"
+    assert set(SESSION_PRODUCT) <= scope(ROOT), sorted(set(SESSION_PRODUCT) - scope(ROOT))
+
+
+def test_the_owner_of_a_session_is_declared_and_never_written_to_its_file():
+    """The isolation key is a declared field (mypy used to report `LearningSession has no attribute owner`), and a saved file holds no principal: its folder is its owner."""
+    from backend.session import session_codec
+    from backend.session.learning_session import LearningSession
+
+    session = LearningSession(paper_title="t")
+    assert session.owner == ""
+    session.owner = "0123456789abcdef01234567"
+    text = session_codec.dumps(session, 4)
+    assert b"owner" not in text and b"0123456789abcdef01234567" not in text
+    version, restored = session_codec.loads(text)
+    assert restored.owner == "" and restored.paper_title == "t" and restored == LearningSession(session_id=session.session_id, paper_title="t", created_at=session.created_at)

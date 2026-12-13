@@ -92,6 +92,10 @@ class LearningSession:
     # Concepts the learner has said "no, I do not know this yet" to when they were suggested as already known (quiz_session.known_suggestions): not suggested again for this session.
     dismissed_suggestions: list = field(default_factory=list)
 
+    # The principal (backend/principal.py) whose request created or restored this session: the key of learner isolation (SessionManager.get answers None to every other principal). In memory only: the codec never
+    # writes a field marked transient, because a saved session's owner is the folder it is in.
+    owner: str = field(default="", repr=False, compare=False, metadata={"transient": True})
+
     # The format of the saved file (see SessionManager.SCHEMA_VERSION). A file written before versions existed has no such attribute, so it
     # reads this class default: 1, the legacy format.
     schema_version: int = 1

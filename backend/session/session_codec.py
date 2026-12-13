@@ -59,7 +59,8 @@ def encode(value, _path=(), _depth=0):
             return {key: encode(item, path, _depth + 1) for key, item in value.items()}
         return {"__t__": "dict", "items": [[encode(key, path, _depth + 1), encode(item, path, _depth + 1)] for key, item in value.items()]}
     if dataclasses.is_dataclass(value) and not isinstance(value, type) and hasattr(value, "__dict__"):
-        return {"__t__": "dc", "c": _qualified(type(value)), "f": {name: encode(item, path, _depth + 1) for name, item in vars(value).items()}}
+        transient = {f.name for f in dataclasses.fields(value) if f.metadata.get("transient")}  # in-memory state (a session's owner) is never written
+        return {"__t__": "dc", "c": _qualified(type(value)), "f": {name: encode(item, path, _depth + 1) for name, item in vars(value).items() if name not in transient}}
     raise TypeError(f"a {type(value).__name__} cannot be saved in a session")
 
 

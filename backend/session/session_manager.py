@@ -1,3 +1,4 @@
+import builtins
 import os
 import io
 import logging
@@ -870,13 +871,13 @@ class SessionManager:
         done = sum(1 for step in steps if getattr(step, "completed", False))
         return {"completed": done, "total": len(steps), "percent": round(100 * done / len(steps)) if steps else 0}
 
-    def unreadable_ids(self) -> "list[str]":
+    def unreadable_ids(self) -> "builtins.list[str]":
         """Saved sessions whose file cannot be read (corrupt or from another version), sorted: the history lists them so they can be removed.
         Only files already examined by summaries() are known, so call summaries() first."""
         with self._lock:
             return sorted(path.stem for path, cached in self._summaries.items() if cached[1] is None and path.exists())
 
-    def summaries(self) -> "list[dict]":
+    def summaries(self) -> "builtins.list[dict]":
         """What GET /api/session shows for every known session, newest first (the same sessions as `list`). A saved-only
         session is unpickled once and remembered while its file is unchanged: unpickling a whole paper per listing
         made the listing cost grow with every saved file's size."""
