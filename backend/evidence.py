@@ -140,6 +140,8 @@ def table_row_passages(paper):
         rows = [[_flat(c) for c in row] for row in (table.rows or [])]
         if not getattr(table, "detected", True) or len(rows) < 2 or not table.label:
             continue
+        if any(p.get("layout") == "labelled_records" for p in getattr(table, "row_provenance", None) or [] if isinstance(p, dict)):
+            continue  # an example box ([label, passage] rows, backend/parsing/record_tables.py) has no header row and no figures to cite: its passages are prose the sentence search already quotes
         header = rows[0]
         caption = _flat(table.caption)[:140]
         for row in rows[1:]:

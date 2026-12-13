@@ -87,3 +87,11 @@ def test_one_labelled_line_is_not_a_table_and_a_label_alone_is_a_heading(tmp_pat
 
 def test_without_a_caption_nothing_is_read(tmp_path):
     assert _tables(_pdf(tmp_path / "nocaption.pdf", INLINE[1:])) == []
+
+
+def test_an_example_box_gives_no_table_row_passages_to_retrieval(tmp_path):
+    """Its rows are [label, passage] with no header row: turned into "Table N (...) row QUESTION: ..." passages they were cited as table figures and were not quotations of the page."""
+    from backend.evidence import table_row_passages
+
+    tables = _tables(_pdf(tmp_path / "inline.pdf", INLINE))
+    assert tables[0].detected and table_row_passages(SimpleNamespace(tables=tables)) == []
