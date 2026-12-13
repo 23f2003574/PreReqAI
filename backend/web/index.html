@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PreReqAI</title>
 <style>
-  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#5f5f5a; --card:#fff; --line:#d9d9d3; --accent:#1f5fbf; --on-accent:#fff; --bad:#a3231f; --ok:#1c6b3a; --warn:#8a5a00;
+  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#5f5f5a; --card:#fff; --line:#d9d9d3; --accent:#1f5fbf; --on-accent:#fff; --bad:#a3231f; --ok:#1c6b3a; --warn:#8a5a00; --link:#1f5fbf; --link-visited:#6b3fa0;
           --chart-line:var(--accent); --chart-band:#1f5fbf; --chart-band-opacity:.16; --chart-right:var(--ok); --chart-wrong:var(--bad); }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --muted:#a3a39c; --card:#20201f; --line:#3a3a37; --accent:#7aa7f0; --on-accent:#0b1b33; --bad:#ff8d86; --ok:#6fcf97; --warn:#e8b45a;
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --muted:#a3a39c; --card:#20201f; --line:#3a3a37; --accent:#7aa7f0; --on-accent:#0b1b33; --bad:#ff8d86; --ok:#6fcf97; --warn:#e8b45a; --link:#8db8ff; --link-visited:#c9a8ff;
           --chart-band:#7aa7f0; --chart-band-opacity:.22; } }
   * { box-sizing: border-box; }
+  a { color: var(--link); } a:visited { color: var(--link-visited); }  /* the browser's default link blue was 1.73:1 on the dark card: unreadable */
+  a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 2px; }
   body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
   main { max-width: 56rem; margin: 0 auto; padding: 1rem; }
   h1 { font-size: 1.5rem; margin: .5rem 0 0; } h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
@@ -544,7 +546,7 @@ function renderRoadmap(report) {
 function renderPlan() {
   var box = el("div");
   if (!state.steps.length) box.appendChild(el("p", "Nothing left to study: no planned prerequisites.", "msg info"));
-  else box.appendChild(table(["Studied", "#", "Study", "Hours", "Resource", ""], state.steps.map(function (s) {
+  else box.appendChild(table(["Studied", "#", "Study", "Hours", "Resource", "Already known?"], state.steps.map(function (s) {
     var tick = el("input"), r = state.links[s.concept], cell = "", known = el("button", "I already know this", "small");
     tick.type = "checkbox"; tick.checked = !!state.studied[s.concept]; tick.disabled = state.busy;
     tick.setAttribute("aria-label", "Studied " + s.concept);
