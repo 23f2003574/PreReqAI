@@ -4,11 +4,10 @@ A deterministic Bayesian-knowledge-tracing-style update. The state is P(learner 
 * a correct answer is likelier from someone who knows it than from a guess. The guess probability depends on how sure the learner said they were: 0.35 (low), 0.25 (medium, the chance
   of a four-option question), 0.15 (high);
 * a wrong answer is likelier from someone who does not know it, and a confident wrong answer is the strongest evidence of that: the slip probability is 0.20 (low), 0.10 (medium), 0.05 (high).
-Self-reported answers never enter. The result carries the probability, a standard error SE = sqrt(p (1 - p) / (n + 1)) over the n graded answers (a simple, explicit uncertainty measure,
-not a Bayesian credible interval) and the interval p +/- 1.645 SE clamped to [0, 1]. A concept counts as mastered only when p >= MASTERED_P, the lower end of the interval reaches
+Self-reported answers never enter. The result carries the probability and its CREDIBLE_LEVEL (90%) credible interval `low`..`high` from the robust ability-grid posterior (ability_posterior). A concept counts as mastered only when p >= MASTERED_P, the lower end of the interval reaches
 MASTERED_LOWER, at least MIN_ANSWERS answers were graded and at least MIN_QUESTIONS different questions were answered correctly and no more than MAX_CONFIDENT_WRONG answers were confidently wrong, so three lucky guesses (p about 0.98, lower end about 0.86) are
 not enough: the answer minimum is what stops them. The parameters are fixed, reasoned values, NOT fitted to real learners: the probabilities are an explainable ranking of evidence, not calibrated predictions.
-Forgetting (`apply_decay`, used by learner_profile.mastery): without new graded evidence the probability falls toward PRIOR; 90% of the distance above the prior is assumed kept after each review interval (the question's own `interval_hours`, at least a day), counted from the latest graded answer (its schema 3 time, else last_seen). A concept mastered at its last answer lapses to "needs_refresh" once the decayed probability is below REFRESH_P (0.80) and returns to mastered when new graded answers arrive. These numbers are a reasoned heuristic, NOT a forgetting curve fitted to learners and not a calibrated probability.
+Forgetting (`apply_decay`, used by learner_profile.mastery): without new graded evidence the probability falls toward PRIOR and its interval only widens, toward the no-evidence interval (forgetting adds uncertainty, it never removes it); 90% of the distance above the prior is assumed kept after each review interval (the question's own `interval_hours`, at least a day), counted from the latest graded answer (its schema 3 time, else last_seen). A concept mastered at its last answer lapses to "needs_refresh" once the decayed probability is below REFRESH_P (0.80) and returns to mastered when new graded answers arrive. These numbers are a reasoned heuristic, NOT a forgetting curve fitted to learners and not a calibrated probability.
 A profile keeps each question's counters and its most recent graded answers in order (`graded_history`); `sequence_from_counters` uses those as given and rebuilds only the older answers, which survive as counters, in a canonical order (earlier correct answers, then the misses)."""
 from typing import Any
 from datetime import timedelta
@@ -467,16 +466,40 @@ def days_until_lapse(p, interval_days, rate=RETENTION_AT_INTERVAL):
     return interval * log((REFRESH_P - PRIOR) / (p - PRIOR)) / log(rate)
 
 
+def no_evidence_interval():
+    """(low, high) of the ability posterior with no graded answer at all (the flat prior's CREDIBLE_LEVEL interval): what the model can say about a concept whose evidence has been entirely forgotten."""
+    if not _NO_EVIDENCE:
+        prior = ability_posterior([])
+        _NO_EVIDENCE.append((prior["low"], prior["high"]))
+    return _NO_EVIDENCE[0]
+
+
+_NO_EVIDENCE: list[tuple[float, float]] = []
+
+
+def decayed_interval(low, high, p, kept):
+    """The credible interval `low`..`high` of the last graded answer after forgetting, where `kept` is the retention factor (1.0 at once, falling toward 0) and `p` the decayed estimate. Forgetting is a loss of
+    information, so the interval never narrows: it is the hull of the interval at the last answer and the retention-weighted mix of that interval with the no-evidence interval (no_evidence_interval), widened if
+    needed to hold `p`. At kept = 1 it is the last answer's interval; as kept falls toward 0 it grows to cover the no-evidence interval (the old rule decayed both ends toward PRIOR, so a year later the interval
+    had collapsed to a point: more certainty from less evidence). A reasoned heuristic, like `decay`, not fitted to learners."""
+    kept = min(max(kept, 0.0), 1.0)
+    prior_low, prior_high = no_evidence_interval()
+    new_low = min(low, kept * low + (1 - kept) * prior_low, p)
+    new_high = max(high, kept * high + (1 - kept) * prior_high, p)
+    return round(new_low, 3), round(new_high, 3)
+
+
 def apply_decay(result, days, interval_days, rate=RETENTION_AT_INTERVAL):
-    """The estimate `result` (from estimate / estimate_entries) after `days` without new graded evidence, with `interval_days` as the review interval. p, low and high decay toward PRIOR (see decay); the
+    """The estimate `result` (from estimate / estimate_entries) after `days` without new graded evidence, with `interval_days` as the review interval. p decays toward PRIOR (see decay) and the interval widens (see decayed_interval); the
     estimate at the last answer is kept as `p_at_last_answer`. A concept that was mastered at its last answer stays mastered while its decayed probability is at least REFRESH_P (0.80); below that `lapsed` is True,
     `mastered` is False and `reason` says how far it fell: it needs a refresh, which new graded answers give (they restart the clock and re-enter the estimate). A reasoned heuristic, NOT a forgetting curve validated on learners: `rate` is the default 0.90 unless `learner_retention` has estimated the learner's own from their re-answered questions (bounded, shrunk toward 0.90, only with enough evidence)."""
     if result is None:
         return None
-    p, low, high = (round(decay(result[name], days, interval_days, rate), 3) for name in ("p", "low", "high"))
+    p = round(decay(result["p"], days, interval_days, rate), 3)
+    low, high = decayed_interval(result["low"], result["high"], p, retention(days, interval_days, rate))
     knows = round(decay(result.get("p_knows", result["p"]), days, interval_days, rate), 3)
     lapsed = bool(result["mastered"]) and knows < REFRESH_P
-    out = {**result, "p": p, "low": min(low, p), "high": max(high, p), "p_knows": knows, "p_at_last_answer": result.get("p_knows", result["p"]), "retention": round(retention(days, interval_days, rate), 3), "retention_rate": round(rate, 3), "days_since_evidence": round(max(0.0, days), 1),
+    out = {**result, "p": p, "low": low, "high": high, "p_knows": knows, "p_at_last_answer": result.get("p_knows", result["p"]), "retention": round(retention(days, interval_days, rate), 3), "retention_rate": round(rate, 3), "days_since_evidence": round(max(0.0, days), 1),
            "interval_days": round(max(MIN_INTERVAL_DAYS, interval_days), 1), "lapsed": lapsed, "mastered": bool(result["mastered"]) and not lapsed}
     if lapsed:
         out["reason"] = (f"it was {result.get('p_knows', result['p']):.2f} at the last graded answer {days:.0f} days ago and the model puts it at {knows:.2f} now (assumed {int(RETENTION_AT_INTERVAL * 100)}% retained after each {out['interval_days']:.0f}-day "
