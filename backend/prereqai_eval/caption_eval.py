@@ -5,7 +5,9 @@ separator) and compared with what the extractors return (which find captions thr
 * label_agreement: share of the union of caption labels that both methods found (a label the extractors invented, or one they missed, lowers it);
 * phantom_free: share of extracted objects that carry a label the independent method also found (an object with no caption behind it counts against it);
 * figure_located: share of figure captions whose picture or drawing was found (the rest are kept as caption-only figures, never given an invented picture);
-* table_rows: share of table captions for which a ruled grid with rows was found. Most ML-paper tables have no ruling lines; their rows are NOT extracted (detected=False), and this number says how often.
+* table_rows: share of table captions for which rows were found (a ruled grid, a grid read from word positions, or labelled records);
+* grid_table_rows: the same over numeric grids; prose_sample_rows: over prose samples (example boxes of labelled passages, read by backend/parsing/record_tables.py). A table read as labelled records is a prose sample by
+  construction, as a table whose grid rows were read is a grid; `sets` reports the three benchmark PDFs (on which the record reader's thresholds were set) apart from the three held-out ones.
 Provenance: no labels are written by anyone: the references are the PDFs' own text, so this is a structural check, not human validation, and the PDFs are three tuned-on and three held-out papers of one field."""
 from typing import Any, cast
 import re
@@ -92,18 +94,26 @@ def evaluate(paths=None):
         captioned = {k for k in reference}
         kinds = independent_table_kinds(path)
         found_rows = {t.label for t in holder.tables if t.label and t.detected}
-        grid_labels = {label for label, kind in kinds.items() if kind == "grid"} | found_rows  # a table whose rows were extracted is a grid by construction; the numeric-line reference only adds the ones the extractor missed
-        kinds = {**kinds, **dict.fromkeys(grid_labels, "grid")}
+        records = {t.label for t in holder.tables if t.label and t.detected and any(p.get("layout") == "labelled_records" for p in (getattr(t, "row_provenance", None) or []))}
+        grid_labels = ({label for label, kind in kinds.items() if kind == "grid"} | found_rows) - records  # a table whose grid rows were extracted is a grid by construction, one read as labelled records is a prose sample (its numbers are words of a passage)
+        kinds = {**kinds, **dict.fromkeys(grid_labels, "grid"), **dict.fromkeys(records, "prose_sample")}
         rows[Path(path).stem] = {
             "reference": len(reference), "extracted": len(ours), "agree": len(ours & reference), "union": len(ours | reference),
             "objects": len(holder.tables) + len(holder.figures), "labelled_objects": len(ours), "phantom": len(ours - reference), "missed": sorted(reference - ours),
             "grid_captions": len(grid_labels), "grid_with_rows": len(grid_labels & found_rows), "prose_sample_captions": len(kinds) - len(grid_labels),
-            "prose_sample_with_rows": len(found_rows & (set(kinds) - grid_labels)), "tables_checked": checked, "cell_violations": violations, "table_captions": sum(k == "table" for k, _ in captioned), "tables_with_rows": sum(1 for t in holder.tables if t.label and t.detected),
+            "prose_sample_with_rows": len(found_rows & (set(kinds) - grid_labels)), "record_tables": len(records), "tables_checked": checked, "cell_violations": violations, "table_captions": sum(k == "table" for k, _ in captioned), "tables_with_rows": sum(1 for t in holder.tables if t.label and t.detected),
             "figure_captions": sum(k == "figure" for k, _ in captioned), "figures_located": sum(1 for f in holder.figures if f.label and f.detected_by != "caption_only"),
         }
     total = {key: sum(r[key] for r in rows.values()) for key in next(iter(rows.values()))if key != "missed"} if rows else {}
     share = lambda a, b: (total[a] / total[b]) if total.get(b) else 1.0  # noqa: E731
-    return {"papers": rows, "label_agreement": share("agree", "union"), "phantom_free": 1.0 - share("phantom", "labelled_objects") if total.get("labelled_objects") else 1.0,
+    held_out = {Path(p).stem for p in (paths or pdfs()) if Path(p).parent.parent.name == "heldout"}
+    sets = {}
+    for name, members in (("benchmark", [k for k in rows if k not in held_out]), ("heldout", [k for k in rows if k in held_out])):
+        part = {key: sum(rows[k][key] for k in members) for key in ("table_captions", "tables_with_rows", "grid_captions", "grid_with_rows", "prose_sample_captions", "prose_sample_with_rows", "cell_violations", "phantom")}
+        sets[name] = {**part, "papers": sorted(members), "table_rows": part["tables_with_rows"] / part["table_captions"] if part["table_captions"] else None,
+                      "grid_table_rows": part["grid_with_rows"] / part["grid_captions"] if part["grid_captions"] else None,
+                      "prose_sample_rows": part["prose_sample_with_rows"] / part["prose_sample_captions"] if part["prose_sample_captions"] else None}
+    return {"papers": rows, "sets": sets, "prose_sample_rows": share("prose_sample_with_rows", "prose_sample_captions"), "record_tables": total.get("record_tables", 0), "label_agreement": share("agree", "union"), "phantom_free": 1.0 - share("phantom", "labelled_objects") if total.get("labelled_objects") else 1.0,
             "figure_located": share("figures_located", "figure_captions"), "table_rows": share("tables_with_rows", "table_captions"),
             "grid_table_rows": share("grid_with_rows", "grid_captions"), "grid_captions": total.get("grid_captions", 0), "grid_with_rows": total.get("grid_with_rows", 0),
             "prose_sample_captions": total.get("prose_sample_captions", 0), "prose_sample_with_rows": total.get("prose_sample_with_rows", 0),

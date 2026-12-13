@@ -279,11 +279,15 @@ def for_captions(pdf_path, captions):
             words = [w for w in words if not any(b[0] <= (w[0] + w[2]) / 2 <= b[2] and b[1] <= (w[1] + w[3]) / 2 <= b[3] for b in other)]
             result = table_below_or_above(words, caption["bbox"], page.rect.width)
             if result is None:
+                from backend.parsing import record_tables
+
+                result = record_tables.records_near(words, caption["bbox"], page.rect.width)  # an example box of labelled passages, which the grid reading rightly refuses
+            if result is None:
                 continue
             rows, provenance = result
             # a table that ends near the bottom of its page continues on the next page if that page opens with the same number of columns
             last = provenance[-1]["bbox"]
-            if page.rect.height - last[3] <= PAGE_END and caption["page"] < document.page_count:
+            if provenance[-1].get("layout") != "labelled_records" and page.rect.height - last[3] <= PAGE_END and caption["page"] < document.page_count:
                 following = document[caption["page"]]
                 later = [(w[0], w[1], w[2], w[3], w[4]) for w in following.get_text("words")]
                 if not any(c["page"] == caption["page"] + 1 and c["kind"] == "table" and c["bbox"][1] < PAGE_START + 40 for c in captions):
