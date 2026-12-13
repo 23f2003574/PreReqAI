@@ -279,8 +279,6 @@ def for_captions(pdf_path, captions):
             words = [w for w in words if not any(b[0] <= (w[0] + w[2]) / 2 <= b[2] and b[1] <= (w[1] + w[3]) / 2 <= b[3] for b in other)]
             result = table_below_or_above(words, caption["bbox"], page.rect.width)
             if result is None:
-                from backend.parsing import record_tables
-
                 result = record_tables.records_near(words, caption["bbox"], page.rect.width)  # an example box of labelled passages, which the grid reading rightly refuses
             if result is None:
                 continue
@@ -303,3 +301,5 @@ def for_captions(pdf_path, captions):
             found[index] = (rows, provenance)
     return found
 
+
+from backend.parsing import record_tables  # noqa: E402  (imported when this module is, so the runtime image's manifest lists it; it uses this module's helpers, defined above)
