@@ -2,6 +2,7 @@
 keeps its JUnit report (artifact junit-pyV-shardI) and prints it as `prereqai-measured` lines in its log; `python -m backend.ci_shards --record REPORT [REPORT ...]` takes the reports or the saved job logs and records
 each test's median. Stale weights only unbalance the shards, never drop a test."""
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -241,7 +242,58 @@ def test_the_shard_summary_reaches_the_log_when_the_tests_run_in_parallel(tmp_pa
     assert "### Shard 1/1" in summary.read_text(encoding="utf-8")
 
 
+UPLOAD_PINNED = re.compile(r"^actions/upload-artifact@[0-9a-f]{40}$")
+JUNIT = "junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}"
+
+
+def junit_upload_problems(text):
+    """What is wrong with how the `prereqai` job keeps each shard's JUnit report, from the workflow's structure: [] when the tests write the report, the measurements are printed from it and it is uploaded
+    by upload-artifact pinned to SOME full commit SHA. Which SHA is Dependabot's business (and the format of every pin is test_prereqai_actions_pinned.py's): asserting one exact commit failed every update of the action."""
+    from backend.tests import workflow_model as wf
+
+    job = wf.parse(text)["jobs"]["prereqai"]
+    problems = []
+    run = wf.find_step(job, "-m prereqai backend/tests")
+    if run is None or f"--junitxml={JUNIT}.xml" not in str(run.get("run", "")):
+        problems.append("the shard's pytest run does not write its JUnit report")
+    measured = wf.find_step(job, "python -m backend.ci_shards --measured")
+    if measured is None or f"{JUNIT}.xml" not in str(measured.get("run", "")) or not str(measured.get("if", "")).startswith("always()"):
+        problems.append("the measurements are not printed from the report on every outcome")
+    upload = next((step for step in wf.steps(job) if str(step.get("uses", "")).split("@")[0] == "actions/upload-artifact"), None)
+    if upload is None:
+        return problems + ["no upload-artifact step keeps the report"]
+    if not UPLOAD_PINNED.match(str(upload.get("uses", "")).split()[0]):
+        problems.append(f"upload-artifact is not pinned to a full commit SHA: {upload.get('uses')!r}")
+    if not str(upload.get("if", "")).startswith("always()"):
+        problems.append("the report is not kept when the tests fail")
+    settings = upload.get("with") or {}
+    if settings.get("name") != JUNIT or settings.get("path") != f"{JUNIT}.xml":
+        problems.append(f"the artifact is not named and filled per shard: {settings!r}")
+    return problems
+
+
+def _workflow():
+    return (TESTS.parent.parent / ".github" / "workflows" / "prereqai.yml").read_text(encoding="utf-8")
+
+
 def test_the_workflow_keeps_each_shards_junit_report_and_prints_its_measurements():
-    text = (TESTS.parent.parent / ".github" / "workflows" / "prereqai.yml").read_text(encoding="utf-8")
-    assert "--junitxml=junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}.xml" in text and "python -m backend.ci_shards --measured junit-py" in text
-    assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in text and "name: junit-py${{ matrix.python-version }}-shard${{ matrix.shard }}" in text
+    assert junit_upload_problems(_workflow()) == []
+
+
+def test_any_pinned_upload_artifact_commit_is_accepted_so_dependabot_updates_pass():
+    text = _workflow()
+    current = re.search(r"actions/upload-artifact@[0-9a-f]{40}", text).group(0)
+    dependabot = text.replace(current, "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9")  # Dependabot's 7.0.2 bump (PR #14), which the exact-SHA assertion failed on all five Python versions
+    assert dependabot != text and junit_upload_problems(dependabot) == []
+
+
+@pytest.mark.parametrize("ref", ["actions/upload-artifact@v4", "actions/upload-artifact@ea165f8", "actions/upload-artifact@main"])
+def test_a_mutable_or_short_upload_artifact_reference_is_refused(ref):
+    text = re.sub(r"actions/upload-artifact@[0-9a-f]{40}", ref, _workflow())
+    assert any("not pinned" in problem for problem in junit_upload_problems(text))
+
+
+def test_a_report_that_is_no_longer_uploaded_or_measured_is_refused():
+    text = _workflow()
+    assert "no upload-artifact step keeps the report" in junit_upload_problems(re.sub(r"uses: actions/upload-artifact@[0-9a-f]{40}", "uses: ./local-action", text))
+    assert any("printed" in problem for problem in junit_upload_problems(text.replace("python -m backend.ci_shards --measured", "python -m backend.ci_shards --verify-only")))
