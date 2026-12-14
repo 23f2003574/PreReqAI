@@ -476,6 +476,10 @@ def assess(answer, passages, known_text=""):
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
+        reversal = _order_reversal(plain, plain_best)
+        if reversal:
+            fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
+            continue
         wh = _wh_mismatch(claim, support_terms, synonyms)
         if wh:
             fail("contradicted", f"{claim!r} says what is predicted or decided with terms the passages do not give for it ({wh})")
@@ -519,6 +523,81 @@ def _clause_explains(claim, best, mine, theirs):
         if words & mine and not words & theirs and shared - _terms(clause) <= subject:
             return True
     return False
+
+
+_CONTRAST = re.compile(r",?\s*\b(?:but\s+not|rather\s+than|instead\s+of|as\s+opposed\s+to|not)\b", re.IGNORECASE)
+_FROM_TO = re.compile(r"\bfrom\s+(?P<a>.+?)\s+(?:to|into)\s+(?P<b>.+?)(?=[,;.]|$)", re.IGNORECASE)
+_TO = re.compile(r"\s(?:to|into)\s", re.IGNORECASE)
+_CONTRAST_WORDS = frozenset("not but rather than instead opposed".split())
+_PASSIVE = re.compile(r"\b(?:is|are|was|were|be|been|being)\s+\w+(?:ed|en)\s+by\b", re.IGNORECASE)
+_DETERMINER = frozenset("the a an its their each every this that these those".split())
+
+
+def _keys(text):
+    """[(stem, token)] for the content tokens of `text` in order: function words dropped, a term reduced to its first PREFIX letters (numbers kept whole)."""
+    tokens = re.findall(r"[a-z0-9]+(?:[.-][a-z0-9]+)*", text.lower())
+    return [(t if t[0].isdigit() or "-" in t else t[:PREFIX], t) for t in tokens if (t[0].isdigit() or len(t) > 2) and t not in _FUNCTION_WORDS and t not in _CONTRAST_WORDS]
+
+
+def _swapped(left_claim, right_claim, left_best, right_best):
+    """True when a term on the left of the claim's pivot is on the right of the passage's and one on its right is on the passage's left: the two sides changed places."""
+    lc, rc, lb, rb = ({k for k, _ in _keys(t)} for t in (left_claim, right_claim, left_best, right_best))
+    return bool((lc - rc) & (rb - lb)) and bool((rc - lc) & (lb - rb))
+
+
+def _order_reversal(claim, best):
+    """What the claim reverses in the passage sentence `best`, or "": the two sides of a contrast ("A, not B" / "A rather than B"), the ends of "from A to B", the clauses that carry the
+    two words of an opposed pair (training/inference) or the agent and object of a verb ("the reward model scores the policy"). Bags of words cannot see any of these, since both sentences
+    use the same terms. A passive sentence ("is scored by") has no reliable agent position, so the verb rule skips it."""
+    contrast_claim, contrast_best = _CONTRAST.search(claim), _CONTRAST.search(best)
+    if contrast_claim and contrast_best and _swapped(claim[:contrast_claim.start()], claim[contrast_claim.end():], best[:contrast_best.start()], best[contrast_best.end():]):
+        return "the two sides of the contrast"
+    span_claim, span_best = _FROM_TO.search(claim), _FROM_TO.search(best)
+    if span_claim and span_best and _swapped(span_claim["a"], span_claim["b"], span_best["a"], span_best["b"]):
+        return "the direction of the change (from/to)"
+    to_claim, to_best = _TO.search(claim), _TO.search(best)
+    if not (span_claim or span_best) and to_claim and to_best and _swapped(claim[:to_claim.start()], claim[to_claim.end():], best[:to_best.start()], best[to_best.end():]):
+        return "what is turned into what (A to B)"
+    claim_words, best_words = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
+    for a, b in ANTONYMS:
+        if all(claim_words.count(w) == 1 and best_words.count(w) == 1 for w in (a, b)):
+            claim_clauses, best_clauses = _CLAUSE_SPLIT.split(claim), _CLAUSE_SPLIT.split(best)
+            if len(claim_clauses) < 2 or len(best_clauses) < 2:
+                continue
+            verb = _AUX.search(best_clauses[0])
+            subject = {k for k, _ in _keys(best_clauses[0][:verb.start()])} if verb else set()
+
+            def rest(clause, pair_word):
+                return {k for k, _ in _keys(clause)} - subject - {a[:PREFIX], b[:PREFIX], pair_word[:PREFIX]}
+            home = {w: next((c for c in best_clauses if w in re.findall(r"[a-z]+", c.lower())), "") for w in (a, b)}
+            for clause in claim_clauses:
+                words = re.findall(r"[a-z]+", clause.lower())
+                mine = [w for w in (a, b) if w in words]
+                if len(mine) == 1:
+                    other = b if mine[0] == a else a
+                    own, swapped = rest(clause, mine[0]) & rest(home[mine[0]], mine[0]), rest(clause, mine[0]) & rest(home[other], other)
+                    if len(swapped) > len(own):
+                        return f"which clause says {a} and which says {b}"
+    if _PASSIVE.search(claim) or _PASSIVE.search(best):
+        return ""
+    claim_keys, best_keys = _keys(claim), _keys(best)
+    once = {k for k, _ in claim_keys if [c for c, _ in claim_keys].count(k) == 1 and [c for c, _ in best_keys].count(k) == 1}
+    claim_tokens, best_tokens = re.findall(r"[a-z0-9]+(?:[.-][a-z0-9]+)*", claim.lower()), re.findall(r"[a-z0-9]+(?:[.-][a-z0-9]+)*", best.lower())
+
+    def determined(tokens, key):
+        """True when the token with stem `key` is followed by a determiner: '<verb> the <object>'."""
+        return any(t[:PREFIX] == key[:PREFIX] and i + 1 < len(tokens) and tokens[i + 1] in _DETERMINER for i, t in enumerate(tokens))
+    for index, (key, token) in enumerate(claim_keys):
+        if key not in once:
+            continue
+        if not (determined(claim_tokens, key) and determined(best_tokens, key)):
+            continue  # the verb rule needs "<agent> <verb> the <object>" in both sentences
+        position = next(i for i, (k, _) in enumerate(best_keys) if k == key)
+        before_claim, after_claim = {k for k, _ in claim_keys[:index]}, {k for k, _ in claim_keys[index + 1:]}
+        before_best, after_best = {k for k, _ in best_keys[:position]}, {k for k, _ in best_keys[position + 1:]}
+        if (before_claim - after_claim) & (after_best - before_best) and (after_claim - before_claim) & (before_best - after_best):
+            return f"who does what ({token})"
+    return ""
 
 
 def _opposes(claim, sentences):
