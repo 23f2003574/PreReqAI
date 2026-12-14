@@ -48,13 +48,35 @@ def test_a_real_regression_fails_the_gate_with_the_names_of_what_went_wrong(monk
     assert "REGRESSION GATE: FAILED" in text and "[FAIL]" in text and "what to look at:" in text and "thresholds.json" in text
 
 
-def test_the_command_line_exits_non_zero_on_a_missed_floor_and_zero_otherwise(monkeypatch, capsys):
+def _judged(report, floors):
+    """`report` with every check judged again against `floors`: what run_gate returns for the same measurements under other thresholds (_check compares value >= threshold)."""
+    for item in report["checks"]:
+        floor = floors.get(item["group"], {}).get(item["metric"]) if isinstance(floors.get(item["group"]), dict) else None
+        if floor is not None:
+            item["threshold"], item["passed"] = floor, item["value"] >= floor
+    report["passed"] = all(item["passed"] for item in report["checks"])
+    return report
+
+
+def test_the_command_line_exits_non_zero_on_a_missed_floor_and_zero_otherwise(monkeypatch, capsys, gate_report):
+    # The measurements are the session's shared gate run (conftest _shipped_gate_run); this test used to compute the whole gate twice more (median 1,141 s, 2,900 s on py3.10 in CI run
+    # 49115614512). The command line is still the real one: argument parsing, rendering and the exit code; only run_gate's measuring is shared.
+    import copy
+
     strict = gate.load_thresholds()
     strict["synthetic_pdf"]["headings_f1"] = 1.01  # unreachable
-    monkeypatch.setattr(gate, "load_thresholds", lambda *a, **k: strict)
+    monkeypatch.setattr(gate, "run_gate", lambda *a, **k: _judged(copy.deepcopy(gate_report), strict))
     assert main(["--gate"]) == 1 and "FAILED" in capsys.readouterr().out
-    monkeypatch.undo()
+    monkeypatch.setattr(gate, "run_gate", lambda *a, **k: _judged(copy.deepcopy(gate_report), gate.load_thresholds()))
     assert main(["--gate"]) == 0 and "PASSED" in capsys.readouterr().out
+    assert main(["--gate", "--json"]) == 0 and '"passed": true' in capsys.readouterr().out
+
+
+def test_a_raised_floor_fails_only_the_check_it_names(gate_report):
+    strict = gate.load_thresholds()
+    strict["synthetic_pdf"]["headings_f1"] = 1.01
+    report = _judged(gate_report, strict)
+    assert gate.failed_checks(report) == [("synthetic_pdf", "headings_f1", check(report, "synthetic_pdf", "headings_f1")["value"], 1.01)]
 
 
 def test_real_paper_scores_are_provisional_while_the_approvals_are_an_ais(shipped):
