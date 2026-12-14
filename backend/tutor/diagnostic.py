@@ -211,6 +211,30 @@ def choice_code(text, correct):
     return "k" if correct else hashlib.sha256(_norm(text).encode("utf-8")).hexdigest()[:8]
 
 
+def _reveal_hours():
+    from backend.review_servings import REVEAL_HOURS
+
+    return REVEAL_HOURS
+
+
+def answer_shown_recently(session, identifier, moment):
+    """True when this session already graded `identifier` less than REVEAL_HOURS before `moment`: every graded verdict shows the right option, so answering the same question again at once
+    is practice, not independent evidence (the rule of backend/review_servings.py for spaced reviews, applied to the session diagnostic)."""
+    from datetime import timedelta
+
+    from backend.review_servings import REVEAL_HOURS
+
+    for attempt in session.quiz_attempts:
+        if attempt.get("question_id") == identifier and attempt.get("format") == "choice" and attempt.get("at"):
+            try:
+                at = spaced_review.parse_time(attempt["at"])
+            except (TypeError, ValueError):
+                continue
+            if moment - at < timedelta(hours=REVEAL_HOURS):
+                return True
+    return False
+
+
 def grade(session, identifier, choice, confidence):
     """Check `choice` (the index into the question's options) against the answer, record the attempt, and return the verdict with the correct answer and the explanation.
     QuizError for an unknown question, a question that was not served, a choice outside the options or an unknown confidence."""
@@ -226,8 +250,9 @@ def grade(session, identifier, choice, confidence):
         raise QuizError("state", f"Question {identifier!r} has not been asked in this session (or its answer is already recorded).", "Request a question with GET /diagnostic/question first.")
     served_at = session.quiz_pending.pop(identifier).get("served_at")
     correct = options[choice] == item["answer"]
+    shown = answer_shown_recently(session, identifier, spaced_review.now())
     seconds = round(min(max(time.time() - served_at, 0.0), 3600.0), 1) if isinstance(served_at, (int, float)) else None
-    session.quiz_attempts.append({"question_id": identifier, "concept": concept, "outcome": "knew" if correct else "missed", "revealed": False, "graded": True, "correct": correct, "format": "choice", "options": len(options),
+    session.quiz_attempts.append({"question_id": identifier, "concept": concept, "outcome": "knew" if correct else "missed", "revealed": shown, "graded": not shown, **({"evidence": "practice"} if shown else {}), "correct": correct, "format": "choice", "options": len(options),
                                   "confidence": confidence, "chosen": options[choice], "choice_code": choice_code(options[choice], correct), **({"seconds": seconds} if seconds is not None else {}), "at": spaced_review.stamp(spaced_review.now()),
                                   **({"confused_with": origin} if not correct and (origin := option_origin(options[choice], concept)) else {})})  # the time the answer was given: the spacing rule needs it (an attempt of an older session has none)
     from .quiz_bank import QUIZ_EXPLANATIONS
@@ -235,7 +260,8 @@ def grade(session, identifier, choice, confidence):
     record = None if correct else misconceptions.identify(concept, options[choice])
     if record:
         session.quiz_attempts[-1]["misconception"] = record["id"]  # a hypothesis about the learner, from the text they chose: it is not a diagnosis (the record is AI-written and unreviewed)
-    verdict = {"question_id": identifier, "correct": correct, "confidence": confidence, "answer": item["answer"], "calibration": calibration_note(correct, confidence)}
+    verdict = {"question_id": identifier, "correct": correct, "confidence": confidence, "answer": item["answer"], "calibration": calibration_note(correct, confidence), "recorded": not shown,
+               **({"evidence": "practice", "note": f"The answer to this question was shown less than {_reveal_hours():.0f} hours ago, so this reply was checked but not counted as assessed."} if shown else {})}
     if (concept, item["question"]) in QUIZ_EXPLANATIONS:
         verdict["explanation"] = QUIZ_EXPLANATIONS[(concept, item["question"])]
     if record:

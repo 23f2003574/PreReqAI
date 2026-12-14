@@ -453,6 +453,8 @@ def diagnostic_answer(session_id: str, body: DiagnosticAnswer):
     def act(session):
         verdict = diagnostic.grade(session, body.question_id, body.choice, body.confidence)
         review = _remember_outcome(session)
+        if review and review.get("recorded") is False and verdict.get("recorded", True):
+            verdict.update(recorded=False, evidence="practice", note=review["note"][0].upper() + review["note"][1:] + ".")
         return {"verdict": verdict, "progress": quiz_session.progress(session), "assessed": diagnostic.assessed_summary(session), "calibration": mastery_model.calibration(session.quiz_attempts),
                 **({"review": review} if review else {})}
 
@@ -653,6 +655,17 @@ def _remember_outcome(session):
     if path is None:
         return None
     attempt = session.quiz_attempts[-1]
+    if attempt.get("evidence") == "practice":
+        return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"],
+                "note": "the answer to this question was shown moments ago, so this reply was not recorded in your learner profile"}
+    if attempt.get("graded"):
+        from backend import review_servings, spaced_review
+
+        full, _problem = learner_profile.load_full(path)
+        if review_servings.revealed_recently((full.get("quiz") or {}).get(attempt["question_id"]), spaced_review.now()):  # shown in another session or a review: same rule
+            attempt.update(graded=False, revealed=True, evidence="practice")
+            return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"],
+                    "note": f"the answer to this question was shown less than {review_servings.REVEAL_HOURS:.0f} hours ago, so this reply was not recorded in your learner profile"}
     try:
         graded = {"correct": attempt["correct"], "confidence": attempt["confidence"], "answer_format": attempt.get("answer_format", "choice"), **({"confused_with": attempt["confused_with"]} if attempt.get("confused_with") else {}),
                   **({"choice_code": attempt["choice_code"]} if attempt.get("choice_code") else {}), **({"seconds": attempt["seconds"]} if "seconds" in attempt else {})} if attempt.get("graded") else None

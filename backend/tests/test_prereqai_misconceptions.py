@@ -1,9 +1,10 @@
 """Misconception coverage: structured, AI-written (unreviewed) records for at least 40 concepts, found in the diagnostic's options, attributed to the learner's attempt and, when repeated, changing the plan."""
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 
-from backend import adaptive_plan
+from backend import adaptive_plan, spaced_review
 from backend.tutor import diagnostic, misconceptions
 from backend.tutor.misconception_registry import COMMON_MISCONCEPTIONS
 from backend.tutor.quiz_session import ASKABLE, question_id
@@ -82,6 +83,8 @@ def _evidence_after(times):
     session = _session()
     identifier, record = _question_offering_a_misconception("Dropout")
     for _ in range(times):
+        for attempt in session.quiz_attempts:  # the learner comes back to the question a day later: an answer given right after the answer was shown is practice, not evidence (diagnostic.answer_shown_recently)
+            attempt["at"] = spaced_review.stamp(spaced_review.parse_time(attempt["at"]) - timedelta(hours=24))
         _pick(session, identifier, record["text"])
     return record, adaptive_plan.evidence_from_attempts(session.quiz_attempts)["Dropout"]
 
