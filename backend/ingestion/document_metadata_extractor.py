@@ -116,9 +116,12 @@ class DocumentMetadataExtractor:
         if not len(pdf):
             return ""
         lines = [line.strip() for line in clean_pdf_text(pdf[0].get_text()).splitlines() if line.strip()]
+        title = " ".join(cls._title_from_first_page(pdf).split())
         authors: list = []
         for line in lines[1:12]:
             cleaned = re.sub(r"[*†‡§¶∗]", "", line).strip()
+            if not authors and title and " ".join(line.split()) in title:
+                continue  # the second line of a wrapped title ("Multi-Head Checkpoints") is title-cased like a name, but it is the title
             names = [n.strip() for n in re.split(r",|\band\b|;", cleaned) if n.strip()]
             if names and not cls._NOT_AUTHORS.search(cleaned) and all(cls._is_name(n) for n in names):
                 authors.extend(name for name in names if name not in authors)
