@@ -18,7 +18,7 @@ def difficulty_level(missing: int) -> str:
 
 
 # The bands above count subjects; the effort a learner faces is hours. Each count band is converted at the mean curated study time per subject
-# (the planner's STUDY_TIME table, the only source of hours), so a paper missing an average subject keeps its level, while two missing
+# (the planner's STUDY_TIME table; a concept's own hours come from the plan, see prerequisite_effort), so a paper missing an average subject keeps its level, while two missing
 # subjects of 27 hours and of 16 hours no longer rate alike. Levels are monotonic in hours by construction.
 HOURS_PER_SUBJECT = sum(PrerequisiteLearningPlanner.STUDY_TIME.values()) / len(PrerequisiteLearningPlanner.STUDY_TIME)
 HOUR_BANDS = tuple((level, upper * HOURS_PER_SUBJECT) for level, upper in LEVEL_BANDS)
@@ -32,16 +32,17 @@ def level_for_hours(hours: float) -> str:
 
 
 def prerequisite_effort(paper) -> list:
-    """The prerequisites the learner still has to study, one entry per concept: (concept, hours, importance, curated). Hours come from
-    the planner's table; a concept without a valid curated estimate counts at the planner's fallback (curated is False), never as 0.
+    """The prerequisites the learner still has to study, one entry per concept: (concept, hours, importance, curated). Hours are the study
+    plan's own (PrerequisiteLearningPlanner._hours_and_source: the curated table, else the concept's curated study link, else a stated estimate), so the
+    difficulty explanation and the plan's total agree; curated is False for an estimate, which is never 0.
     Largest contributors first: essential before supporting, then more hours, then name."""
     importance = {p.concept: p.importance for p in getattr(paper, "prerequisites", [])}
+    needs = PrerequisiteLearningPlanner._needs()
     todo: dict = {}
     for item in paper.missing_prerequisites:
-        if not item.satisfied:
-            hours = PrerequisiteLearningPlanner.STUDY_TIME.get(item.concept)
-            curated = isinstance(hours, (int, float)) and not isinstance(hours, bool) and hours > 0
-            todo.setdefault(item.concept, (item.concept, PrerequisiteLearningPlanner._hours(item.concept), importance.get(item.concept, ""), curated))
+        if not item.satisfied and item.concept not in todo:
+            hours, source = PrerequisiteLearningPlanner._hours_and_source(item.concept, needs)  # the same hours the study plan shows for this concept
+            todo[item.concept] = (item.concept, hours, importance.get(item.concept, ""), source != "estimated")
     return sorted(todo.values(), key=lambda entry: (entry[2] != "essential", -entry[1], entry[0]))
 
 
