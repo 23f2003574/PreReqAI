@@ -11,8 +11,49 @@ from backend.evidence import quotable_sentences
 
 _EQ = re.compile(r"\b(?:eqs?\.?|equations?)\s*\(?\s*(\d{1,3}(?:\.\d+)?)\)?(?:\s*(?:,|and|&|-|–|to)\s*\(?\s*(\d{1,3}(?:\.\d+)?)\)?)*", re.IGNORECASE)
 _NUMBERS = re.compile(r"\d{1,3}(?:\.\d+)?")
-_SYMBOL = r"(?:[A-Za-zΑ-ω][\w∗′ˆθπ]*(?:\([^()]{0,24}\))?)"
-_DEFINES = re.compile(rf"(?:\bwhere\b|\bwith\b|\bhere,?)\s+(?P<first>{_SYMBOL})\s+(?:denotes?|is|are|represents?|stands? for|refers? to|being)\s+(?P<meaning>[^.;]{{3,120}})|(?:,|;|\band\b)\s+(?P<next>{_SYMBOL})\s+(?:denotes?|is|are|represents?|stands? for)\s+(?P<more>[^,.;]{{3,80}})")
+_SYMBOL = r"(?:[A-Za-zΑ-ω][\w∗′ˆθπ]*(?:\([^()]{0,24}\)[\w′]{0,3})?)"  # "G(x)i": a subscript may follow the argument
+_DEFINES = re.compile(rf"(?:\bwhere\b|\bwith\b|\b[Hh]ere,?)\s+(?P<first>{_SYMBOL})\s+(?:denotes?|is|are|represents?|stands? for|refers? to|being)\s+(?P<meaning>[^.;]{{3,120}})|(?:,|;|\band\b)\s+(?P<next>{_SYMBOL})\s+(?:denotes?|is|are|represents?|stands? for)\s+(?P<more>[^,.;]{{3,80}})")
+
+
+_NEXT = re.compile(rf"(?:,|;|\band\b)\s+(?P<next>{_SYMBOL})\s+(?:denotes?|is|are|represents?|stands? for)\s+(?P<more>[^,.;]{{3,80}})")
+_PAIR = re.compile(rf"(?:\bwhere\b|\bwith\b|\b[Hh]ere,?)\s+(?P<a>{_SYMBOL})\s+and\s+(?P<b>{_SYMBOL})\s+(?:denotes?|are|represents?|stand for|refer to)\s+(?P<meaning>[^.;]{{3,160}}?),?\s+respectively")
+_LONE = re.compile(rf"(?:^|(?<=[.;:]\s)|\bLet\s+)(?P<first>{_SYMBOL})\s+(?:denotes|is\s+defined\s+as|represents|stands\s+for)\s+(?P<meaning>[^.;]{{3,120}})")
+_NOT_A_MEANING = re.compile(r"^(?:from|in|of|on|at|by|to|if|that|than|then|so|for|with|as|when|where|which)\b", re.IGNORECASE)
+
+
+def _split_pair(meaning):
+    """The two meanings of "A and B denote M respectively": "the preferred and dispreferred completion amongst (y1, y2)" -> ("the preferred completion amongst (y1, y2)", "the dispreferred
+    completion amongst (y1, y2)") when two modifiers share one head noun, else the two noun phrases either side of "and"; None when the meaning does not split in two."""
+    shared = re.match(r"^(?P<det>(?:the|a|an)\s+)?(?P<x>[\w-]+)\s+and\s+(?P<y>[\w-]+)\s+(?P<rest>\S.*)$", meaning)
+    if shared:
+        det = shared["det"] or ""
+        return f"{det}{shared['x']} {shared['rest']}", f"{det}{shared['y']} {shared['rest']}"
+    parts = re.split(r"\s+and\s+", meaning)
+    return (parts[0], parts[1]) if len(parts) == 2 else None
+
+
+def definitions(sentence):
+    """[(symbol, meaning)] the sentence defines, each meaning a verbatim part of it (or, for "A and B denote X and Y respectively", the part that belongs to each symbol). A meaning that
+    starts with a preposition or conjunction ("from the same class if ...") or repeats its own symbol is a clause fragment, not a definition, and is left out."""
+    found: list[Any] = []
+    for match in _PAIR.finditer(sentence):
+        pair = _split_pair(complete_meaning(sentence, *match.span("meaning")))
+        if pair:
+            found += [(match["a"], pair[0]), (match["b"], pair[1])]
+    for match in _DEFINES.finditer(sentence):
+        if match.group("first"):
+            start, end = match.span("meaning")
+            following = _NEXT.search(sentence, start, end)  # "G(x)i denotes A, and Ei(x) is B": A ends where the next definition starts
+            found.append((match.group("first"), complete_meaning(sentence, start, following.start() if following else end)))
+    for match in _NEXT.finditer(sentence):
+        found.append((match.group("next"), complete_meaning(sentence, *match.span("more"))))
+    for match in _LONE.finditer(sentence):
+        found.append((match["first"], complete_meaning(sentence, *match.span("meaning"))))
+    kept: list[Any] = []
+    for symbol, meaning in found:
+        if meaning and not _NOT_A_MEANING.match(meaning) and symbol not in meaning and not any(s == symbol for s, _ in kept):
+            kept.append((symbol, meaning))
+    return kept
 
 
 def _flat(text):
@@ -90,11 +131,9 @@ def link(paper):
         intro = None
         near = [(s, t, p) for s, t, p in sentences if s == equation.section and (p is None or equation.page_number is None or abs(p - equation.page_number) <= 1)]
         for section, sentence, page in near:
-            for match in _DEFINES.finditer(sentence):
-                first, meaning = (match.group("first"), match.group("meaning")) if match.group("first") else (match.group("next"), match.group("more"))
-                if first and first in _flat(equation.expression) and exact(sentence, page) and not any(item["symbol"] == first for item in symbols):
-                    span = match.span("meaning") if match.group("meaning") == meaning and match.group("first") else match.span("more")
-                    symbols.append({"symbol": first, "meaning": complete_meaning(sentence, span[0], span[1]), "sentence": sentence, "page_number": page, "section": section})
+            for first, meaning in definitions(sentence):
+                if first in _flat(equation.expression) and exact(sentence, page) and not any(item["symbol"] == first for item in symbols):
+                    symbols.append({"symbol": first, "meaning": meaning, "sentence": sentence, "page_number": page, "section": section})
         if not references:
             intro = _lead_in(equation, pages, passage)
         result[equation.equation_id] = {"references": references, "introduction": intro, "symbols": symbols[:6]}
