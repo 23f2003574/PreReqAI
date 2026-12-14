@@ -90,6 +90,10 @@ def _on_page(session, sentence, page_number):
 def _claims(session, evidence):
     """True/false questions: a verified sentence as written (true) or with its concept's term replaced by another detected concept (false), alternating down the concept list."""
     names = [item["concept"] for item in evidence]
+    paper = getattr(session, "paper", None)
+    roles = (getattr(session, "report", None) or {}).get("concept_roles") or {}
+    own = " ".join([getattr(getattr(paper, "metadata", None), "title", "") or "", *(name for name, role in roles.items() if isinstance(role, dict) and role.get("role") == "contribution")]).lower()
+    # the paper's own contribution (its title, the concepts it contributes): swapping it into a sentence about another method makes a self-referential claim, not a false one
     made: list[Any] = []
     for position, item in enumerate(evidence):
         for passage in item.get("passages", []):
@@ -99,11 +103,13 @@ def _claims(session, evidence):
             truthy = len(made) % 2 == 0
             prompt = sentence
             if not truthy:
-                other = next((n for n in names if n != item["concept"] and n.lower() not in sentence.lower()), None)
-                pattern = re.compile(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", re.IGNORECASE)
-                if other is None or len(pattern.findall(sentence)) != 1:
+                other = next((n for n in names if n != item["concept"] and n.lower() not in sentence.lower() and n.lower() not in own), None)
+                pattern = re.compile(rf"(?<![A-Za-z0-9-]){re.escape(term)}(?![A-Za-z0-9-])", re.IGNORECASE)  # a hyphen joins a compound: "GPT" in "GPT-3", "attention" in "self-attention" is not the term
+                inside = [m.span() for n in names if n != item["concept"] for m in re.finditer(rf"(?<![A-Za-z0-9-]){re.escape(n)}(?![A-Za-z0-9-])", sentence, re.IGNORECASE)]
+                found = [m for m in pattern.finditer(sentence) if not any(a <= m.start() and m.end() <= b for a, b in inside)]  # "attention" inside "grouped-query attention" names another concept
+                if other is None or len(found) != 1 or len(pattern.findall(sentence)) != 1:
                     continue
-                prompt = pattern.sub(other, sentence)
+                prompt = sentence[:found[0].start()] + other + sentence[found[0].end():]
             made.append({"question_id": f"claim~{passage['passage_id']}:1", "concept": item["concept"], "kind": "claim", "prompt": f"True or false (answer true or false): {prompt}",
                          "answer": "true" if truthy else "false", "quotation": passage["sentence"], "page_number": passage.get("page_number"), "section": passage.get("section"),
                          "passage_id": passage["passage_id"], "aliases": []})
