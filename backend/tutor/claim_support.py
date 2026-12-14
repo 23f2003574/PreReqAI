@@ -492,6 +492,10 @@ def assess(answer, passages, known_text=""):
         if _ALL_OF.search(claim) and _QUANTITY.search(best) and not _ALL_OF.search(best):
             fail("contradicted", f"{claim!r} says all where the passage sentence {best!r} counts a number")
             continue
+        widened = _strengthened(claim, best)
+        if widened:
+            fail("contradicted", f"{claim!r} says {widened[0]} where the passage sentence {best!r} says {widened[1]}")
+            continue
         loose = [w.lower() for w in _SCOPE.findall(claim) if w.lower() not in support_words and w.lower() not in known_words]
         if loose:
             fail("insufficient_evidence", f"{claim!r} claims more than the passages say ({', '.join(sorted(set(loose)))})")
@@ -598,6 +602,21 @@ def _order_reversal(claim, best):
         if (before_claim - after_claim) & (after_best - before_best) and (after_claim - before_claim) & (before_best - after_best):
             return f"who does what ({token})"
     return ""
+
+
+_UNIVERSAL = re.compile(r"\b(?:all|every|each|always|entirely|universally|whole)\b", re.IGNORECASE)
+_COUNT_WORD = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+_PARTIAL = re.compile(rf"\b(?:some|most|many|several|few|a\s+few|majority|minority|part\s+of|partly|partially|often|sometimes|usually|typically|mostly|certain|"
+                      rf"{_COUNT_WORD}\s+(?:out\s+)?of\s+(?:the\s+|its\s+|their\s+)?{_COUNT_WORD})\b", re.IGNORECASE)
+
+
+def _strengthened(claim, best):
+    """(claim quantifier, passage quantifier) when the claim makes universal ("all", "every", "each", "always") what the passage sentence `best` states for part ("some", "most", "a few",
+    "two of eight", "usually"), else None. Weakening ("all" in the passage, "some" in the claim) is fine; a universal word the passage itself uses is not a strengthening."""
+    universal, partial = _UNIVERSAL.search(claim), _PARTIAL.search(best)
+    if not universal or not partial or _PARTIAL.search(claim) or re.search(rf"\b{universal.group(0)}\b", best, re.IGNORECASE):
+        return None
+    return universal.group(0).lower(), partial.group(0).lower()
 
 
 def _opposes(claim, sentences):
