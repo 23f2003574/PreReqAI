@@ -191,19 +191,40 @@ def serve(session, concept=None):
     return {**question, "options": list(pending["options"]), "weak_distractors": weak_distractors(question["question_id"]), "confidence_levels": list(CONFIDENCE), "graded": True}
 
 
-def option_origin(text, concept):
-    """The concept a wrong answer text belongs to: the concept whose own question has it as its answer, or whose known misconception it is; None for the concept's own answers and for text of no known concept.
-    A learner who picks the answer of concept B for a question of concept A has confused A with B."""
+def _relation(concept, other):
+    """How `other` relates to `concept` in the curated prerequisite rules: "prerequisite" (concept needs other), "dependent" (other needs concept) or "unrelated"."""
+    from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
+
+    rules = PrerequisiteDetector.PREREQUISITE_RULES
+    if other in rules.get(concept, ()):
+        return "prerequisite"
+    if concept in rules.get(other, ()):
+        return "dependent"
+    return "unrelated"
+
+
+def option_source(text, concept):
+    """(concept, relation) of a wrong answer text that is another concept's keyed answer or misconception record: relation "answer" for another concept's keyed answer (a true statement
+    about that concept: picking it is a confusion whatever the relation), else "prerequisite", "dependent" or "unrelated" (see _relation); None for the concept's own answers and records
+    and for text of no known concept."""
     wanted = _norm(text)
     from .misconception_registry import COMMON_MISCONCEPTIONS
 
     for name, items in ASKABLE.items():
         if name != concept and not name.startswith("Math: ") and any(_norm(q["answer"]) == wanted for q in items):
-            return name
+            return name, "answer"
     for name, texts in COMMON_MISCONCEPTIONS.items():
         if name != concept and any(_norm(t) == wanted for t in texts):
-            return name
+            return name, _relation(concept, name)
     return None
+
+
+def option_origin(text, concept):
+    """The concept a learner who picks this wrong answer may be confusing with `concept`: the other concept whose keyed answer or misconception record the text is, when that concept is a
+    curated prerequisite or dependent of `concept`; None otherwise. A record of an unrelated concept is a plain false statement under this question: picking it says the learner did not
+    know the answer, not that they mix the two concepts up, so it is never a confusion (14 Dec 2026: 426 of 1,125 wrong options were such records and every pick counted as a confusion)."""
+    source = option_source(text, concept)
+    return source[0] if source and source[1] != "unrelated" else None
 
 
 def choice_code(text, correct):
@@ -258,6 +279,9 @@ def grade(session, identifier, choice, confidence):
     from .quiz_bank import QUIZ_EXPLANATIONS
 
     record = None if correct else misconceptions.identify(concept, options[choice])
+    source = None if correct or record else option_source(options[choice], concept)
+    if source and source[1] != "unrelated":
+        record = misconceptions.identify(source[0], options[choice])  # a related concept's misconception: the learner may be carrying it over, so its remediation applies
     if record:
         session.quiz_attempts[-1]["misconception"] = record["id"]  # a hypothesis about the learner, from the text they chose: it is not a diagnosis (the record is AI-written and unreviewed)
     verdict = {"question_id": identifier, "correct": correct, "confidence": confidence, "answer": item["answer"], "calibration": calibration_note(correct, confidence), "recorded": not shown,
@@ -265,7 +289,12 @@ def grade(session, identifier, choice, confidence):
     if (concept, item["question"]) in QUIZ_EXPLANATIONS:
         verdict["explanation"] = QUIZ_EXPLANATIONS[(concept, item["question"])]
     if record:
-        verdict["misconception"] = {"id": record["id"], "text": record["text"], "remediation": record["remediation"], "provenance": record["provenance"], "reviewed": record["reviewed"]}
+        verdict["misconception"] = {"id": record["id"], "text": record["text"], "remediation": record["remediation"], "provenance": record["provenance"], "reviewed": record["reviewed"],
+                                    **({"about": source[0], "relation": source[1]} if source else {})}
+    elif source:  # an unrelated concept's false statement: corrected, but not read as a misconception of this learner about either concept
+        foreign = misconceptions.identify(source[0], options[choice])
+        verdict["unrelated_option"] = {"about": source[0], "note": f"This option is a false statement about {source[0]}, a different topic; choosing it shows the answer was not known, not a specific misconception.",
+                                       **({"correction": foreign["remediation"]} if foreign else {})}
     return verdict
 
 

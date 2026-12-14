@@ -59,7 +59,9 @@ def test_seeded_guessers_are_flagged_at_most_five_percent_of_the_time_on_every_c
         rates[concept], old_rates[concept] = flagged / GUESSERS, old / GUESSERS
     worst = max(rates, key=rates.get)
     assert rates[worst] <= confusion_stats.ALPHA, (worst, rates[worst])
-    assert old_rates["Stochastic Processes"] > 0.9 and sum(r > confusion_stats.ALPHA for r in old_rates.values()) > len(old_rates) / 2  # what the two-pick rule did to the same guessers
+    # what the two-pick rule did to the same guessers. Since 14 Dec 2026 an unrelated concept's misconception record is no longer traced as a confusion (diagnostic.option_origin), so fewer
+    # concepts offer traced options at all and the old rule over-flags 47 of 125 concepts rather than over half; the point stands: it is far above ALPHA on a large share of them.
+    assert old_rates["Stochastic Processes"] > 0.9 and sum(r > confusion_stats.ALPHA for r in old_rates.values()) > len(old_rates) / 4
 
 
 def test_a_learner_who_really_confuses_two_concepts_is_flagged():
