@@ -24,7 +24,7 @@ _SENTENCE_END = re.compile(r"[A-Za-z0-9%)]\.$")
 
 # Arithmetic inside a sentence ("so he travels for 3 * 6 = 18 miles. The ...", "... = $50.00. The answer is ...") is a worked example in the text, not a display equation: it
 # continues into a sentence, carries a unit, a currency amount, a percentage or quotation marks, or opens with ordinary words.
-_SENTENCE_BOUNDARY = re.compile(r"[.!?]\s+[A-Z][a-z]")
+_SENTENCE_BOUNDARY = re.compile(r"[.!?]\s+[\u2018\u201c'\"]?[A-Z][a-z]")  # a new sentence, also one that opens with a quotation mark (". ‘Mean’ mean-pools")
 _UNIT_AFTER_RESULT = re.compile(r"=\s*[$\u20ac\u00a3]?\d+(?:[.,]\d+)*\s*(?:%|[a-z]{3,}\b)")
 _CURRENCY = re.compile(r"[$\u20ac\u00a3]\d")  # "$x$" is TeX; "$50.00" is money
 _OPENS_WITH_WORDS = re.compile(r"^[a-z]{2,}\s+[a-z]{2,}\b")
@@ -40,7 +40,21 @@ _CODE = re.compile(r"\b[a-z]+_[a-z_0-9]+\b|\b(?:return|while|for|def|import|lamb
 def looks_like_non_equation(line: str) -> bool:
     """A chart or table label, a legend, a line of code or a prose fragment: reported by the text layer next to equations but not itself one."""
     text = " ".join(line.split())
-    return bool(_LABEL_NUMBER.match(text) or _LEGEND.match(text) or _CODE.search(text) or (_word_count(text) >= 3 and _SENTENCE_END.search(text.split("=")[-1].strip()) and not any(c in text for c in "∑∫∇∂∼")))
+    return bool(_LABEL_NUMBER.match(text) or _LEGEND.match(text) or _CODE.search(text) or (_SENTENCE_BOUNDARY.search(text) and _word_count(text) >= 2) or (_word_count(text) >= 3 and _SENTENCE_END.search(text.split("=")[-1].strip()) and not any(c in text for c in "∑∫∇∂∼")))
+
+
+_LEAD_IN = re.compile(r"^(?P<open>\(?)(?P<lead>[A-Z][a-z]+[^:=]{0,100}?):\s+(?=\S)")
+
+
+def trim_prose(expression: str) -> str:
+    """The formula without the sentence that leads into it: a lead-in that ends in a colon ("Substituting Eq. 17 into Eq. 16 we obtain: ...") is prose the text layer placed on the display's
+    first line. It is cut only when it holds at least three plain lowercase words and no relation sign, so "where" clauses and formula words stay. (A trailing ", and maximize using PPO [39]."
+    is left: the provisional math_real annotation dpo-30 includes those words, and changing either the extraction or the label to suit the other is a decision for a human reviewer.)"""
+    text = expression.strip()
+    lead = _LEAD_IN.match(text)
+    if lead and _word_count(lead["lead"]) >= 3:
+        text = lead["open"] + text[lead.end():]
+    return text
 
 
 def is_prose_arithmetic(line: str) -> bool:
@@ -100,7 +114,7 @@ class EquationExtractor:
                 if equations and not group["tag"] and _CONTINUATION.match(group["text"]) and equations[-1].page_number == page.page_number and equations[-1].section == section:
                     equations[-1].expression += " " + group["text"]  # "where Z(x) = ..." defines a symbol of the display above it: part of that equation, not another one
                     continue
-                equations.append(Equation(equation_id=equation_counter, expression=group["text"], section=section, page_number=page.page_number, tag=group["tag"], anchor=anchor))
+                equations.append(Equation(equation_id=equation_counter, expression=trim_prose(group["text"]), section=section, page_number=page.page_number, tag=group["tag"], anchor=anchor))
                 equation_counter += 1
             page.equation_groups = []  # the layout is only needed to rebuild the equations; it is not kept in the paper or its saved session
 
@@ -121,7 +135,7 @@ class EquationExtractor:
                 equations.append(
                     Equation(
                         equation_id=equation_counter,
-                        expression=match.strip(),
+                        expression=trim_prose(match),
                         section=section.title,
                         page_number=getattr(section, "page_number", None),
                     )
