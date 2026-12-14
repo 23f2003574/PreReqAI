@@ -464,9 +464,13 @@ def assess(answer, passages, known_text=""):
             continue
         claim_list, best_list = re.findall(r"[a-z]+", plain.lower()), re.findall(r"[a-z]+", plain_best.lower())
         clash = next((f"{a}/{b}" for a, b in ANTONYMS if (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
-                      and (claim_list.count(a), claim_list.count(b)) != (best_list.count(a), best_list.count(b))), None)
+                      and (claim_list.count(a), claim_list.count(b)) != (best_list.count(a), best_list.count(b))
+                      and not _clause_explains(plain, plain_best, {w for w in (a, b) if w in claim_list}, {a, b} - set(claim_list))), None)
         flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(plain) and _COMPARATOR.search(plain_best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
-        clash = clash or _direction_clash(claim_list, best_list) or None
+        direction = _direction_clash(claim_list, best_list)
+        if direction and _clause_explains(plain, plain_best, (_UP | _DOWN) & set(claim_list), (_DOWN if _UP & set(claim_list) else _UP) - set(claim_list)):
+            direction = ""  # the opposite direction word belongs to another clause of the passage sentence, which the claim does not restate
+        clash = clash or direction or None
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
         if clash or flipped:
@@ -492,6 +496,29 @@ def assess(answer, passages, known_text=""):
         if item["verdict"] == INSUFFICIENT and _opposes(item["claim"], sentences):
             item["verdict"] = CONTRADICTED  # the claim was first stopped for want of coverage, but the passage sentence it overlaps most says the opposite: that is a contradiction, not a gap
     return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
+
+
+_CLAUSE_SPLIT = re.compile(r",?\s+(?:and|but|while|whereas)\s+|;\s*", re.IGNORECASE)
+_AUX = re.compile(r"\b(?:is|are|was|were|be|been|has|have|had|can|will|may|must|uses?|used)\b", re.IGNORECASE)
+
+
+def _clause_explains(claim, best, mine, theirs):
+    """True when an opposition between `claim` and the passage sentence `best` lies between clauses of `best`, not between the claim and what it restates: one clause of `best` holds the
+    claim's word of the pair (`mine`, exactly one word) and none of the opposite words (`theirs`), and every claim term that clause lacks is the sentence's subject. "Dropout is used only during
+    training and is disabled at inference time" backs "Dropout is disabled at inference time"; it still contradicts "Dropout is disabled at training time" (disabled is not in the training clause)."""
+    if len(mine) != 1:
+        return False  # the claim uses both words of the pair (a swap) or none: the clause rule does not apply
+    clauses = [c for c in _CLAUSE_SPLIT.split(best) if c and c.strip()]
+    if len(clauses) < 2:
+        return False
+    verb = _AUX.search(clauses[0])
+    subject = _terms(clauses[0][:verb.start()]) if verb else set()
+    shared = _terms(claim) & _terms(best)
+    for clause in clauses:
+        words = set(re.findall(r"[a-z]+", clause.lower()))
+        if words & mine and not words & theirs and shared - _terms(clause) <= subject:
+            return True
+    return False
 
 
 def _opposes(claim, sentences):
