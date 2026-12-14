@@ -115,6 +115,10 @@
     <section id="profilebox"><h2>Learner profile</h2>
       <p class="meta">What the server keeps about you under the profile name above (needs the server's profile directory): concepts you know or have studied, quiz mastery and reviews due. You decide what stays.</p>
       <button id="profileBtn" type="button">Show my profile</button> <a id="profileExport" href="#" hidden>Export profile (.json)</a>
+      <p class="meta">Moving from another device? Import a profile you exported there into the profile name above. Its answers count for your own plans and mastery and are marked as imported, so a research export leaves them out.</p>
+      <label for="profileImportFile">Profile file to import</label><input id="profileImportFile" type="file" accept=".json,application/json">
+      <input id="profileImportReplace" type="checkbox"><label for="profileImportReplace">Replace a profile that already has this name</label>
+      <button id="profileImport" type="button">Import profile</button>
       <div id="profileMsg" role="status" aria-live="polite"></div>
       <label for="profileConcept">Concept</label><input id="profileConcept" type="text" autocomplete="off" maxlength="200" placeholder="Linear Algebra">
       <button id="profileKnown" type="button">Mark known</button> <button id="profileStudied" type="button">Mark studied</button>
@@ -1546,6 +1550,20 @@ function renderProfile(profile) {
   $("profileExport").href = profileUrl() + "/export"; authLink($("profileExport"), "profile.prereqai-profile.json"); $("profileExport").hidden = false;
 }
 $("profileBtn").addEventListener("click", function () { profileCall("GET"); });
+// ---- import an exported profile: POST /api/profiles/{name}/import (?replace=true only when the learner ticks the box; a name in use is never overwritten silently) ----
+$("profileImport").addEventListener("click", async function () {
+  var file = $("profileImportFile").files[0];
+  if (!file) { showStatus("error", "Choose an exported profile file first.", null, "profileMsg"); return; }
+  showStatus("info", "Importing...", null, "profileMsg");
+  try {
+    var response = await fetch(profileUrl() + "/import" + ($("profileImportReplace").checked ? "?replace=true" : ""), { method: "POST", headers: { "Content-Type": "application/json" }, body: await file.text() }), body = null;
+    try { body = await response.json(); } catch (e) { body = null; }
+    if (response.status === 409) { showStatus("error", "A profile named " + profileName() + " already exists.", "Tick \"Replace a profile that already has this name\" to overwrite it, or change the profile name above.", "profileMsg"); return; }
+    if (!response.ok || !body || body.status !== "success") { var text = failureText(body, response.status); showStatus("error", text[0], text[1], "profileMsg"); return; }
+    renderProfile(body);
+    showStatus("info", "Imported into " + profileName() + ". Its answers are marked as imported.", null, "profileMsg");
+  } catch (e) { showStatus("error", "Could not reach the PreReqAI server.", "Check that it is running and your connection, then try again.", "profileMsg"); }
+});
 $("profileKnown").addEventListener("click", function () { var c = $("profileConcept").value.trim(); if (c) { profileCall("PATCH", { add_known: [c] }); $("profileConcept").value = ""; } });
 $("profileStudied").addEventListener("click", function () { var c = $("profileConcept").value.trim(); if (c) { profileCall("PATCH", { add_studied: [c] }); $("profileConcept").value = ""; } });
 // ---- mastery over time: GET /api/profiles/{name}/trajectory (observed answers and model estimates, kept apart) ----
