@@ -157,6 +157,8 @@ def verified_passages(paper, question, limit=4):
     unknown = [term for term in query if not frequency.get(term)]
     if len(unknown) >= 2 and len(unknown) * 2 > len(query):  # most of what the question is about never occurs in the paper: sentences that share only its filler words are not an answer
         return []
+    if len(query) == 2 and unknown and max(frequency.get(term, 0) for term in query) <= 2:  # the other word of a two-word question ("capital of France") occurs in one or two sentences of the whole paper: a coincidence, not an answer
+        return []
     found = hybrid_search(paper, question, limit)
     pages = {page.page_number: _norm(page.text) for page in getattr(paper, "pages", []) or []}
     checked = []
