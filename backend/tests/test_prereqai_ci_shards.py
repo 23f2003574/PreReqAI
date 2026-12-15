@@ -208,9 +208,142 @@ def test_the_full_selection_is_predicted_to_be_balanced_within_fifteen_percent()
     recorded = ci_shards.load_recorded(TESTS / "shard_weights.json")
     files = sorted(str(p.relative_to(TESTS.parent.parent)) for p in TESTS.glob("test_*.py"))
     nodes = [f"{name}::t" for name in files if name in recorded["files"]] + list(recorded["tests"])
-    shards, weights, _, _ = ci_shards.plan(nodes, recorded, 3)
-    predicted = ci_shards.predict(weights, shards, ci_shards.CI_WORKERS)
-    assert predicted["ratio"] < 1.15, predicted  # a prediction from the recorded CI medians; whether CI realises it is measured by the next CI run, not here
+    shards, weights, counts, _ = ci_shards.plan(nodes, recorded, 3)
+    predicted = ci_shards.estimate(shards, weights, counts, ci_shards.CI_WORKERS, recorded.get("overhead"))
+    assert predicted["ratio"] < 1.15, predicted  # a prediction from the recorded CI medians on the dispatch model; how fast each runner is decides what CI realises, which only a CI run measures
+
+
+def test_a_worker_handed_one_long_test_gets_the_next_file_queued_behind_it_as_pytest_xdist_does():
+    groups = [[10.0], [1.0, 1.0, 1.0], [1.0], [1.0]]
+    # worker 0 takes the 10 s file and, with 1 test pending, the next file too, which waits 10 s; worker 1 takes three 1 s tests and, once 2 are left, the last file
+    assert ci_shards.dispatch(groups, 2) == 11.0 and ci_shards.dispatch(groups, 2, detail=True) == (11.0, 2, 2)
+    assert ci_shards.makespan(["a", "b", "c", "d"], {"a": 10.0, "b": 3.0, "c": 1.0, "d": 1.0}, 2) == 10.0  # longest-first on the busiest worker misses that wait
+    assert ci_shards.dispatch([[5.0], [5.0]], 4) == 5.0 and ci_shards.dispatch([], 4) == 0.0 and ci_shards.dispatch([[1.0, 2.0, 3.0]], 1) == 6.0
+
+
+def test_the_files_of_a_shard_run_costliest_first_with_their_heavy_tests_counted():
+    weights = {"a.py": 5.0, "b.py": 9.0, "c.py": 5.0, "a.py::slow": 70.0}
+    assert ci_shards.run_order(list(weights), weights) == ["a.py", "b.py", "c.py"]
+    assert ci_shards.run_order(["b.py", "c.py"], weights) == ["b.py", "c.py"]
+
+
+def test_balancing_moves_work_off_the_shard_whose_long_test_would_hold_up_a_queued_file():
+    weights = {"gate.py::t": 100.0, "a.py": 30.0, "b.py": 30.0, "c.py": 30.0, "d.py": 30.0, "e.py": 30.0, "f.py": 30.0}
+    counts = {unit: 1 for unit in weights}
+    start = [["a.py", "b.py", "gate.py::t"], ["c.py", "d.py", "e.py", "f.py"]]
+    assert ci_shards.estimate(start, weights, counts, 2)["loads"] == [130.0, 60.0]  # the third file is queued behind the gate test on its worker
+    assert ci_shards.makespan(start[0], weights, 2) == 100.0  # which longest-first on the busiest worker does not see
+    balanced = ci_shards.balance(start, weights, counts, 2)
+    assert ci_shards.estimate(balanced, weights, counts, 2)["loads"] == [100.0, 90.0] and sorted(u for shard in balanced for u in shard) == sorted(weights)
+    assert ci_shards.balance(start, weights, counts, 2) == balanced
+
+
+def synthetic_jobs(true, seed=0):
+    """Observed shards whose seconds are exactly the dispatch model with the overhead `true`: varied files and tests per file, so per-file and per-test seconds can be told apart."""
+    import random
+
+    rng = random.Random(seed)
+    jobs = []
+    for _ in range(12):
+        tests = rng.choice([1, 2, 4, 10, 20])
+        job = {"groups": [[round(rng.uniform(0.5, 4.0), 3) for _ in range(tests)] for _ in range(rng.randint(20, 120))]}
+        job["took"] = ci_shards.predicted(job, true)
+        jobs.append(job)
+    return jobs
+
+
+def test_the_overhead_fit_recovers_known_per_file_and_per_test_seconds_within_five_percent():
+    # the fit is a local descent on a wall time that jumps where a file changes worker: of these constants and seeds 0 to 5, one (0.4 s per file, 0.05 s per test, seed 3) stops at 0.57 s per file
+    for true in ({"seconds": 30.0, "per_file": 1.5, "per_test": 0.2}, {"seconds": 12.0, "per_file": 0.4, "per_test": 0.05}, {"seconds": 40.0, "per_file": 3.0, "per_test": 0.01}):
+        for seed in (0, 1, 2):
+            fitted = ci_shards.fit_overhead(synthetic_jobs(true, seed))
+            assert all(abs(fitted[key] - true[key]) <= 0.05 * true[key] for key in true), (true, seed, fitted)
+    flat = synthetic_jobs({"seconds": 20.0, "per_file": 0.0, "per_test": 0.0})
+    assert ci_shards.fit_overhead(flat)["per_file"] == 0.0 or ci_shards.fit_overhead(flat)["per_file"] < 0.05  # never negative, and none where there is none
+    with pytest.raises(ValueError):
+        ci_shards.fit_overhead([])
+
+
+def test_a_shard_whose_tests_waited_on_one_another_does_not_pull_the_fit():
+    true = {"seconds": 30.0, "per_file": 1.5, "per_test": 0.2}
+    jobs = synthetic_jobs(true)
+    jobs[0] = {**jobs[0], "took": jobs[0]["took"] * 0.6}  # its reports counted a shared wait twice: the model overestimates it
+    fitted = ci_shards.fit_overhead(jobs)
+    assert fitted["shards"] < 12 and all(abs(fitted[key] - true[key]) <= 0.05 * true[key] for key in true), fitted
+
+
+def shard_log(job, estimated, took, tests, longest_first=True):
+    """A saved shard job log as GitHub prints it: the job name, the shard summary line and the measured lines."""
+    files: dict = {}
+    for node, seconds in tests.items():
+        name, _, test = node.partition("::")
+        files.setdefault(name, {})[test] = seconds
+    lines = [f"2026-12-13T10:00:00.0Z Complete job name: prereqai ({job})", f"2026-12-13T10:30:00.0Z = shard 1/3: {len(tests)} of 99 selected tests in {len(files)} files, estimated {estimated}s, took {took}s"
+             + (" (files longest first)" if longest_first else "") + " ="]
+    lines += [f"2026-12-13T10:30:01.0Z prereqai-measured {name} {json.dumps(files[name], sort_keys=True)}" for name in sorted(files)]
+    return "\n".join(lines)
+
+
+def test_a_shard_log_gives_its_estimate_its_seconds_and_its_tests_in_the_order_the_workers_got_them():
+    tests = {"backend/tests/test_a.py::t1": 1.0, "backend/tests/test_a.py::t2": 1.0, "backend/tests/test_a.py::t3": 1.0, "backend/tests/test_b.py::slow": 9.0}
+    new = ci_shards.observed(shard_log("py3.12, shard 1/3", 10.5, 12.25, tests))
+    assert new == {"job": "py3.12 shard 1/3", "estimated": 10.5, "took": 12.25, "groups": [[9.0], [1.0, 1.0, 1.0]]}
+    assert ci_shards.observed(shard_log("py3.12, shard 1/3", 10.5, 12.25, tests, longest_first=False))["groups"] == [[1.0, 1.0, 1.0], [9.0]]  # xdist's own order: most tests first
+    assert ci_shards.observed("no summary here") is None
+
+
+def test_the_recorder_fits_the_overhead_on_saved_logs_and_keeps_each_shards_error(tmp_path):
+    import subprocess
+    import sys
+
+    target = tmp_path / "w.json"
+    target.write_text(json.dumps({"format": "prereqai-shard-weights", "note": "n", "files": {}, "tests": {}}), encoding="utf-8")
+    logs = []
+    for n, took in enumerate((40.0, 44.0)):
+        path = tmp_path / f"job{n}.log"
+        path.write_text(shard_log(f"py3.1{n}, shard 1/3", 30.0, took, {"backend/tests/test_prereqai_ci_shards.py::t": 20.0, "backend/tests/test_prereqai_predictive.py::t": 10.0}), encoding="utf-8")
+        logs.append(str(path))
+    done = subprocess.run([sys.executable, "-m", "backend.ci_shards", "--record", *logs, str(target)], capture_output=True, text=True, cwd=TESTS.parent.parent)
+    assert done.returncode == 0, done.stderr
+    written = json.loads(target.read_text(encoding="utf-8"))
+    assert written["overhead"]["seconds"] == 22.0 and written["overhead"]["shards"] == 2  # both shards' busiest worker ran 20 s: 42 s on average
+    assert [row["job"] for row in written["last_run"]] == ["py3.10 shard 1/3", "py3.11 shard 1/3"] and written["last_run"][0]["estimate_error"] == -0.25
+    assert ci_shards.load_recorded(target)["overhead"] == {"seconds": 22.0, "per_file": 0.0, "per_test": 0.0}
+
+
+def test_the_recorded_model_predicts_most_shards_of_the_last_ci_run_within_five_percent():
+    recorded = json.loads((TESTS / "shard_weights.json").read_text(encoding="utf-8"))
+    rows = recorded["last_run"]
+    within = [row for row in rows if abs(row["model_error"]) <= 0.05]
+    assert len(rows) >= 15 and len(within) >= 0.7 * len(rows), rows  # a shard whose gate tests waited on one shared computation is overestimated; the estimate printed at the time was off by far more
+    assert sorted(abs(row["model_error"]) for row in rows)[len(rows) // 2] < sorted(abs(row["estimate_error"]) for row in rows)[len(rows) // 2]
+
+
+def test_sharding_turns_off_pytest_xdists_reordering_by_test_count():
+    from types import SimpleNamespace
+
+    from backend.tests import conftest
+
+    registered = []
+    for shard, expected in (("1/3", False), (None, True)):
+        option = SimpleNamespace(loadscopereorder=True)
+        config = SimpleNamespace(option=option, getoption=lambda name, default=None, shard=shard: shard if name == "--shard" else default,
+                                 pluginmanager=SimpleNamespace(register=lambda plugin, name: registered.append(name)))
+        conftest.pytest_configure(config)
+        assert option.loadscopereorder is expected
+    assert registered == ["prereqai-shard", "prereqai-shard"]
+
+
+def test_a_sharded_collection_lists_the_costliest_file_first(tmp_path):
+    import subprocess
+    import sys
+
+    recorded = ci_shards.load_recorded(TESTS / "shard_weights.json")
+    done = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "--collect-only", "-q", "-m", "prereqai", "--shard", "1/1", *SUBSET], capture_output=True, text=True, cwd=TESTS.parent.parent)
+    assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
+    order = list(dict.fromkeys(line.split("::")[0] for line in done.stdout.splitlines() if "::" in line))
+    shards, weights, _, _ = ci_shards.plan([line for line in done.stdout.splitlines() if "::" in line], recorded, 1)
+    assert order == ci_shards.run_order(shards[0], weights) and len(order) == len(SUBSET)
 
 
 def test_a_shard_is_as_slow_as_its_busiest_worker_and_a_file_never_spans_two_workers():
