@@ -297,3 +297,14 @@ def test_a_report_that_is_no_longer_uploaded_or_measured_is_refused():
     text = _workflow()
     assert "no upload-artifact step keeps the report" in junit_upload_problems(re.sub(r"uses: actions/upload-artifact@[0-9a-f]{40}", "uses: ./local-action", text))
     assert any("printed" in problem for problem in junit_upload_problems(text.replace("python -m backend.ci_shards --measured", "python -m backend.ci_shards --verify-only")))
+
+
+def test_only_pull_request_runs_are_cancelled_when_a_newer_one_starts():
+    text = (TESTS.parent.parent / ".github" / "workflows" / "prereqai.yml").read_text(encoding="utf-8")
+    block = re.search(r"^concurrency:\n((?:  .*\n|\n)+)", text, re.MULTILINE)
+    assert block, "the workflow has a top-level concurrency block"
+    group = re.search(r"^  group: (.+)$", block.group(1), re.MULTILINE).group(1)
+    cancel = re.search(r"^  cancel-in-progress: (.+)$", block.group(1), re.MULTILINE).group(1)
+    assert cancel == "${{ github.event_name == 'pull_request' }}"  # true for a pull request, false for a push to main and for the weekly run
+    assert "github.event.pull_request.number" in group and "github.run_id" in group  # a pull request shares a group by number; every other run has a group of its own, so none is cancelled or replaced
+    assert "cancel-in-progress: true" not in text and re.search(r"^  push:\n    branches: \[main\]", text, re.MULTILINE) and "schedule:" in text
