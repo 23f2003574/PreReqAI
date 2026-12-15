@@ -445,7 +445,7 @@ _ASSIGNED = re.compile(r"\b(?P<verb>[a-z]+(?:ed|en|ing))\s+(?:on|with|using|from
 def _assignment_swap(claim, best):
     """(verb, other verb) when the claim and the passage sentence each pair two verbs with two objects ("pretrained on code ... fine-tuned on text") and the claim hands each verb the other's object."""
     def pairs(text):
-        found = {}
+        found: dict[str, str] = {}
         for match in _ASSIGNED.finditer(text):
             found.setdefault(match["verb"].lower(), match["object"].lower())
         return found
