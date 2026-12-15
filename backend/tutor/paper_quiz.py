@@ -117,6 +117,15 @@ def _claims(session, evidence):
     return made
 
 
+def _shown(equation, limit=200):
+    """The equation as the prompt shows it: the readable rendering (fraction bars and spacing repaired) where there is one, else the expression as read; a long one is cut after a whole token and marked."""
+    text = " ".join((getattr(equation, "rendered", "") or equation.expression).split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0] if " " in text[:limit] else text[:limit]
+    return cut.rstrip() + " …"
+
+
 def _equations(session):
     from backend.parsing.math_subtopics import subtopics_of
     from backend.parsing.equation_structure import is_reliable
@@ -133,7 +142,7 @@ def _equations(session):
                 options = sorted([subject, *others], key=lambda x: _rank(equation.equation_id, "order", x))
                 tag = f"({equation.tag}) " if equation.tag else ""
                 made.append({"question_id": f"equation~{equation.equation_id}:1", "concept": subject, "kind": "equation",
-                             "prompt": f"Equation {tag}on page {equation.page_number} reads: {' '.join(equation.expression.split())[:200]} Which subject do you need to read it: {', '.join(options)}? (it uses {matched!r})",
+                             "prompt": f"Equation {tag}on page {equation.page_number} reads: {_shown(equation)} Which subject do you need to read it: {', '.join(options)}? (it uses {matched!r})",
                              "answer": subject, "quotation": " ".join(equation.expression.split()), "page_number": equation.page_number, "section": equation.section,
                              "passage_id": f"equation-{equation.equation_id}", "aliases": []})
                 break
