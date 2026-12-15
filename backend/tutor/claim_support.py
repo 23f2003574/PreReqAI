@@ -615,6 +615,9 @@ def _swapped(left_claim, right_claim, left_best, right_best):
     return bool((lc - rc) & (rb - lb)) and bool((rc - lc) & (lb - rb))
 
 
+_PHASE_NOUNS = ("time", "phase", "stage", "mode")
+
+
 def _order_reversal(claim, best):
     """What the claim reverses in the passage sentence `best`, or "": the two sides of a contrast ("A, not B" / "A rather than B"), the ends of "from A to B", the clauses that carry the
     two words of an opposed pair (training/inference) or the agent and object of a verb ("the reward model scores the policy"). Bags of words cannot see any of these, since both sentences
@@ -638,7 +641,7 @@ def _order_reversal(claim, best):
             subject = {k for k, _ in _keys(best_clauses[0][:verb.start()])} if verb else set()
 
             def rest(clause, pair_word):
-                return {k for k, _ in _keys(clause)} - subject - {a[:PREFIX], b[:PREFIX], pair_word[:PREFIX]}
+                return {k for k, _ in _keys(clause)} - subject - {a[:PREFIX], b[:PREFIX], pair_word[:PREFIX], *(w[:PREFIX] for w in _PHASE_NOUNS)}  # 'at inference time': the noun that names the phase belongs to the pair word
             home = {w: next((c for c in best_clauses if w in re.findall(r"[a-z]+", c.lower())), "") for w in (a, b)}
             for clause in claim_clauses:
                 words = re.findall(r"[a-z]+", clause.lower())
