@@ -405,6 +405,25 @@ def quantity_conflict(claim, sentence):
     return ""
 
 
+_SCIENTIFIC = re.compile(r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s*(?:[eE]\s*([-+\u2212]?\d+)|[x\u00d7]\s*10\s*\^?\s*([-+\u2212]?\d+))(?![A-Za-z0-9])")
+
+
+def _scientific(text):
+    """The values written in scientific notation ("3e-4", "3 x 10^-4", "1.5e5"): the ordinary number reader skips them, so a learning rate of 3e-3 was never compared with one of 3e-4."""
+    values = set()
+    for match in _SCIENTIFIC.finditer(text):
+        exponent = (match.group(2) or match.group(3)).replace("\u2212", "-")
+        values.add(float(f"{match.group(1)}e{exponent}"))
+    return values
+
+
+def _scientific_conflict(claim, sentence):
+    """The reason a claim's scientific-notation value is none of those the passage sentence states, else ''."""
+    claimed, stated = _scientific(claim), _scientific(sentence)
+    missing = sorted(v for v in claimed if stated and not any(abs(v - w) <= abs(w) * 1e-9 for w in stated))
+    return f"the claim says {missing[0]:g} where the passage sentence states {', '.join(f'{w:g}' for w in sorted(stated))}" if missing else ""
+
+
 def _words(text):
     return set(re.findall(r"[a-z]+", text.lower()))
 
@@ -445,6 +464,8 @@ def assess(answer, passages, known_text=""):
             continue
         overlapping = [sentence for sentence in (s for passage in passages for s in split_sentences(" ".join(passage.split()))) if len(terms & _terms(sentence)) >= 3]
         conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
+        if not conflict:
+            conflict = next((reason for reason in (_scientific_conflict(claim, sentence) for sentence in overlapping) if reason), "")
         if conflict:
             fail("contradicted", f"{claim!r}: {conflict}")
             continue
