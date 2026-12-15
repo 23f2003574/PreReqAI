@@ -424,6 +424,21 @@ def _scientific_conflict(claim, sentence):
     return f"the claim says {missing[0]:g} where the passage sentence states {', '.join(f'{w:g}' for w in sorted(stated))}" if missing else ""
 
 
+_GROWTH = (("constant", r"\bconstant(?:ly)?\b|\bO\(1\)"), ("logarithmic", r"\blogarithmic(?:ally)?\b|\bO\(log\s*n\)"), ("sublinear", r"\bsub-?linear(?:ly)?\b"), ("linear", r"\blinear(?:ly)?\b|\bO\(n\)"),
+           ("quadratic", r"\bquadratic(?:ally)?\b|\bO\(n\s*(?:\^\s*2|\u00b2)\)"), ("cubic", r"\bcubic(?:ally)?\b|\bO\(n\s*(?:\^\s*3|\u00b3)\)"), ("exponential", r"\bexponential(?:ly)?\b|\bO\(2\^n\)"))
+
+
+def _growth_clash(claim, best):
+    """(claimed, stated) when the claim and the passage sentence each name how a cost grows (linearly, quadratically, exponentially, O(n)...) and name no class in common."""
+    def classes(text):
+        found = {name for name, pattern in _GROWTH if re.search(pattern, text, re.IGNORECASE)}
+        return found - {"linear"} if "sublinear" in found else found  # "sublinear" contains "linear"
+    claimed, stated = classes(claim), classes(best)
+    if claimed and stated and not claimed & stated:
+        return sorted(claimed)[0], sorted(stated)[0]
+    return None
+
+
 _ASSIGNED = re.compile(r"\b(?P<verb>[a-z]+(?:ed|en|ing))\s+(?:on|with|using|from|for)\s+(?:the\s+|a\s+|an\s+)?(?P<object>[a-z][a-z0-9-]*)", re.IGNORECASE)
 
 
@@ -555,6 +570,10 @@ def assess(answer, passages, known_text=""):
         swap = _assignment_swap(plain, plain_best)
         if swap:
             fail("contradicted", f"{claim!r} gives {swap[0]} what the passage sentence {best!r} gives {swap[1]}")
+            continue
+        growth = _growth_clash(plain, plain_best)
+        if growth:
+            fail("contradicted", f"{claim!r} says {growth[0]} growth where the passage sentence {best!r} says {growth[1]}")
             continue
         marker = _marker_clash(plain, plain_best)
         if marker:
