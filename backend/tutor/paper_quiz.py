@@ -87,6 +87,41 @@ def _on_page(session, sentence, page_number):
     return False
 
 
+_CITATION = re.compile(r"\[\d+(?:\s*[,\u2013-]\s*\d+)*\]|\([A-Z][A-Za-z-]+(?: et al\.?)?,? (?:19|20)\d\d[a-z]?\)|\bet al\.")  # "[39]", "(Rafailov et al., 2023)": a claim that points at a reference is not self-contained
+_CONTEXT = re.compile(r"^(?:However|Thus|Therefore|Hence|Moreover|Furthermore|Additionally|Consequently|Meanwhile|Similarly|Instead|Also|Then|Finally|But|And|So|In addition|In contrast|On the other hand|For example)\b|"
+                      r"\b(?:this|these|those)\s+(?!paper\b|work\b|section\b)|\b(?:above|below|aforementioned|latter|former|respectively)\b", re.IGNORECASE)  # words that mean something only next to the sentences around them
+
+
+def stands_alone(sentence):
+    """True when a sentence can be shown without its paragraph: no citation marker, no connective or pointer ("However", "this", "above") to text that is not shown, brackets that close, and a normal start."""
+    text = " ".join(sentence.split())
+    balanced = all(text.count(a) == text.count(b) for a, b in ("()", "[]", "{}"))
+    return bool(text) and text[0].isupper() and balanced and not _CITATION.search(text) and not _CONTEXT.search(text)
+
+
+def _linked(concept, other):
+    """True when `other` is a prerequisite of `concept`, needs it, or is one step away from it either way in the curated prerequisite rules: a statement about the one is then often true of the other."""
+    from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
+
+    rules = PrerequisiteDetector.PREREQUISITE_RULES
+
+    def reach(start):
+        seen, queue = set(), [start]
+        while queue:
+            for nxt in rules.get(queue.pop(), ()):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    queue.append(nxt)
+        return seen
+    return other in reach(concept) or concept in reach(other)
+
+
+def _overlaps(name, sentence):
+    """True when a content word of the replacement already occurs in the sentence ("Large Language Model" in a sentence about a "language model"): the swap would not make a false statement."""
+    words = {w for w in re.findall(r"[a-z]{4,}", name.lower())}
+    return bool(words & set(re.findall(r"[a-z]{4,}", sentence.lower())))
+
+
 def _claims(session, evidence):
     """True/false questions: a verified sentence as written (true) or with its concept's term replaced by another detected concept (false), alternating down the concept list."""
     names = [item["concept"] for item in evidence]
@@ -98,16 +133,16 @@ def _claims(session, evidence):
     for position, item in enumerate(evidence):
         for passage in item.get("passages", []):
             sentence, term = " ".join(passage["sentence"].split()), passage.get("matched_term") or ""
-            if _cloze(passage) is None or len(term) < 3 or len(made) >= MAX_CLAIMS:
+            if _cloze(passage) is None or len(term) < 3 or len(made) >= MAX_CLAIMS or not stands_alone(sentence):
                 continue
             truthy = len(made) % 2 == 0
             prompt = sentence
             if not truthy:
-                other = next((n for n in names if n != item["concept"] and n.lower() not in sentence.lower() and n.lower() not in own), None)
+                other = next((n for n in names if n != item["concept"] and n.lower() not in sentence.lower() and n.lower() not in own and not _linked(item["concept"], n) and not _overlaps(n, sentence)), None)
                 pattern = re.compile(rf"(?<![A-Za-z0-9-]){re.escape(term)}(?![A-Za-z0-9-])", re.IGNORECASE)  # a hyphen joins a compound: "GPT" in "GPT-3", "attention" in "self-attention" is not the term
                 inside = [m.span() for n in names if n != item["concept"] for m in re.finditer(rf"(?<![A-Za-z0-9-]){re.escape(n)}(?![A-Za-z0-9-])", sentence, re.IGNORECASE)]
                 found = [m for m in pattern.finditer(sentence) if not any(a <= m.start() and m.end() <= b for a, b in inside)]  # "attention" inside "grouped-query attention" names another concept
-                if other is None or len(found) != 1 or len(pattern.findall(sentence)) != 1:
+                if other is None or len(found) != 1 or len(pattern.findall(sentence)) != 1 or sentence[found[0].end():].lstrip().startswith("("):  # a term followed by its abbreviation "(SMoE)" would be swapped for a name the abbreviation still contradicts
                     continue
                 prompt = sentence[:found[0].start()] + other + sentence[found[0].end():]
             made.append({"question_id": f"claim~{passage['passage_id']}:1", "concept": item["concept"], "kind": "claim", "prompt": f"True or false (answer true or false): {prompt}",
