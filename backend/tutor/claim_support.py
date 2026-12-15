@@ -424,6 +424,25 @@ def _scientific_conflict(claim, sentence):
     return f"the claim says {missing[0]:g} where the passage sentence states {', '.join(f'{w:g}' for w in sorted(stated))}" if missing else ""
 
 
+_ASSIGNED = re.compile(r"\b(?P<verb>[a-z]+(?:ed|en|ing))\s+(?:on|with|using|from|for)\s+(?:the\s+|a\s+|an\s+)?(?P<object>[a-z][a-z0-9-]*)", re.IGNORECASE)
+
+
+def _assignment_swap(claim, best):
+    """(verb, other verb) when the claim and the passage sentence each pair two verbs with two objects ("pretrained on code ... fine-tuned on text") and the claim hands each verb the other's object."""
+    def pairs(text):
+        found = {}
+        for match in _ASSIGNED.finditer(text):
+            found.setdefault(match["verb"].lower(), match["object"].lower())
+        return found
+    claimed, stated = pairs(claim), pairs(best)
+    shared = [v for v in claimed if v in stated]
+    for i, a in enumerate(shared):
+        for b in shared[i + 1:]:
+            if claimed[a] != claimed[b] and claimed[a] == stated[b] and claimed[b] == stated[a]:
+                return a, b
+    return None
+
+
 _MARKERS = (("except", re.compile(r"\b(?:except|excluding|excludes?|other than|apart from)\b", re.I)), ("including", re.compile(r"\b(?:including|includes?|inclusive of)\b", re.I)),
             ("unless", re.compile(r"\b(?:unless|only if|provided that)\b", re.I)), ("even if", re.compile(r"\b(?:even if|even when|regardless of|whether or not)\b", re.I)))
 _OPPOSED_MARKERS = (("except", "including"), ("unless", "even if"))
@@ -532,6 +551,10 @@ def assess(answer, passages, known_text=""):
         reversal = _order_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
+            continue
+        swap = _assignment_swap(plain, plain_best)
+        if swap:
+            fail("contradicted", f"{claim!r} gives {swap[0]} what the passage sentence {best!r} gives {swap[1]}")
             continue
         marker = _marker_clash(plain, plain_best)
         if marker:
