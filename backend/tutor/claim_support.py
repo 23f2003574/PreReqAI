@@ -22,7 +22,11 @@ _CAPITALISED = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+(?:-[A-Z][a-z]+)*\b")
 ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("increase", "decrease"), ("increases", "decreases"), ("better", "worse"), ("faster", "slower"), ("before", "after"),
             ("close", "far"), ("closer", "farther"), ("improve", "degrade"), ("improves", "degrades"), ("large", "small"), ("high", "low"), ("add", "remove"), ("adds", "removes"), ("freeze", "update"),
             ("freezes", "updates"), ("frozen", "updated"), ("modest", "large"), ("well", "poorly"), ("generalizes", "overfits"), ("training", "inference"), ("shares", "separate"), ("shares", "own"), ("share", "own"), ("keeps", "pushes"),
-            ("prevents", "pushes"), ("directly", "first"), ("without", "with"), ("smaller", "larger"), ("concatenate", "add"), ("concatenate", "adds"), ("concatenates", "adds"), ("block", "flow"), ("blocks", "flows"), ("blocks", "carries"), ("ignores", "uses"), ("ignore", "use"))
+            ("prevents", "pushes"), ("directly", "first"), ("without", "with"), ("smaller", "larger"), ("concatenate", "add"), ("concatenate", "adds"), ("concatenates", "adds"), ("block", "flow"), ("blocks", "flows"), ("blocks", "carries"), ("ignores", "uses"), ("ignore", "use"),
+            # opposed roles, data and objectives of a neural-network paper (15 Dec 2026): a claim that gives one the passage's role to the other
+            ("encoder", "decoder"), ("keys", "queries"), ("preferred", "rejected"), ("chosen", "rejected"), ("winning", "losing"), ("sparse", "dense"), ("local", "global"), ("causal", "bidirectional"),
+            ("online", "offline"), ("maximize", "minimize"), ("maximizes", "minimizes"), ("maximized", "minimized"), ("maximising", "minimising"), ("maximizing", "minimizing"), ("maximised", "minimised"), ("maximise", "minimise"), ("maximises", "minimises"), ("positive", "negative"), ("closer", "further"),
+            ("requires", "eliminates"), ("requires", "avoids"), ("requires", "removes"), ("supervised", "unsupervised"))
 
 
 # Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
@@ -463,7 +467,7 @@ def assess(answer, passages, known_text=""):
             fail("contradicted", f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
             continue
         claim_list, best_list = re.findall(r"[a-z]+", plain.lower()), re.findall(r"[a-z]+", plain_best.lower())
-        clash = next((f"{a}/{b}" for a, b in ANTONYMS if (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
+        clash = next((f"{a}/{b}" for a, b in ANTONYMS if not _coordinated(plain_best, a, b) and (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
                       and (claim_list.count(a), claim_list.count(b)) != (best_list.count(a), best_list.count(b))
                       and not _clause_explains(plain, plain_best, {w for w in (a, b) if w in claim_list}, {a, b} - set(claim_list))), None)
         flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(plain) and _COMPARATOR.search(plain_best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
@@ -504,6 +508,11 @@ def assess(answer, passages, known_text=""):
         if item["verdict"] == INSUFFICIENT and _opposes(item["claim"], sentences):
             item["verdict"] = CONTRADICTED  # the claim was first stopped for want of coverage, but the passage sentence it overlaps most says the opposite: that is a contradiction, not a gap
     return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
+
+
+def _coordinated(sentence, a, b):
+    """True when the sentence names the two opposed words side by side ("the encoder and decoder", "keys, queries"): it does not set one against the other, so a claim about one of them is not opposed to it."""
+    return bool(re.search(rf"\b(?:{a}|{b})\s*(?:,|and|or|and/or|/)\s*(?:{a}|{b})\b", sentence, re.IGNORECASE))
 
 
 _CLAUSE_SPLIT = re.compile(r",?\s+(?:and|but|while|whereas)\s+|;\s*", re.IGNORECASE)
