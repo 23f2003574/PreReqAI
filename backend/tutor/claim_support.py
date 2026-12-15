@@ -424,6 +424,22 @@ def _scientific_conflict(claim, sentence):
     return f"the claim says {missing[0]:g} where the passage sentence states {', '.join(f'{w:g}' for w in sorted(stated))}" if missing else ""
 
 
+_MARKERS = (("except", re.compile(r"\b(?:except|excluding|excludes?|other than|apart from)\b", re.I)), ("including", re.compile(r"\b(?:including|includes?|inclusive of)\b", re.I)),
+            ("unless", re.compile(r"\b(?:unless|only if|provided that)\b", re.I)), ("even if", re.compile(r"\b(?:even if|even when|regardless of|whether or not)\b", re.I)))
+_OPPOSED_MARKERS = (("except", "including"), ("unless", "even if"))
+
+
+def _marker_clash(claim, best):
+    """(claimed, stated) when the claim leaves in what the passage sentence leaves out ("including" for "except") or lets a condition not matter that the sentence makes one ("even if" for "unless"), and the claim does not also use the sentence's own marker."""
+    claimed = {name for name, pattern in _MARKERS if pattern.search(claim)}
+    stated = {name for name, pattern in _MARKERS if pattern.search(best)}
+    for a, b in _OPPOSED_MARKERS:
+        for x, y in ((a, b), (b, a)):
+            if x in claimed and y in stated and y not in claimed and x not in stated:
+                return x, y
+    return None
+
+
 _POSITIONS = {"first": "first", "initial": "first", "second": "second", "third": "third", "last": "last", "final": "last", "previous": "previous", "next": "next"}
 
 
@@ -516,6 +532,10 @@ def assess(answer, passages, known_text=""):
         reversal = _order_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
+            continue
+        marker = _marker_clash(plain, plain_best)
+        if marker:
+            fail("contradicted", f"{claim!r} says {marker[0]} where the passage sentence {best!r} says {marker[1]}")
             continue
         position = _position_clash(plain, plain_best)
         if position:
