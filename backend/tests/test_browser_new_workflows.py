@@ -232,6 +232,17 @@ def test_a_real_papers_equations_and_empty_states_are_readable(browser, plain):
     context.close()
 
 
+def test_a_garbled_equation_is_shown_with_a_visible_accessible_warning_and_a_clean_one_is_not(browser, plain):
+    context, page = open_page(browser, plain)
+    analyse(page, DPO)
+    notes = page.locator("#math [data-equation-quality=garbled]")
+    assert notes.count() >= 5 and all(notes.nth(i).is_visible() and notes.nth(i).get_attribute("role") == "note" for i in range(notes.count()))
+    assert "Reading unreliable" in notes.first.inner_text() and "not used for quiz questions" in notes.first.inner_text()
+    cards = page.locator("#math .card")
+    assert cards.filter(has_text="Equation (1),").locator("[data-equation-quality]").count() == 0  # a clean equation carries no warning
+    context.close()
+
+
 def test_the_new_panels_survive_a_study_action_and_never_run_injected_markup(browser, plain):
     context, page = open_page(browser, plain)
     errors = []

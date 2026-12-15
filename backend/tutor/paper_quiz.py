@@ -119,10 +119,13 @@ def _claims(session, evidence):
 
 def _equations(session):
     from backend.parsing.math_subtopics import subtopics_of
+    from backend.parsing.equation_structure import is_reliable
 
     made: list[Any] = []
     used = set()
     for equation in session.paper.equations:
+        if not is_reliable(equation):
+            continue  # a garbled reading is not a fair thing to ask a learner to read
         for topic, subject, matched, why in subtopics_of(equation.expression):
             if subject in MATH_SUBJECTS and subject not in used and len(made) < MAX_EQUATIONS and equation.page_number:
                 used.add(subject)

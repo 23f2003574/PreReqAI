@@ -463,6 +463,7 @@ function renderMath(report) {
     var card = el("div", null, "card");
     var st = eq.structure || {};
     card.appendChild(el("code", st.rendered || eq.expression));
+    if (st.quality === "garbled") { var warn = el("p", "Reading unreliable: the PDF's text layer garbled this equation (" + (st.quality_notes || []).join(", ") + "). Check it against the page; it is not used for quiz questions or skill recommendations.", "msg warn"); warn.setAttribute("role", "note"); warn.setAttribute("data-equation-quality", "garbled"); card.appendChild(warn); }
     if (st.relation) card.appendChild(el("p", "Left side: " + st.lhs + " | relation " + st.relation + " | right side: " + st.rhs, "meta"));
     if ((st.operators || []).length) card.appendChild(el("p", "Uses: " + st.operators.join(", "), "meta"));
     var meant = (st.symbols || []).filter(function (x) { return x.meaning; });

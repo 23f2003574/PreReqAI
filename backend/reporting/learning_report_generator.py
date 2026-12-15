@@ -142,7 +142,7 @@ class LearningReportGenerator:
         from backend.parsing import equation_structure
 
         annotated = equation_structure.annotate(equation, glossary)
-        return {"lhs": annotated.lhs, "relation": annotated.relation, "rhs": annotated.rhs, "rendered": annotated.rendered, "operators": annotated.operators, "symbols": annotated.symbols,
+        return {"lhs": annotated.lhs, "relation": annotated.relation, "rhs": annotated.rhs, "rendered": annotated.rendered, "operators": annotated.operators, "symbols": annotated.symbols, "quality": annotated.quality, "quality_notes": annotated.quality_notes,
                 "evidence": {"page_number": getattr(equation, "page_number", None), "section": equation.section, "tag": getattr(equation, "tag", "")}}
 
     @staticmethod

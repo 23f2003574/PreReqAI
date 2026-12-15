@@ -52,7 +52,11 @@ def analyse(equations, resource_for=None):
 
         resource_for = LearningResourceRecommender.for_concept
     grouped: dict[str, Any] = {}
+    from .equation_structure import is_reliable
+
     for equation in equations:
+        if not is_reliable(equation):
+            continue  # a garbled reading is no evidence that the paper needs a skill (it is still listed, with a warning, among the equations)
         for topic, subject, matched, why in subtopics_of(equation.expression):
             entry = grouped.setdefault(topic, {"subtopic": topic, "subject": subject, "why": why, "equations": []})
             entry["equations"].append({"equation_id": equation.equation_id, "tag": getattr(equation, "tag", ""), "page_number": getattr(equation, "page_number", None),

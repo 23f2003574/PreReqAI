@@ -32,6 +32,8 @@ class Equation:
     rendered: str = ""  # the expression with fraction bars, stray full stops and spacing repaired
     operators: list = field(default_factory=list)  # ["sum", "logarithm", ...]
     symbols: list = field(default_factory=list)  # [{symbol, meaning?, sentence?, page_number?}]: the symbols it uses, with the paper's own words for them where it gives some
+    quality: str = ""  # "ok" or "garbled" (a reading the text layer made unreliable); "" on a session saved before the check existed
+    quality_notes: list = field(default_factory=list)  # why it is garbled: ["doubled glyphs", ...]
 
 
 @dataclass

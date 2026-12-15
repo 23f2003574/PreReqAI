@@ -95,12 +95,43 @@ def symbols_of(expression):
     return seen
 
 
+_DOUBLED = re.compile(r"(?:(.)\1){3,}")  # "((yy22||xx))": a layout that draws a glyph twice (stacked fraction parts) reads every character of the run twice
+_RESIDUE = re.compile(r"\{z(?![A-Za-z])|\(\|\)|\(\}\)|/\(\||[\ue000-\uf8ff]")  # the pieces of an under-brace and of a large bracket, which the text layer reads as characters
+_FUNCTION_WORDS = frozenset("log exp max min arg argmax argmin sin cos tan tanh ln softmax sigmoid relu sum prod top topk".split())
+_WORD = re.compile(r"\b[a-z]{2,}\b")
+
+
+def garble_signs(expression):
+    """Why the text layer's reading of `expression` cannot be trusted ([] when nothing shows): a run of doubled glyphs, the pieces of a brace or bracket read as characters, or a run of three words of
+    prose that is not a function name. Deterministic and provisional: it was set on the two benchmark papers with equations (DPO, Mixtral), so it finds the garbling seen there, not every kind."""
+    text = "".join(expression.split())
+    signs = []
+    if _DOUBLED.search(text):
+        signs.append("doubled glyphs")
+    if _RESIDUE.search(expression):
+        signs.append("brace or bracket residue")
+    words = [w.group(0) in _FUNCTION_WORDS for w in _WORD.finditer(expression)]
+    spans = [m.span() for m in _WORD.finditer(expression)]
+    for i in range(len(words) - 2):
+        if not any(words[i:i + 3]) and all(expression[spans[j][1]:spans[j + 1][0]].strip() == "" for j in (i, i + 1)):
+            signs.append("prose inside the expression")
+            break
+    return signs
+
+
+def is_reliable(equation):
+    """False for an equation whose extraction is garbled: it is shown with a warning and is not used as evidence for a quiz question or a recommended skill. A session saved before the check existed is checked here."""
+    return not (getattr(equation, "quality", "") == "garbled" or (not getattr(equation, "quality", "") and garble_signs(equation.expression)))
+
+
 def annotate(equation, glossary=()):
     """Sets the structure on an Equation (lhs, rhs, relation, operators, rendered, symbols) and returns it; `glossary` ([{symbol, meaning, sentence, page_number, section}]) gives each symbol the paper's own meaning where it states one."""
     lhs, relation, rhs = split(equation.expression)
     meanings = {item["symbol"]: item for item in glossary}
     equation.lhs, equation.relation, equation.rhs = render(lhs) if lhs else "", relation, render(rhs)
     equation.rendered = render(equation.expression)
+    equation.quality_notes = garble_signs(equation.expression)
+    equation.quality = "garbled" if equation.quality_notes else "ok"  # the extracted expression itself is kept as it was read
     equation.operators = operators_of(equation.expression)
     equation.symbols = [{"symbol": s, **({"meaning": meanings[s]["meaning"], "sentence": meanings[s]["sentence"], "page_number": meanings[s]["page_number"]} if s in meanings else {})} for s in symbols_of(equation.expression)]
     return equation
