@@ -424,6 +424,18 @@ def _scientific_conflict(claim, sentence):
     return f"the claim says {missing[0]:g} where the passage sentence states {', '.join(f'{w:g}' for w in sorted(stated))}" if missing else ""
 
 
+_POSITIONS = {"first": "first", "initial": "first", "second": "second", "third": "third", "last": "last", "final": "last", "previous": "previous", "next": "next"}
+
+
+def _position_clash(claim, best):
+    """(claimed, stated) when the claim and the passage sentence each name a position ("first layer", "last 1000 steps") and name none in common: "the second layer" is not "the first layer"."""
+    claimed = {_POSITIONS[w] for w in re.findall(r"[a-z]+", claim.lower()) if w in _POSITIONS}
+    stated = {_POSITIONS[w] for w in re.findall(r"[a-z]+", best.lower()) if w in _POSITIONS}
+    if claimed and stated and not claimed & stated:
+        return sorted(claimed)[0], sorted(stated)[0]
+    return None
+
+
 def _words(text):
     return set(re.findall(r"[a-z]+", text.lower()))
 
@@ -504,6 +516,10 @@ def assess(answer, passages, known_text=""):
         reversal = _order_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
+            continue
+        position = _position_clash(plain, plain_best)
+        if position:
+            fail("contradicted", f"{claim!r} says {position[0]} where the passage sentence {best!r} says {position[1]}")
             continue
         wh = _wh_mismatch(claim, support_terms, synonyms)
         if wh:
