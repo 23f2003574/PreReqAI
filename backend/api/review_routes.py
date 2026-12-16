@@ -49,6 +49,8 @@ def review_question(question_id: str, profile: str | None = None):
     if problem:
         return failure_response(409, "review", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
     entry = full["quiz"].get(question_id)
+    if entry is not None and entry.get("paper_item"):
+        return _serve_paper(path, question_id, entry)
     try:
         concept, number, item = quiz_session._lookup(question_id)
     except quiz_session.QuizError as error:
@@ -69,7 +71,8 @@ def review_question(question_id: str, profile: str | None = None):
 
 class ReviewAnswer(StrictRequest):
     question_id: str
-    choice: int
+    choice: int | None = None  # the position of the option picked (bank questions and true/false paper claims)
+    attempt: str | None = None  # the typed answer of a fill-in-the-blank paper question
     confidence: str
     profile: str | None = None
     serving: str | None = None  # the `serving` of GET /api/review/question; optional, but when sent it must name the open serving
@@ -92,6 +95,10 @@ def answer_review(body: ReviewAnswer):
     if problem:
         return failure_response(409, "review", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
     entry = full["quiz"].get(body.question_id)
+    if entry is not None and entry.get("paper_item"):
+        return _answer_paper(path, body, entry)
+    if body.choice is None:
+        return failure_response(422, "review", "choice is required: the position of the option picked.", hint="Send the index of one of the served options.")
     try:
         concept, number, item = quiz_session._lookup(body.question_id)
     except quiz_session.QuizError as error:
@@ -167,3 +174,55 @@ def review_schedule(profile: str | None = None, cap: int = Query(default=10, ge=
     if problem:
         return failure_response(409, "review", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
     return success_body("Spaced Review", "review", profile=path.stem, **schedule)
+
+
+PAPER_OPTIONS = {"claim": ["true", "false"], "cloze": []}  # a true/false claim is answered by picking; a fill-in-the-blank by typing the term
+
+
+def _serve_paper(path, question_id, entry):
+    """A recorded paper question (learner_profile.paper_item) served for review: its prompt, its options (none for a typed answer) and where it comes from, never its answer or quotation."""
+    from backend import review_servings, spaced_review
+    from backend.tutor import diagnostic
+
+    item = entry["paper_item"]
+    options, moment = PAPER_OPTIONS[item["kind"]], spaced_review.now()
+    try:
+        serving = review_servings.open_serving(path.parent, path.stem, question_id, options, moment)
+    except OSError as error:
+        return failure_response(500, "review", f"The review could not be opened ({getattr(error, 'strerror', None) or error}).")
+    return success_body("Spaced Review", "review", profile=path.stem, question_id=question_id, concept=entry["concept"], difficulty="Medium", question=item["prompt"], options=options,
+                        answer_format="choice" if options else "text", kind=item["kind"], paper=item.get("paper"), page_number=item.get("page_number"), section=item.get("section"),
+                        confidence_levels=list(diagnostic.CONFIDENCE), graded=not review_servings.revealed_recently(entry, moment), serving=serving)
+
+
+def _answer_paper(path, body, entry):
+    """Grade a review answer to a recorded paper question with the paper quiz's own check (true/false, or the term and its aliases) and record it as assessed evidence like a bank review; the reply carries the
+    quotation, page and section it was made from. The same serving and reveal-window rules apply."""
+    from backend import review_servings, spaced_review
+    from backend.tutor import diagnostic, paper_quiz
+
+    item = entry["paper_item"]
+    options = PAPER_OPTIONS[item["kind"]]
+    if options and body.choice is not None and (isinstance(body.choice, bool) or not 0 <= body.choice < len(options)):
+        return failure_response(422, "review", f"choice must be a number from 0 to {len(options) - 1}, the position of the option picked.", hint="Send the index of one of the served options.")
+    attempt = options[body.choice] if options and body.choice is not None else (body.attempt or "").strip()
+    if not attempt:
+        return failure_response(422, "review", "An answer is required: `choice` for a true/false question, `attempt` (the typed term) for a fill-in-the-blank.", hint="Send what the learner answered.")
+    moment = spaced_review.now()
+    if review_servings.take(path.parent, path.stem, body.question_id, body.serving, moment) is None:
+        return failure_response(409, "review", "This question has no open serving: it was already answered, never fetched, or fetched too long ago.",
+                                hint="Fetch it again with GET /api/review/question; each serving takes one answer.")
+    correct = paper_quiz.check(item, attempt)
+    grade = derive_grade(correct, body.confidence)
+    source = {"quotation": item["quotation"], "page_number": item.get("page_number"), "section": item.get("section"), "paper": item.get("paper")}
+    common = {"profile": path.stem, "question_id": body.question_id, "correct": correct, "confidence": body.confidence, "answer": item["answer"], "grade": grade, "explanation": "",
+              "calibration": diagnostic.calibration_note(correct, body.confidence), **source}
+    if review_servings.revealed_recently(entry, moment):
+        return success_body("Spaced Review", "review", **common, evidence="practice", recorded=False, next_review=entry["due"], interval_hours=entry["interval_hours"],
+                            note=f"The answer to this question was shown less than {review_servings.REVEAL_HOURS:.0f} hours ago, so this reply was checked but not recorded.")
+    graded = {"correct": correct, "confidence": body.confidence, "answer_format": "choice" if options else "text"}
+    try:
+        updated = learner_profile.record_review(path, body.question_id, entry["concept"], grade, moment=moment, graded=graded)
+    except (learner_profile.ProfileError, OSError) as error:
+        return failure_response(422, "review", str(error), hint="Review a question the profile knows.")
+    return success_body("Spaced Review", "review", **common, evidence="assessed", recorded=True, next_review=updated["due"], interval_hours=updated["interval_hours"])

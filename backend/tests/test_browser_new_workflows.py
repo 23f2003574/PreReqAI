@@ -551,3 +551,26 @@ def test_reduced_motion_removes_animation_and_transition_time(browser, tmp_path)
         assert page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('#submit')).transitionDuration) < 0.01")
     finally:
         process.terminate()
+
+
+def test_a_due_paper_question_is_answered_in_the_review_list_by_typing_the_term(browser, rich):
+    from backend import learner_profile, spaced_review
+
+    url, tmp = rich
+    context, page = open_page(browser, url)
+    analyse(page)
+    item = {"kind": "cloze", "prompt": "The _____ function turns scores into a probability distribution over the vocabulary.", "answer": "Softmax", "aliases": [],
+            "quotation": "The softmax function turns scores into a probability distribution over the vocabulary.", "page_number": 3, "section": "2 Method", "paper": "A test paper"}
+    learner_profile.record_quiz(tmp / "profiles" / "default.json", "paper~p-0123456789:1", "Softmax", "missed", spaced_review.now() - timedelta(days=2), paper_item=item)
+    page.click("#reviewBtn")
+    page.wait_for_selector("#reviewList button:has-text('Answer it')")
+    page.click("#reviewList button:has-text('Answer it')")
+    page.wait_for_selector("#reviewList input.reviewTyped")
+    assert "A test paper, page 3" in page.locator("#reviewList").inner_text()
+    page.fill("#reviewList input.reviewTyped", "softmax")
+    page.click("#reviewList button:has-text('Check my answer')")
+    page.wait_for_selector("#reviewList [role=status]:has-text('Correct')")
+    assert "The paper says (page 3)" in page.locator("#reviewList [role=status]").inner_text()
+    entry = learner_profile.load_full(tmp / "profiles" / "default.json")[0]["quiz"]["paper~p-0123456789:1"]
+    assert entry["graded_attempts"] == 1 and entry["paper_item"]["answer"] == "Softmax"
+    context.close()

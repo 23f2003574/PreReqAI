@@ -674,7 +674,9 @@ def _remember_outcome(session):
     try:
         graded = {"correct": attempt["correct"], "confidence": attempt["confidence"], "answer_format": attempt.get("answer_format", "choice"), **({"confused_with": attempt["confused_with"]} if attempt.get("confused_with") else {}),
                   **({"choice_code": attempt["choice_code"]} if attempt.get("choice_code") else {}), **({"seconds": attempt["seconds"]} if "seconds" in attempt else {})} if attempt.get("graded") else None
-        entry = learner_profile.record_quiz(path, attempt["question_id"], attempt["concept"], attempt["outcome"], graded=graded)
+        served = paper_quiz_module.find(session, attempt["question_id"])[1] if attempt.get("kind") == "paper" else None
+        stored = learner_profile.paper_item(served, getattr(getattr(getattr(session, "paper", None), "metadata", None), "title", None)) if served else None
+        entry = learner_profile.record_quiz(path, attempt["question_id"], attempt["concept"], attempt["outcome"], graded=graded, paper_item=stored)
     except (learner_profile.ProfileError, OSError) as error:
         return {"saved": False, "warning": f"this answer was not saved to your learner profile: {error}"}
     return {"saved": True, "profile": session.profile, "question_id": attempt["question_id"], "next_review": entry["due"], "interval_hours": entry["interval_hours"]}

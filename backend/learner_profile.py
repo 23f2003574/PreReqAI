@@ -81,6 +81,32 @@ def parse(raw):
     return profile["known"], profile["studied"]
 
 
+PAPER_ITEM_KINDS = ("cloze", "claim")  # the paper questions that are concept evidence (backend/tutor/paper_quiz.EVIDENCE_CLASS: equation and ordering answers are never recorded)
+_PAPER_TEXT = {"prompt": 1200, "answer": 200, "quotation": 2000, "section": 300, "paper": 400}
+
+
+def _paper_item(value):
+    """The validated serving data of a paper question, {kind, prompt, answer, aliases, quotation, page_number, section, paper}, or None when it is not one."""
+    if not isinstance(value, dict) or value.get("kind") not in PAPER_ITEM_KINDS:
+        return None
+    text = {name: value.get(name) for name in _PAPER_TEXT}
+    if not all(isinstance(text[n], str) and text[n].strip() for n in ("prompt", "answer", "quotation")) or not all(v is None or (isinstance(v, str) and len(v) <= _PAPER_TEXT[n]) for n, v in text.items()):
+        return None
+    aliases, page = value.get("aliases", []), value.get("page_number")
+    if not isinstance(aliases, list) or len(aliases) > 20 or not all(isinstance(a, str) and 0 < len(a) <= 200 for a in aliases) or not (page is None or (isinstance(page, int) and not isinstance(page, bool) and 0 < page <= 10**5)):
+        return None
+    return {"kind": value["kind"], **text, "aliases": list(aliases), "page_number": page}
+
+
+def paper_item(question, paper_title=None):
+    """The serving data stored with a recorded paper question (paper_quiz item) so review can serve and grade it without the paper; None for a kind that is not recorded."""
+    if question.get("kind", "cloze") not in PAPER_ITEM_KINDS:
+        return None
+    return _paper_item({"kind": question.get("kind", "cloze"), "prompt": question["prompt"], "answer": question["answer"], "quotation": " ".join(str(question["quotation"]).split()),
+                        "section": question.get("section"), "paper": (paper_title or None) and str(paper_title)[:_PAPER_TEXT["paper"]], "aliases": list(question.get("aliases") or [])[:20],
+                        "page_number": question.get("page_number")})
+
+
 def _quiz_entries(value):
     """The validated quiz history of a profile: {question_id: entry}; ProfileError for anything that is not one."""
     from backend import spaced_review
@@ -143,6 +169,11 @@ def _quiz_entries(value):
             if (isinstance(entry.get("ease"), bool) or not isinstance(entry.get("ease"), (int, float)) or not 1.3 <= entry["ease"] <= 3.5 or entry.get("last_grade") not in spaced_review.GRADES):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
             graded = {**graded, "ease": entry["ease"], "last_grade": entry["last_grade"]}
+        if "paper_item" in entry:  # what a paper question needs to be served again in review (see paper_item); an optional field, no version bump
+            item = _paper_item(entry["paper_item"])
+            if item is None:
+                raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
+            graded = {**graded, "paper_item": item}
         result[identifier] = {**graded, "concept": entry["concept"].strip(), **{name: entry[name] for name in _COUNTS}, "last_outcome": entry["last_outcome"],
                               "first_seen": entry["first_seen"], "last_seen": entry["last_seen"], "interval_hours": entry["interval_hours"], "due": entry["due"]}
     return result
@@ -318,7 +349,7 @@ def _backup_older_version(target):
         raise ProfileError(f"the older profile could not be backed up ({getattr(error, 'strerror', None) or error}); it was left unchanged") from None
 
 
-def record_quiz(path, question_id, concept, outcome, moment=None, graded=None):
+def record_quiz(path, question_id, concept, outcome, moment=None, graded=None, paper_item=None):
     """Remember one answered question in the profile (its history and next review time); returns the question's entry. ProfileError when the
     profile cannot be used (it is then left untouched) or the question or outcome is invalid; a concept PreReqAI does not know is refused."""
     from backend import spaced_review
@@ -335,7 +366,10 @@ def record_quiz(path, question_id, concept, outcome, moment=None, graded=None):
         quiz = profile["quiz"]
         if question_id not in quiz and len(quiz) >= MAX_QUESTIONS:
             raise ProfileError(f"the profile already holds {MAX_QUESTIONS} questions")
+        previous = quiz.get(question_id) or {}
         quiz[question_id] = spaced_review.update(quiz.get(question_id), name, outcome, moment or spaced_review.now(), graded)
+        if paper_item or previous.get("paper_item"):  # a paper question keeps what review needs to serve it
+            quiz[question_id]["paper_item"] = paper_item or previous["paper_item"]
         save(path, profile["known"], profile["studied"], quiz)
     return quiz[question_id]
 
@@ -356,7 +390,10 @@ def record_review(path, question_id, concept, grade, moment=None, difficulty="Me
         quiz = profile["quiz"]
         if question_id not in quiz and len(quiz) >= MAX_QUESTIONS:
             raise ProfileError(f"the profile already holds {MAX_QUESTIONS} questions")
+        previous = quiz.get(question_id) or {}
         quiz[question_id] = spaced_review.graded_update(quiz.get(question_id), name, grade, moment or spaced_review.now(), difficulty, graded)
+        if previous.get("paper_item"):
+            quiz[question_id]["paper_item"] = previous["paper_item"]
         save(path, profile["known"], profile["studied"], quiz)
     return quiz[question_id]
 
@@ -420,7 +457,25 @@ def review_queue(path, moment=None, upcoming_limit=10):
     from backend import spaced_review
 
     profile, problem = load_full(path)
-    return spaced_review.queue(profile["quiz"], moment or spaced_review.now(), upcoming_limit), problem
+    servable = {k: v for k, v in profile["quiz"].items() if reviewable(k, v)}
+    queue = spaced_review.queue(servable, moment or spaced_review.now(), upcoming_limit)
+    held = sorted(k for k in profile["quiz"] if k not in servable)
+    if held:  # paper questions recorded before their serving data was kept: listed apart, never as due, since review cannot serve them
+        queue["not_reviewable"] = [{"question_id": k, "concept": profile["quiz"][k]["concept"], "reason": "a question about a paper, saved before reviews could show it: practise it from that paper's questions"} for k in held]
+    return queue, problem
+
+
+def reviewable(question_id, entry):
+    """Whether GET /api/review/question can serve the question: a bank question, or a paper question that carries its serving data."""
+    if entry.get("paper_item"):
+        return True
+    from backend.tutor import quiz_session
+
+    try:
+        quiz_session._lookup(question_id)
+    except quiz_session.QuizError:
+        return False
+    return True
 
 
 def mastery(quiz, now=None):
