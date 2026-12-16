@@ -26,7 +26,8 @@ ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("incr
             # opposed roles, data and objectives of a neural-network paper (15 Dec 2026): a claim that gives one the passage's role to the other
             ("encoder", "decoder"), ("keys", "queries"), ("preferred", "rejected"), ("chosen", "rejected"), ("winning", "losing"), ("sparse", "dense"), ("local", "global"), ("causal", "bidirectional"),
             ("online", "offline"), ("maximize", "minimize"), ("maximizes", "minimizes"), ("maximized", "minimized"), ("maximising", "minimising"), ("maximizing", "minimizing"), ("maximised", "minimised"), ("maximise", "minimise"), ("maximises", "minimises"), ("positive", "negative"), ("closer", "further"),
-            ("requires", "eliminates"), ("requires", "avoids"), ("requires", "removes"), ("supervised", "unsupervised"))
+            ("requires", "eliminates"), ("requires", "avoids"), ("requires", "removes"), ("supervised", "unsupervised"),
+            ("encourages", "prevents"), ("encourage", "prevent"), ("encourages", "discourages"), ("cause", "correlated"), ("causes", "correlated"), ("caused", "correlated"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
 
 
 # Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
@@ -587,6 +588,10 @@ def assess(answer, passages, known_text=""):
         if wh:
             fail("contradicted", f"{claim!r} says what is predicted or decided with terms the passages do not give for it ({wh})")
             continue
+        substituted = _substitution(claim, best, support_terms | known_terms, synonyms)
+        if substituted:
+            fail("insufficient_evidence", f"{claim!r} puts {' '.join(substituted[0])!r} where the passage sentence {best!r} says {' '.join(substituted[1])!r}, and the passages never say {' '.join(substituted[0])!r}")
+            continue
         negated_opposite = {t for t in terms if _PREVENTS.search(claim) and any(t == a[:len(t)] or a.startswith(t) for a, b in ANTONYMS for w in (a, b) if w.startswith(t) and _present(b if w == a else a, support_terms, synonyms))}
         novel = [t for t in terms if t not in covered and t not in negated_opposite]
         if len(novel) / len(terms) > MAX_NOVEL:
@@ -607,6 +612,98 @@ def assess(answer, passages, known_text=""):
         if item["verdict"] == INSUFFICIENT and _opposes(item["claim"], sentences):
             item["verdict"] = CONTRADICTED  # the claim was first stopped for want of coverage, but the passage sentence it overlaps most says the opposite: that is a contradiction, not a gap
     return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
+
+
+MAX_SUBSTITUTED, MAX_REPLACED, MAX_GAP = 1, 2, 1  # a substitution is one new claim term in the place of at most 2 passage terms, blocks joined across at most 1 shared term
+
+
+# Words of scientific prose that say the same thing (16 Dec 2026), used only to tell a reworded slot from a substituted one in _substitution: a claim that puts one word of a group where the passage
+# sentence has another of the same group is a rewording. Matched on whole stems (never by prefix, so "convolution" is not "conventional"). A list of equivalences, not of forbidden words.
+REWORDINGS = (("contain", "consist", "comprise", "include", "hold"), ("achieve", "obtain", "attain", "reach", "get"), ("standard", "regular", "conventional", "typical", "usual", "common"),
+              ("simple", "straightforward", "plain", "easy"), ("accelerate", "speed", "quicken"), ("use", "employ", "utilize", "utilise", "apply", "adopt"), ("propose", "introduce", "present"),
+              ("improve", "enhance", "boost"), ("reduce", "mitigate", "lessen", "alleviate"), ("evaluate", "assess", "measure"), ("select", "pick", "choose"), ("limit", "restrict", "constrain", "bound"),
+              ("remove", "eliminate", "drop"), ("show", "demonstrate", "indicate", "reveal"), ("require", "need"), ("compute", "calculate"), ("large", "big"), ("small", "little"),
+              ("method", "approach", "technique"), ("model", "network"), ("fast", "quick", "rapid"), ("train", "fit"), ("allow", "enable", "permit", "let"), ("study", "examine", "investigate"),
+              ("produce", "generate", "write", "create", "make", "yield"), ("describe", "outline"), ("send", "route"), ("compare", "contrast"), ("group", "set"))
+
+
+_SLOT_OPENERS = frozenset("a an the with on of by to for from in at its their each every this that these those our".split())
+_BE = frozenset("is are was were be been being".split())
+
+
+def _noun_slot(text, term):
+    """True when the claimed term sits in a noun-phrase slot, right after an article, a determiner or a preposition ("on the validation set", "with a sigmoid", "by a learned router"), or is a
+    manner adverb after a form of "be" ("is randomly initialised"). Rewording mostly swaps a verb or a participle ("is produced" for "is written"), which this cannot tell from a substitution, so
+    those slots are left to the other rules; a substitution that changes what a sentence is about usually swaps a name or a property in a noun phrase."""
+    words = re.findall(r"[A-Za-z][A-Za-z\-]*", text)
+    return any(_stem(w.lower()) == term and i > 0 and (words[i - 1].lower() in _SLOT_OPENERS or (words[i - 1].lower() in _BE and w.lower().endswith("ly"))) for i, w in enumerate(words))
+
+
+def _reworded(a, b):
+    """True when two stemmed terms are words of one REWORDINGS group (inflections included)."""
+    return any(any(_inflected(a, _stem(w)) or a == _stem(w) for w in group) and any(_inflected(b, _stem(w)) or b == _stem(w) for w in group) for group in REWORDINGS)
+
+
+def _inflected(a, b):
+    """True when two stemmed terms are forms of one word: they share at least 4 leading letters and differ only in the last 2 letters of each ("appli"/"apply", "random"/"randomly")."""
+    common = len(next((p for p in (a[:n] for n in range(min(len(a), len(b)), 3, -1)) if b.startswith(p)), ""))
+    return common >= 4 and len(a) - common <= 2 and len(b) - common <= 2
+
+
+def _owned(term, text):
+    """True for a term another rule decides: a negation, scope, direction, antonym or number word or the unit of a stated count (the polarity, scope, direction, antonym and quantity rules), or an
+    acronym or a name with a digit (the entity rule). A substitution of such a word is left to that rule, which knows when a different word still says the same thing."""
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9\-]*", text) if _stem(w.lower()) == term]
+    lexicon = {w for pair in ANTONYMS for w in pair} | _UP | _DOWN | set(_NUMBER_WORDS) | {"million", "billion", "thousand", "hundred", "trillion"}
+    numbers = [*_NUMBER_WORDS, "million", "billion", "thousand", "hundred", "trillion"]
+    counted = re.findall(r"(?:\d[\d,.]*[A-Za-z]*|\b(?:" + "|".join(numbers) + r"))\s+([A-Za-z][A-Za-z\-]*)", text, re.IGNORECASE)  # "1,500,000 steps": the unit of a stated count
+    return (any(w.lower() in lexicon or _NEGATION.fullmatch(w) or _SCOPE.fullmatch(w) or _ENTITY.fullmatch(w) or any(c.isdigit() for c in w) for w in words) or term in lexicon
+            or any(_stem(unit.lower()) == term for unit in counted))
+
+
+def _stem(word):
+    from backend.session.context_retriever import _stem as stem
+
+    return stem(word)
+
+
+def _surface(text, term):
+    """The word of `text` whose stem is `term`, as written (the stem itself when none is found)."""
+    return next((w for w in re.findall(r"[A-Za-z][A-Za-z\-]*", text) if _stem(w.lower()) == term), term)
+
+
+def _substitution(claim, best, available, synonyms):
+    """(new terms, replaced terms) when the claim restates its best passage sentence term for term except for one short block where it uses terms that no cited passage (or given fact) has, and the sentence has terms
+    there that the claim dropped: "validation set" for "test set", "sigmoid" for "softmax", "randomly initialised" for "initialised from the SFT model". This is structural alignment of the two
+    sentences' content terms (difflib), not a word list: a synonym (retrieval.SYNONYMS, EQUIVALENTS) is never new, and a claim that only adds or only drops terms is left to the other rules. None
+    otherwise."""
+    from difflib import SequenceMatcher
+
+    from backend.session.context_retriever import _terms as ordered
+
+    mine, theirs = [t for t in ordered(claim) if t not in _IGNORED], [t for t in ordered(best) if t not in _IGNORED]
+    blocks: list[list[int]] = []
+    joinable = False
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, mine, theirs, autojunk=False).get_opcodes():
+        if tag == "equal":
+            joinable = joinable and i2 - i1 <= MAX_GAP  # a short run of shared terms may sit inside the block ("randomly initialised" / "initialised from the SFT model")
+        elif joinable:
+            blocks[-1][1], blocks[-1][3] = i2, j2
+        else:
+            blocks.append([i1, i2, j1, j2])
+            joinable = True
+    found = []
+    for i1, i2, j1, j2 in blocks:
+        added = [t for t in mine[i1:i2] if not _present(t, available, synonyms)]
+        dropped = [t for t in theirs[j1:j2] if not _present(t, set(mine), synonyms)]
+        added = [t for t in added if not any(_inflected(t, other) for other in theirs) and not _owned(t, claim)]  # "applied" for "apply" is one word inflected, not another term
+        dropped = [t for t in dropped if not _owned(t, best)]
+        if added and dropped and not any(_reworded(a, d) for a in added for d in dropped) and _noun_slot(claim, added[0]):
+            found.append((added, dropped))
+    interior = bool(blocks) and 0 < blocks[0][0] and blocks[0][1] < len(mine) and 0 < blocks[0][2] and blocks[0][3] < len(theirs)  # shared terms on both sides of the slot
+    if interior and len(blocks) == 1 and len(found) == 1 and len(found[0][0]) <= MAX_SUBSTITUTED and len(found[0][1]) <= MAX_REPLACED:  # the claim copies the sentence except for that one block: a rewording that moves terms is not a substitution
+        return [_surface(claim, t) for t in found[0][0]], [_surface(best, t) for t in found[0][1]]
+    return None
 
 
 def _coordinated(sentence, a, b):
