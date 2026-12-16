@@ -48,6 +48,24 @@ def named_concepts(paper_concepts, question):
     return [name for name in paper_concepts if name in registry and _pattern(registry[name]).search(question)]
 
 
+PERVASIVE_SHARE = 0.1  # an acronym found in more than this share of a paper's sentences is the paper's own subject (DPO in the DPO paper), not what a question about it asks for
+COUNT_SHARE = 0.5  # extra coverage for a sentence that writes a number right before a term of a "how many" question
+
+
+def pervasive(concept, sentences):
+    """True when a concept is the paper's own subject: its name or an alias occurs in more than PERVASIVE_SHARE of the paper's sentences (DPO in the DPO paper). A question that names it then asks about
+    something else of the paper ("What learning rate did DPO use?"), so its spelled-out name must not pull every sentence that restates the method to the top."""
+    pattern = _pattern(concept)
+    return bool(sentences) and sum(bool(pattern.search(s)) for s in sentences) > PERVASIVE_SHARE * len(sentences)
+
+
+def answerable_section(section):
+    """False for the parts of a paper that never answer a question about its content: the front matter (title, authors, e-mail addresses) and the bibliography."""
+    from backend.prerequisites.missing_prerequisite_analyzer import _BIBLIOGRAPHY, _title
+
+    return (section or "").strip().lower() != "front matter" and not _BIBLIOGRAPHY.match(_title(section))
+
+
 def search_evidence(paper, question, limit=MAX_SEARCH):
     """Quotable sentences (see evidence.quotable_sentences) that answer a question without naming a concept, found by their words: the question's content terms (and the
     spelled-out names of the concepts it names by an acronym) weighted by how rare they are in the paper; a sentence needs at least MIN_COVERAGE of that weight and a term that
@@ -57,20 +75,28 @@ def search_evidence(paper, question, limit=MAX_SEARCH):
     registry = {c.name: c for c in ConceptRegistry().all()}
     named = [name for name, concept in registry.items() if _pattern(concept).search(question)]
     query = {_stem(term) for term in [*_terms(question), *_acronyms(question)]}
-    for name in named:
-        query |= {_stem(term) for term in _terms(name)}
     candidates = quotable_sentences(paper)
-    if not query or not candidates:
-        return []
     bags = [_bag(sentence) for _, _, _, _, sentence, _ in candidates]
     total = len(bags)
+    for name in named:
+        if not pervasive(registry[name], [c[4] for c in candidates]):
+            query |= {_stem(term) for term in _terms(name)}
+    if not query or not candidates:
+        return []
     frequency = {term: sum(term in bag for bag in bags) for term in query}
-    spelled = {_stem(term) for term in _acronyms(question)}
-    weight = {term: (math.log((total + 1) / (frequency[term] + 0.5)) + 1) * (2.5 if term in spelled else 1.0) for term in query}  # an acronym is the topic
+    spelled = {_stem(term) for term in _acronyms(question) if frequency.get(_stem(term), 0) <= total * PERVASIVE_SHARE}
+    weight = {term: (math.log((total + 1) / (frequency[term] + 0.5)) + 1) * (2.5 if term in spelled else 1.0) for term in query}  # an acronym is the topic, unless it is the paper's own subject and in every other sentence
+    from backend.retrieval import _COUNTED, _NUMERIC_QUESTION
+
+    numeric = bool(_NUMERIC_QUESTION.search(question))
     whole, scored = sum(weight.values()), []
     for index, ((_, _, _, section, sentence, number), bag) in enumerate(zip(candidates, bags)):
+        if not answerable_section(section):
+            continue
         matched = query & bag
         coverage = sum(weight[term] for term in matched) / whole
+        if numeric and coverage and any(_stem(word.lower()) in matched for word in _COUNTED.findall(sentence)):
+            coverage += COUNT_SHARE  # "How many groups ...?" is answered by "We selected 8 groups"
         if coverage >= MIN_COVERAGE and any(frequency[term] <= max(1, total / 4) for term in matched):
             scored.append((-coverage, index, section, sentence, number))
     scored.sort(key=lambda item: item[:2])

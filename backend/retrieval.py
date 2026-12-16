@@ -42,11 +42,16 @@ def _query(paper, question):
     from backend.session.context_retriever import _stem
     from backend.tutor.grounding import _acronyms, _pattern
 
+    from backend.tutor.grounding import pervasive
+
     registry = {c.name: c for c in ConceptRegistry(custom=True).all()}
     query = set(_tokens(question)) | {_stem(term) for term in _acronyms(question)}
+    sentences = None
     for name, concept in registry.items():
         if _pattern(concept).search(question):
-            query |= set(_tokens(name))
+            sentences = sentences if sentences is not None else [c[4] for c in quotable_sentences(paper)]
+            if not pervasive(concept, sentences):  # the paper's own subject (DPO in the DPO paper) is not what a question naming it asks about
+                query |= set(_tokens(name))
     return query
 
 
@@ -103,6 +108,14 @@ PHRASE_WEIGHT = 2.0  # the weight, in terms, of a phrase of two question terms f
 NUMERIC_BOOST = 1.15  # a question asking "how many/much/often" or for a size, rate or share prefers a sentence that holds a number
 _NUMERIC_QUESTION = re.compile(r"\b(?:how (?:many|much|often|long|far|large|big)|what (?:percentage|share|fraction|size|number|rate)|which size)\b", re.IGNORECASE)
 _DIGIT = re.compile(r"\d")
+COUNT_BOOST = 3.0  # a "how many X" question is answered by a sentence that writes a number right before X ("8 groups")
+_COUNTED = re.compile(r"(?<![\w.])\d[\d,.]*\s+([a-z][a-z\-]+)", re.IGNORECASE)
+
+
+def _stem_word(word):
+    from backend.session.context_retriever import _stem
+
+    return _stem(word.lower())
 
 
 SYNONYMS = (  # groups of words a paper and a reader use for the same thing; a question word brings the others in at ALIAS_WEIGHT (stemmed, so every inflection is covered)
@@ -178,7 +191,8 @@ def bm25_search(paper, question, limit=5, expand=True):
         scored = []
         for position, (doc, terms, (_, _, _, section, sentence, number)) in enumerate(zip(docs, sets, candidates)):
             matched = [term for term in query if term in terms]
-            if not matched or (len(matched) < MIN_TERMS and len(query) >= MIN_TERMS and not (len(matched[0]) >= RARE_MIN_CHARS and frequency.get(matched[0], 0) <= RARE_SHARE * total)):
+            counted = expand and numeric and any(_stem_word(word) in query for word in _COUNTED.findall(sentence))
+            if not matched or (len(matched) < MIN_TERMS and len(query) >= MIN_TERMS and not counted and not (len(matched[0]) >= RARE_MIN_CHARS and frequency.get(matched[0], 0) <= RARE_SHARE * total)):
                 continue
             score = 0.0
             for term, weight in [*((t, 1.0) for t in matched), *((t, w) for t, w in extra.items() if t in terms)]:
@@ -191,6 +205,8 @@ def bm25_search(paper, question, limit=5, expand=True):
                 for a, b in pairs & adjacent:
                     score += PHRASE_WEIGHT * (math.log(1 + (total - frequency.get(a, 0) + 0.5) / (frequency.get(a, 0) + 0.5)) + math.log(1 + (total - frequency.get(b, 0) + 0.5) / (frequency.get(b, 0) + 0.5))) / 2
             boost = (NUMERIC_BOOST if expand and numeric and _DIGIT.search(sentence) else 1.0) * (DEFINITION_BOOST if expand and definitional and _DEFINITION.search(sentence) else 1.0)
+            if counted:
+                boost *= COUNT_BOOST  # "We selected 8 groups": a number stated next to the very thing the question counts
             scored.append((-(score * ROLE_WEIGHT[section_role(section)] * boost), position, section, sentence, number))
         scored.sort(key=lambda item: item[:2])
         return scored
