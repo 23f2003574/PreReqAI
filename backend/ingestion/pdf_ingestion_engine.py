@@ -38,6 +38,7 @@ class RawDocument:
     source_path: str
     metadata: DocumentMetadata
     pages: list[RawPage] = field(default_factory=list)
+    outline: list = field(default_factory=list)  # the PDF's own bookmarks, [(level, title, page number)] in order; [] when the file has none (see read_outline)
 
     @property
     def full_text(self) -> str:
@@ -700,6 +701,26 @@ def read_page(page, page_number, ocr, stop=None, region_ocr=None, rotated_ocr=No
     return RawPage(page_number=page_number, text=recognised, ocr=True, ocr_rotation=rotation, ocr_quality=quality)
 
 
+MAX_OUTLINE = 400  # bookmarks read from one file; a longer outline is cut (a heading list, not an index of every figure)
+
+
+def read_outline(pdf):
+    """The PDF's embedded outline (bookmarks) as [(level, title, page number)], in order: titles with their whitespace collapsed, entries without a title or a page in the document
+    left out. [] when the file has none or it cannot be read: the outline only ever confirms headings, so a missing one leaves the parser's own detection unchanged."""
+    try:
+        toc = pdf.get_toc(simple=True)
+    except Exception:  # a damaged outline must never fail the ingestion
+        return []
+    found = []
+    for entry in toc[:MAX_OUTLINE]:
+        if len(entry) < 3:
+            continue
+        level, title, page = entry[0], " ".join(str(entry[1]).split()), entry[2]
+        if title and isinstance(page, int) and 1 <= page <= pdf.page_count and isinstance(level, int):
+            found.append((level, title, page))
+    return found
+
+
 class PDFIngestionEngine:
     """
     Reads a research paper PDF and converts it into
@@ -747,6 +768,7 @@ class PDFIngestionEngine:
                 return self.rotated_ocr(page, box, angle)
 
             pages = [read_page(page, page_number, counted, stop, counted_region, counted_rotation) for page_number, page in enumerate(pdf, start=1)]
+            outline = read_outline(pdf)
 
         cleaned, removed = drop_repeated_page_lines([page.text for page in pages])  # before any concept is counted
         for page, text, count in zip(pages, cleaned, removed):
@@ -756,4 +778,5 @@ class PDFIngestionEngine:
             source_path=file_path,
             metadata=metadata,
             pages=pages,
+            outline=outline,
         )

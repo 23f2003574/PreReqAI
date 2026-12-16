@@ -225,6 +225,89 @@ def _typographically_supported(document, match):
     return True
 
 
+MIN_OUTLINE, MIN_OUTLINE_FOUND = 3, 0.6  # an outline is used when it has this many entries and this share of them is found on their pages; otherwise detection falls back to wording and layout
+_KEPT_WITH_OUTLINE = re.compile(r"(?i:abstract|references|bibliography|acknowledge?ments?|appendix|appendices|author contributions|limitations|ethics statement|broader impacts?)\b")  # headings outlines often leave out
+
+
+_SECTION_NUMBER = re.compile(r"(?:[A-Z]|\d+)(?:\.\d+)*\.?")
+
+
+class _OutlineHeading:
+    """A heading line located from the PDF outline, shaped like the regex matches the parser uses (start, end, group, groupdict)."""
+
+    def __init__(self, start, end, title):
+        self._start, self._end, self.title = start, end, title
+
+    def start(self):
+        return self._start
+
+    def end(self):
+        return self._end
+
+    def group(self, *_):
+        return self.title
+
+    def groupdict(self):
+        return {"title": self.title}
+
+
+def _plain(title):
+    """A heading compared without its numbering, case or punctuation: "3.1 Reward Modelling Phase:" and "Reward Modelling Phase" are the same."""
+    title = re.sub(r"^\s*(?:(?:[A-Z]|\d+|[IVX]+)(?:\.\d+)*\.?\s+)", "", title.strip())
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", title.lower()).split())
+
+
+def _outline_matches(document, text, matches):
+    """The headings of a paper whose PDF carries an outline, or None to keep the parser's own detection: each outline entry located as a line on its page (or the next), in order, each line
+    once. A line the wording or layout rules took as a heading is kept only when the outline lists it, or when it is an abstract, reference, acknowledgement or appendix heading (outlines often
+    omit those): a figure's axis label ("1 Revisions") that looks like a numbered heading is not a section. Used only when at least MIN_OUTLINE_FOUND of the entries are found, so an outline
+    that does not describe the text (a different edition, a broken file) changes nothing."""
+    outline = getattr(document, "outline", None) or []
+    if len(outline) < MIN_OUTLINE:
+        return None
+    starts, position = {}, 0
+    for page in document.pages:
+        starts[page.page_number] = (position, position + len(page.text))
+        position += len(page.text) + 1
+    lines = [(m.start(), m.group()) for m in re.finditer(r"[^\n]+", text)]
+    previous = {offset: lines[i - 1] for i, (offset, _) in enumerate(lines) if i}
+    used, found, cursor = set(), [], 0
+    for _level, title, page in outline:
+        wanted = _plain(title)
+        if not wanted or page not in starts:
+            continue
+        low, high = starts[page][0], starts.get(page + 1, starts[page])[1]
+        known = next((m for m in matches if max(low, cursor) <= m.start() <= high and m.start() not in used and _plain(m.group()) == wanted), None)
+        if known is not None:  # the wording or layout rules already read this heading, with its number ("D Additional Empirical Results"): keep their reading
+            used.add(known.start())
+            found.append(_OutlineHeading(known.start(), known.end(), known.groupdict().get("title") or known.group().strip()))
+            cursor = known.start() + 1
+            continue
+        for offset, line in lines:
+            if offset < max(low, cursor) or offset > high or offset in used:
+                continue
+            have = _plain(line)
+            if have == wanted or (len(wanted) >= 12 and (have.startswith(wanted[:30]) or (len(have) >= 12 and wanted.startswith(have)))):
+                head = line.strip()
+                at = head.lower().find(title.lower()[:20])
+                if len(have) > len(wanted) + 20 and at >= 0:  # a run-in heading ("Reward Modelling Phase: In the second phase ..."): the title, not the paragraph, is the heading
+                    head = head[:at + len(title)]
+                lead = len(line) - len(line.lstrip())
+                start, end = offset + lead, offset + lead + len(head)
+                number = previous.get(offset)
+                if number and _SECTION_NUMBER.fullmatch(number[1].strip()) and number[0] not in used:  # the text layer put the heading's number on a line of its own ("5" then "Routing analysis")
+                    head, start = f"{number[1].strip()} {head}", number[0] + len(number[1]) - len(number[1].lstrip())
+                used.add(offset)
+                found.append(_OutlineHeading(start, end, head))
+                cursor = offset + 1
+                break
+    if len(found) < MIN_OUTLINE_FOUND * len(outline):
+        return None
+    kept = [m for m in matches if _KEPT_WITH_OUTLINE.match(m.group().strip()) and not any(f.start() <= m.start() < f.end() + 1 for f in found)
+            and _plain(m.group()) not in {_plain(f.title) for f in found}]
+    return sorted([*found, *kept], key=lambda m: m.start())
+
+
 def _page_of(document, offset):
     position = 0
     for page in document.pages:
@@ -261,6 +344,10 @@ class ScientificSectionParser:
         if document.pages and len(layout_headings(document.pages)) >= MIN_TYPOGRAPHIC_HEADINGS:  # typography tells headings from text only where the paper's headings have any
             matches = [m for m in matches if m.start() in layout_starts or _typographically_supported(document, m)]
         matches = _drop_name_lists(text, matches)
+        outlined = _outline_matches(document, text, matches)
+        if outlined is not None:
+            matches = outlined
+        outline_starts = {m.start() for m in matches if isinstance(m, _OutlineHeading)}
 
         if not matches:
             sections = [
@@ -293,7 +380,7 @@ class ScientificSectionParser:
                         title=match.groupdict().get("title") or match.group().strip(),
                         content=text[start:end].strip(),
                         page_number=_page_of(document, match.start()),
-                        heading_source="layout" if match.start() in layout_starts else "text",
+                        heading_source="outline" if match.start() in outline_starts else "layout" if match.start() in layout_starts else "text",
                     )
                 )
 
