@@ -43,7 +43,7 @@ def test_reveal_returns_the_answer_and_the_full_workflow_updates_mastery(sid):
     question = ask(sid, "Softmax").json()
     assert post(sid, "reveal", question_id=question["question_id"]).json()["answer"] == QUIZ_BANK["Softmax"][0]["answer"]
     done = post(sid, "outcome", question_id=question["question_id"], outcome="knew").json()
-    assert done["progress"]["concepts"] == [{"concept": "Softmax", "attempts": 1, "knew": 1, "missed": 0, "graded_attempts": 0, "graded_correct": 0, "self_reported": 1, "independent_attempts": 0,
+    assert done["progress"]["concepts"] == [{"concept": "Softmax", "attempts": 1, "knew": 1, "missed": 0, "graded_attempts": 0, "graded_correct": 0, "self_reported": 1, "rapid_guesses": 0, "independent_attempts": 0,
                                            "revealed_attempts": 1, "mastery": None, "p_mastery": None, "mastery_low": None, "mastery_high": None, "status": "self_reported",
                                            "reason": "No assessed answer yet: self-reported outcomes are recorded but not counted as evidence."}]
     assert client.get(f"/api/session/{sid}").json()["quiz_progress"] == done["progress"]

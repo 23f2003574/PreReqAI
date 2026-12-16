@@ -3267,9 +3267,27 @@
       "ReviewAnswer": {
         "additionalProperties": false,
         "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
           "choice": {
-            "title": "Choice",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice"
           },
           "confidence": {
             "title": "Confidence",
@@ -3304,7 +3322,6 @@
         },
         "required": [
           "question_id",
-          "choice",
           "confidence"
         ],
         "title": "ReviewAnswer",
