@@ -43,7 +43,7 @@ def _lookup(identifier):
                     "Use the question_id from GET /quiz/question; ids look like 'Softmax:1'.")
 
 
-NON_CONCEPT_EVIDENCE = ("recognition",)  # paper_quiz.EVIDENCE_CLASS values: answers kept in the session that say nothing about the concept they are filed under
+NON_CONCEPT_EVIDENCE = ("recognition", "reading")  # paper_quiz.EVIDENCE_CLASS values: answers kept in the session that say nothing about the concept they are filed under
 
 
 def _attempts(session):

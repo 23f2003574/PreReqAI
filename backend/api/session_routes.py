@@ -658,7 +658,8 @@ def _remember_outcome(session):
     attempt = session.quiz_attempts[-1]
     if attempt.get("evidence") in quiz_session.NON_CONCEPT_EVIDENCE:
         return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"], "evidence": attempt["evidence"],
-                "note": "this question tests recognising notation, not knowing the subject, so it is not mastery evidence and was not recorded in your learner profile"}
+                "note": ("this question tests recognising notation, not knowing the subject" if attempt["evidence"] == "recognition" else "putting a paper's sentences in order is reading practice, not evidence about a concept")
+                + ", so it was not recorded in your learner profile"}
     if attempt.get("evidence") == "practice":
         return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"],
                 "note": "the answer to this question was shown moments ago, so this reply was not recorded in your learner profile"}

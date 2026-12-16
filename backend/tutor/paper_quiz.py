@@ -210,7 +210,7 @@ def _ordering(session):
                 letters = "ABC"
                 shown = "  ".join(f"{letters[k]}. {trio[order[k]]}" for k in range(3))
                 answer = " ".join(letters[order.index(i)] for i in range(3))  # which shown letter holds the first, second and third sentence
-                made.append({"question_id": f"order~{paragraph.paragraph_id}-{start}:1", "concept": paragraph.section_title or "method", "kind": "order",
+                made.append({"question_id": f"order~{paragraph.paragraph_id}-{start}:1", "concept": READING_PRACTICE, "kind": "order",
                              "prompt": f"Put these three sentences from section {paragraph.section_title} in the order the paper gives them. Answer with the letters, for example B A C. {shown}",
                              "answer": answer, "quotation": " ".join(trio), "page_number": paragraph.page_number, "section": paragraph.section_title, "passage_id": f"order-{paragraph.paragraph_id}-{start}",
                              "aliases": []})
@@ -278,7 +278,9 @@ CONFIDENCE = ("low", "medium", "high")
 # Evidence classes of paper items that test something other than the concept they name: telling which subject an equation's notation belongs to is recognition, not knowledge of
 # that subject. Such answers are checked, kept in the session and shown, but quiz_session leaves them out of progress, and they are never graded evidence for mastery_model, the
 # adaptive plan or the learner profile.
-EVIDENCE_CLASS = {"equation": "recognition"}
+# Putting a paragraph's sentences back in order is reading practice: it is about no concept, so it is filed under READING_PRACTICE (never the section heading, which is not a concept).
+EVIDENCE_CLASS = {"equation": "recognition", "order": "reading"}
+READING_PRACTICE = "Reading practice"
 
 
 def evidence_class(question):
