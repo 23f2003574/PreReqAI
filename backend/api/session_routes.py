@@ -529,7 +529,11 @@ def adaptive_override(session_id: str, body: AdaptiveOverride):
 @router.post("/{session_id}/quiz/reveal")
 def quiz_reveal(session_id: str, body: QuizReveal):
     """The answer to a question that was served."""
-    return _quiz(session_id, lambda session: quiz_session.reveal(session, body.question_id))
+    def act(session):
+        revealed = quiz_session.reveal(session, body.question_id)
+        return {**revealed, **_remember_reveal(session, revealed["question_id"])}
+
+    return _quiz(session_id, act)
 
 
 @router.get("/{session_id}/paper-quiz")
@@ -570,6 +574,7 @@ def paper_quiz_reveal(session_id: str, body: PaperQuizReveal):
         if paper_quiz_module.assessed(session, question["question_id"]):  # an assessed question shows its answer in the verdict; revealing it again adds nothing
             raise quiz_session.QuizError("state", f"Question {body.question_id!r} was already assessed; its quotation came with the verdict.", "Ask another question.")
         session.quiz_pending[question["question_id"]] = {"revealed": True}
+        _remember_reveal(session, question["question_id"])
         found = {"question_id": question["question_id"], "concept": question["concept"], "answer": question["answer"], "quotation": question["quotation"],
                  "page_number": question["page_number"], "section": question["section"], **({"cue": question["cue"]} if question.get("cue") else {})}
         return {**found, **({"attempt_correct": paper_quiz_module.check(question, body.attempt)} if body.attempt is not None else {})}
@@ -648,6 +653,20 @@ def _dismissal(session_id, concept, dismissed):
     return success_body("Suggestions", "suggestions", session_id=session_id, concept=name, dismissed=dismissed, suggest_known=_suggestions(session))
 
 
+def _remember_reveal(session, question_id):
+    """Keep the time an answer was shown in the session's learner profile, so the same learner's reply in another session or a review within REVEAL_HOURS is checked but not recorded as evidence.
+    {} when the session has no profile; a profile that cannot be written never fails the reveal (the result then carries a warning)."""
+    directory = learner_profile.configured_directory()
+    path = learner_profile.profile_path(directory, session.profile) if directory and getattr(session, "profile", None) else None
+    if path is None:
+        return {}
+    try:
+        learner_profile.record_reveal(path, question_id)
+    except (learner_profile.ProfileError, OSError) as error:
+        return {"warning": f"this reveal was not saved to your learner profile: {error}"}
+    return {}
+
+
 def _remember_outcome(session):
     """Keep the answer just recorded in the session's learner profile, with its next review time; None when the session has no profile. A profile
     that cannot be written never fails the quiz: the answer is still recorded in the session and the result says it was not remembered."""
@@ -667,7 +686,7 @@ def _remember_outcome(session):
         from backend import review_servings, spaced_review
 
         full, _problem = learner_profile.load_full(path)
-        if review_servings.revealed_recently((full.get("quiz") or {}).get(attempt["question_id"]), spaced_review.now()):  # shown in another session or a review: same rule
+        if review_servings.revealed_recently((full.get("quiz") or {}).get(attempt["question_id"]), spaced_review.now(), learner_profile.load_reveals(path).get(attempt["question_id"])):  # shown in another session or a review: same rule
             attempt.update(graded=False, revealed=True, evidence="practice")
             return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"],
                     "note": f"the answer to this question was shown less than {review_servings.REVEAL_HOURS:.0f} hours ago, so this reply was not recorded in your learner profile"}

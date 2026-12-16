@@ -98,15 +98,19 @@ def erase(directory, learner=None):
     return removed
 
 
-def last_reveal(entry):
-    """When the right option of this question was last shown to the learner: the time of its newest timed graded answer (every graded answer's reply shows it), or None."""
+def last_reveal(entry, revealed_at=None):
+    """When the right option of this question was last shown to the learner: the time of its newest timed graded answer (every graded answer's reply shows it) or `revealed_at`, the time of an explicit
+    reveal in any session the profile records (learner_profile.load_reveals), whichever is later; None when neither is known."""
+    from backend import spaced_review
     from backend.mastery_model import decode_timed_history
 
     times = [t for _, _, t in decode_timed_history(entry.get("graded_history")) if t is not None]
+    shown = spaced_review.parse_time(revealed_at) if revealed_at else None
+    times += [shown] if shown is not None else []
     return max(times) if times else None
 
 
-def revealed_recently(entry, moment):
-    """True when the question's answer was shown less than REVEAL_HOURS before `moment`."""
-    shown = last_reveal(entry or {})
+def revealed_recently(entry, moment, revealed_at=None):
+    """True when the question's answer was shown less than REVEAL_HOURS before `moment` (by a graded reply, or by a reveal at `revealed_at`)."""
+    shown = last_reveal(entry or {}, revealed_at)
     return shown is not None and moment - shown < timedelta(hours=REVEAL_HOURS)

@@ -295,10 +295,54 @@ def mark_imported(quiz, moment):
     return {identifier: ({**entry, "imported_at": entry.get("imported_at") or stamp} if entry.get("graded_attempts") else dict(entry)) for identifier, entry in quiz.items()}
 
 
-def save(path, known, studied, quiz=None):
-    """Write the profile atomically: the previous file stays intact if anything fails (the error is raised, the temporary file removed).
-    `quiz` None keeps the quiz history the file already has; the text is read back and checked before it replaces the file."""
+MAX_REVEALS = 200  # recent answer reveals kept in a profile (the oldest go first); each matters only for review_servings.REVEAL_HOURS
+
+
+def _reveals(value):
+    """{question_id: UTC time} of a profile's recent reveals, keeping only well-formed entries (the field is advisory: a bad entry is dropped, never a reason to refuse the profile)."""
+    from backend import spaced_review
+
+    if not isinstance(value, dict):
+        return {}
+    kept = {k: v for k, v in value.items() if isinstance(k, str) and _QUESTION_ID.fullmatch(k) and spaced_review.parse_time(v) is not None}
+    return dict(sorted(kept.items(), key=lambda pair: pair[1])[-MAX_REVEALS:])
+
+
+def load_reveals(path):
+    """{question_id: UTC time} of the answers this profile's learner was shown recently in any session (see record_reveal); {} for a missing or unusable file. Reveals are kept beside the quiz history,
+    not in it, because a question can be revealed before it was ever answered."""
     target = Path(path)
+    try:
+        if not target.exists() or target.stat().st_size > MAX_BYTES:
+            return {}
+        data = json.loads(target.read_bytes().decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return {}
+    return _reveals(data.get("reveals")) if isinstance(data, dict) else {}
+
+
+def record_reveal(path, question_id, moment=None):
+    """Remember that the answer to `question_id` was shown to this profile's learner at `moment`, so a reply in another session or a review within review_servings.REVEAL_HOURS is checked but not
+    recorded as evidence. Reveals older than that window are dropped on the way. ProfileError when the profile cannot be used (it is then left untouched)."""
+    from backend import review_servings, spaced_review
+
+    if not _QUESTION_ID.fullmatch(str(question_id)):
+        raise ProfileError("a question id looks like 'Softmax:1'")
+    moment = moment or spaced_review.now()
+    with locked(path):
+        profile, problem = load_full(path)
+        if problem:
+            raise ProfileError(problem)
+        reveals = {k: v for k, v in load_reveals(path).items() if moment - spaced_review.parse_time(v) < timedelta(hours=review_servings.REVEAL_HOURS)}
+        reveals[str(question_id)] = spaced_review.stamp(moment)
+        save(path, profile["known"], profile["studied"], profile["quiz"], reveals=reveals)
+
+
+def save(path, known, studied, quiz=None, reveals=None):
+    """Write the profile atomically: the previous file stays intact if anything fails (the error is raised, the temporary file removed).
+    `quiz` None keeps the quiz history the file already has, and `reveals` None the recent reveals it has; the text is read back and checked before it replaces the file."""
+    target = Path(path)
+    reveals = _reveals(load_reveals(target) if reveals is None else reveals)
     known = _dedupe(known)
     studied = [name for name in _dedupe(studied) if key(name) not in {key(k) for k in known}]
     if quiz is None:
@@ -306,7 +350,7 @@ def save(path, known, studied, quiz=None):
         if problem:
             raise ProfileError(problem)
         quiz = quiz["quiz"]
-    text = json.dumps({"format": FORMAT, "schema_version": SCHEMA_VERSION, "known": known, "studied": studied, "quiz": quiz}, indent=2) + "\n"
+    text = json.dumps({"format": FORMAT, "schema_version": SCHEMA_VERSION, "known": known, "studied": studied, "quiz": quiz, **({"reveals": reveals} if reveals else {})}, indent=2) + "\n"
     written = parse_full(text.encode("utf-8"))  # a faulty rewrite raises here, before the previous file is touched
     if written["quiz"] != _quiz_entries(quiz):
         raise ProfileError("the quiz history did not survive being written; the profile was not changed")

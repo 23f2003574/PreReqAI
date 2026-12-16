@@ -66,7 +66,7 @@ def review_question(question_id: str, profile: str | None = None):
     except OSError as error:
         return failure_response(500, "review", f"The review could not be opened ({getattr(error, 'strerror', None) or error}).")
     return success_body("Spaced Review", "review", profile=path.stem, question_id=question_id, concept=concept, difficulty=item["difficulty"], question=item["question"], options=options,
-                        confidence_levels=list(diagnostic.CONFIDENCE), graded=not review_servings.revealed_recently(entry, moment), serving=serving)
+                        confidence_levels=list(diagnostic.CONFIDENCE), graded=not review_servings.revealed_recently(entry, moment, learner_profile.load_reveals(path).get(question_id)), serving=serving)
 
 
 class ReviewAnswer(StrictRequest):
@@ -125,7 +125,7 @@ def answer_review(body: ReviewAnswer):
     grade = derive_grade(correct, body.confidence)
     from backend.tutor.quiz_bank import QUIZ_EXPLANATIONS
 
-    if review_servings.revealed_recently(entry, moment):
+    if review_servings.revealed_recently(entry, moment, learner_profile.load_reveals(path).get(body.question_id)):
         return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, correct=correct, confidence=body.confidence, answer=item["answer"], grade=grade, evidence="practice", recorded=False,
                             explanation=QUIZ_EXPLANATIONS.get((concept, item["question"]), ""), calibration=diagnostic.calibration_note(correct, body.confidence), next_review=entry["due"], interval_hours=entry["interval_hours"],
                             note=f"The answer to this question was shown less than {review_servings.REVEAL_HOURS:.0f} hours ago, so this reply was checked but not recorded.")
@@ -192,7 +192,7 @@ def _serve_paper(path, question_id, entry):
         return failure_response(500, "review", f"The review could not be opened ({getattr(error, 'strerror', None) or error}).")
     return success_body("Spaced Review", "review", profile=path.stem, question_id=question_id, concept=entry["concept"], difficulty="Medium", question=item["prompt"], options=options,
                         answer_format="choice" if options else "text", kind=item["kind"], paper=item.get("paper"), page_number=item.get("page_number"), section=item.get("section"),
-                        confidence_levels=list(diagnostic.CONFIDENCE), graded=not review_servings.revealed_recently(entry, moment), serving=serving)
+                        confidence_levels=list(diagnostic.CONFIDENCE), graded=not review_servings.revealed_recently(entry, moment, learner_profile.load_reveals(path).get(question_id)), serving=serving)
 
 
 def _answer_paper(path, body, entry):
@@ -217,7 +217,7 @@ def _answer_paper(path, body, entry):
     source = {"quotation": item["quotation"], "page_number": item.get("page_number"), "section": item.get("section"), "paper": item.get("paper")}
     common = {"profile": path.stem, "question_id": body.question_id, "correct": correct, "confidence": body.confidence, "answer": item["answer"], "grade": grade, "explanation": "",
               "calibration": diagnostic.calibration_note(correct, body.confidence), **source}
-    if review_servings.revealed_recently(entry, moment):
+    if review_servings.revealed_recently(entry, moment, learner_profile.load_reveals(path).get(body.question_id)):
         return success_body("Spaced Review", "review", **common, evidence="practice", recorded=False, next_review=entry["due"], interval_hours=entry["interval_hours"],
                             note=f"The answer to this question was shown less than {review_servings.REVEAL_HOURS:.0f} hours ago, so this reply was checked but not recorded.")
     graded = {"correct": correct, "confidence": body.confidence, "answer_format": "choice" if options else "text"}
