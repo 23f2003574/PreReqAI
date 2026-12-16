@@ -122,6 +122,12 @@ def _overlaps(name, sentence):
     return bool(words & set(re.findall(r"[a-z]{4,}", sentence.lower())))
 
 
+def _parenthetical(sentence, start, end):
+    """True when the span sits inside a short bracketed aside, such as the abbreviation in "feed-forward (FFN)": swapping it would pair the spelled-out term with another concept's name."""
+    opened, closed = sentence.rfind("(", 0, start), sentence.find(")", end)
+    return opened != -1 and closed != -1 and ")" not in sentence[opened:start] and "(" not in sentence[end:closed] and len(sentence[opened + 1:closed].split()) <= 4
+
+
 def _claims(session, evidence):
     """True/false questions: a verified sentence as written (true) or with its concept's term replaced by another detected concept (false), alternating down the concept list."""
     names = [item["concept"] for item in evidence]
@@ -130,10 +136,11 @@ def _claims(session, evidence):
     own = " ".join([getattr(getattr(paper, "metadata", None), "title", "") or "", *(name for name, role in roles.items() if isinstance(role, dict) and role.get("role") == "contribution")]).lower()
     # the paper's own contribution (its title, the concepts it contributes): swapping it into a sentence about another method makes a self-referential claim, not a false one
     made: list[Any] = []
+    used: set[str] = set()  # sentences already served: one evidence sentence listed under two concepts makes at most one item, so ids stay unique and a sentence never sits beside its altered copy
     for position, item in enumerate(evidence):
         for passage in item.get("passages", []):
             sentence, term = " ".join(passage["sentence"].split()), passage.get("matched_term") or ""
-            if _cloze(passage) is None or len(term) < 3 or len(made) >= MAX_CLAIMS or not stands_alone(sentence):
+            if _cloze(passage) is None or len(term) < 3 or len(made) >= MAX_CLAIMS or not stands_alone(sentence) or sentence.lower() in used or passage["passage_id"] in used:
                 continue
             truthy = len(made) % 2 == 0
             prompt = sentence
@@ -142,9 +149,10 @@ def _claims(session, evidence):
                 pattern = re.compile(rf"(?<![A-Za-z0-9-]){re.escape(term)}(?![A-Za-z0-9-])", re.IGNORECASE)  # a hyphen joins a compound: "GPT" in "GPT-3", "attention" in "self-attention" is not the term
                 inside = [m.span() for n in names if n != item["concept"] for m in re.finditer(rf"(?<![A-Za-z0-9-]){re.escape(n)}(?![A-Za-z0-9-])", sentence, re.IGNORECASE)]
                 found = [m for m in pattern.finditer(sentence) if not any(a <= m.start() and m.end() <= b for a, b in inside)]  # "attention" inside "grouped-query attention" names another concept
-                if other is None or len(found) != 1 or len(pattern.findall(sentence)) != 1 or sentence[found[0].end():].lstrip().startswith("("):  # a term followed by its abbreviation "(SMoE)" would be swapped for a name the abbreviation still contradicts
+                if other is None or len(found) != 1 or len(pattern.findall(sentence)) != 1 or sentence[found[0].end():].lstrip().startswith("(") or _parenthetical(sentence, *found[0].span()):  # a term followed by its abbreviation "(SMoE)" would be swapped for a name the abbreviation still contradicts
                     continue
                 prompt = sentence[:found[0].start()] + other + sentence[found[0].end():]
+            used.update((sentence.lower(), passage["passage_id"]))
             made.append({"question_id": f"claim~{passage['passage_id']}:1", "concept": item["concept"], "kind": "claim", "prompt": f"True or false (answer true or false): {prompt}",
                          "answer": "true" if truthy else "false", "quotation": passage["sentence"], "page_number": passage.get("page_number"), "section": passage.get("section"),
                          "passage_id": passage["passage_id"], "aliases": []})
@@ -214,7 +222,12 @@ def build_comprehension(session):
     """Questions that test understanding beyond recall, each answerable from a verbatim quotation (or the printed equation) with its page and section: true/false claims, equation-to-subject
     questions and method-step ordering. [] kinds the paper cannot support are simply absent; ids start with claim~, equation~ or order~."""
     evidence = (getattr(session, "report", None) or {}).get("concept_evidence") or []
-    return [*_claims(session, evidence), *_equations(session), *_ordering(session)]
+    made, ids = [], set()
+    for question in [*_claims(session, evidence), *_equations(session), *_ordering(session)]:
+        if question["question_id"] not in ids:  # an id names one item: find() would otherwise grade an answer against the first item that carries it
+            ids.add(question["question_id"])
+            made.append(question)
+    return made
 
 
 def find(session, identifier):
