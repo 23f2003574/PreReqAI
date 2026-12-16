@@ -90,7 +90,7 @@ def _paper_item(value):
     if not isinstance(value, dict) or value.get("kind") not in PAPER_ITEM_KINDS:
         return None
     text = {name: value.get(name) for name in _PAPER_TEXT}
-    if not all(isinstance(text[n], str) and text[n].strip() for n in ("prompt", "answer", "quotation")) or not all(v is None or (isinstance(v, str) and len(v) <= _PAPER_TEXT[n]) for n, v in text.items()):
+    if not all(isinstance(v := text[n], str) and v.strip() for n in ("prompt", "answer", "quotation")) or not all(v is None or (isinstance(v, str) and len(v) <= _PAPER_TEXT[n]) for n, v in text.items()):
         return None
     aliases, page = value.get("aliases", []), value.get("page_number")
     if not isinstance(aliases, list) or len(aliases) > 20 or not all(isinstance(a, str) and 0 < len(a) <= 200 for a in aliases) or not (page is None or (isinstance(page, int) and not isinstance(page, bool) and 0 < page <= 10**5)):
