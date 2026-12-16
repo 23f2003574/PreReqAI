@@ -43,8 +43,12 @@ def _lookup(identifier):
                     "Use the question_id from GET /quiz/question; ids look like 'Softmax:1'.")
 
 
+NON_CONCEPT_EVIDENCE = ("recognition",)  # paper_quiz.EVIDENCE_CLASS values: answers kept in the session that say nothing about the concept they are filed under
+
+
 def _attempts(session):
-    return getattr(session, "quiz_attempts", [])
+    """The session's answers that are evidence about a concept: answers of a NON_CONCEPT_EVIDENCE class (an equation's subject recognised) are left out of progress and suggestions."""
+    return [a for a in getattr(session, "quiz_attempts", []) if a.get("evidence") not in NON_CONCEPT_EVIDENCE]
 
 
 def _paper_topics(session):

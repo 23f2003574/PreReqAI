@@ -571,7 +571,7 @@ def paper_quiz_reveal(session_id: str, body: PaperQuizReveal):
             raise quiz_session.QuizError("state", f"Question {body.question_id!r} was already assessed; its quotation came with the verdict.", "Ask another question.")
         session.quiz_pending[question["question_id"]] = {"revealed": True}
         found = {"question_id": question["question_id"], "concept": question["concept"], "answer": question["answer"], "quotation": question["quotation"],
-                 "page_number": question["page_number"], "section": question["section"]}
+                 "page_number": question["page_number"], "section": question["section"], **({"cue": question["cue"]} if question.get("cue") else {})}
         return {**found, **({"attempt_correct": paper_quiz_module.check(question, body.attempt)} if body.attempt is not None else {})}
 
     return _quiz(session_id, act)
@@ -591,7 +591,8 @@ def paper_quiz_outcome(session_id: str, body: QuizOutcome):
         state = session.quiz_pending.pop(question["question_id"], None)
         if state is None:
             raise quiz_session.QuizError("state", f"No outcome is awaited for {body.question_id!r}: reveal the question first, and answer it once.", "POST /paper-quiz/reveal, then record the outcome.")
-        session.quiz_attempts.append({"question_id": question["question_id"], "concept": question["concept"], "outcome": body.outcome, "revealed": True, "kind": "paper"})
+        evidence = paper_quiz_module.evidence_class(question)
+        session.quiz_attempts.append({"question_id": question["question_id"], "concept": question["concept"], "outcome": body.outcome, "revealed": True, "kind": "paper", **({"evidence": evidence} if evidence else {})})
         review = _remember_outcome(session)
         return {"progress": quiz_session.progress(session), "suggest_known": _suggestions(session), **({"review": review} if review else {})}
 
@@ -655,6 +656,9 @@ def _remember_outcome(session):
     if path is None:
         return None
     attempt = session.quiz_attempts[-1]
+    if attempt.get("evidence") in quiz_session.NON_CONCEPT_EVIDENCE:
+        return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"], "evidence": attempt["evidence"],
+                "note": "this question tests recognising notation, not knowing the subject, so it is not mastery evidence and was not recorded in your learner profile"}
     if attempt.get("evidence") == "practice":
         return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"],
                 "note": "the answer to this question was shown moments ago, so this reply was not recorded in your learner profile"}

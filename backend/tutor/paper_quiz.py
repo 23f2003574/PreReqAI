@@ -185,7 +185,7 @@ def _equations(session):
                 options = sorted([subject, *others], key=lambda x: _rank(equation.equation_id, "order", x))
                 tag = f"({equation.tag}) " if equation.tag else ""
                 made.append({"question_id": f"equation~{equation.equation_id}:1", "concept": subject, "kind": "equation",
-                             "prompt": f"Equation {tag}on page {equation.page_number} reads: {_shown(equation)} Which subject do you need to read it: {', '.join(options)}? (it uses {matched!r})",
+                             "prompt": f"Equation {tag}on page {equation.page_number} reads: {_shown(equation)} Which subject do you need to read it: {', '.join(options)}?", "cue": matched,
                              "answer": subject, "quotation": " ".join(equation.expression.split()), "page_number": equation.page_number, "section": equation.section,
                              "passage_id": f"equation-{equation.equation_id}", "aliases": []})
                 break
@@ -275,9 +275,20 @@ def matches(typed, answer, aliases=()):
 CONFIDENCE = ("low", "medium", "high")
 
 
+# Evidence classes of paper items that test something other than the concept they name: telling which subject an equation's notation belongs to is recognition, not knowledge of
+# that subject. Such answers are checked, kept in the session and shown, but quiz_session leaves them out of progress, and they are never graded evidence for mastery_model, the
+# adaptive plan or the learner profile.
+EVIDENCE_CLASS = {"equation": "recognition"}
+
+
+def evidence_class(question):
+    """The evidence class of a question: "recognition" (or another EVIDENCE_CLASS value) when its answer is not evidence about its concept, None for ordinary concept evidence."""
+    return EVIDENCE_CLASS.get(question.get("kind", "cloze"))
+
+
 def assessed(session, identifier):
-    """Whether the question already has an assessed answer in the session."""
-    return any(a.get("question_id") == identifier and a.get("graded") for a in getattr(session, "quiz_attempts", []))
+    """Whether the question already has an assessed answer in the session (graded evidence, or a checked answer of a non-evidence class)."""
+    return any(a.get("question_id") == identifier and (a.get("graded") or a.get("assessed")) for a in getattr(session, "quiz_attempts", []))
 
 
 def was_revealed(session, identifier):
@@ -303,7 +314,9 @@ def grade(session, identifier, attempt, confidence):
     if was_revealed(session, identifier):
         raise QuizError("state", f"The answer to {identifier!r} was already shown, so it can no longer be assessed.", "Answer a question before revealing it; try another question.")
     correct = check(question, attempt)
-    session.quiz_attempts.append({"question_id": identifier, "concept": question["concept"], "outcome": "knew" if correct else "missed", "revealed": False, "graded": True, "correct": correct, "format": {"claim": "true_false", "order": "ordering"}.get(question.get("kind"), "typed"),
+    evidence = evidence_class(question)
+    session.quiz_attempts.append({"question_id": identifier, "concept": question["concept"], "outcome": "knew" if correct else "missed", "revealed": False, "graded": evidence is None, "correct": correct,
+                                  **({"evidence": evidence, "assessed": True} if evidence else {}), "format": {"claim": "true_false", "order": "ordering"}.get(question.get("kind"), "typed"),
                                   "confidence": confidence, "chosen": str(attempt).strip()[:200], "kind": "paper", "at": spaced_review.stamp(spaced_review.now())})
     return {"question_id": identifier, "concept": question["concept"], "correct": correct, "confidence": confidence, "answer": question["answer"], "quotation": question["quotation"],
-            "page_number": question["page_number"], "section": question["section"]}
+            "page_number": question["page_number"], "section": question["section"], "evidence": evidence or "assessed", **({"cue": question["cue"]} if question.get("cue") else {})}
