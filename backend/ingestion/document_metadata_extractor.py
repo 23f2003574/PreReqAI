@@ -27,6 +27,9 @@ class DocumentMetadata:
     page_count: int
 
 
+MOST_NAMES = 0.6  # a line of comma-separated items is an author line when at least this share of them are person names
+
+
 class DocumentMetadataExtractor:
     """
     Extracts metadata embedded inside a PDF document.
@@ -91,7 +94,8 @@ class DocumentMetadataExtractor:
 
     _WORD = re.compile(r"^[\w.'\-]+$")
     # Lowercase particles inside a surname ("Jan van der Berg"); a name never starts or ends with one.
-    _PARTICLES = frozenset({"van", "von", "der", "den", "de", "del", "della", "di", "da", "dos", "du", "la", "le", "bin", "ibn", "al", "el", "ter", "ten"})
+    _PARTICLES = frozenset({"van", "von", "der", "den", "de", "del", "della", "di", "da", "dos", "das", "du", "la", "las", "le", "les", "los", "lo", "bin", "ibn", "al", "el", "ter", "ten", "y", "zu", "op"})
+    # A multi-word particle is a run of these ("Diego de las Casas", "Jan van der Berg"): each word of it is a particle, so a run needs no separate list.
 
     @classmethod
     def _is_name(cls, text) -> bool:
@@ -123,8 +127,9 @@ class DocumentMetadataExtractor:
             if not authors and title and " ".join(line.split()) in title:
                 continue  # the second line of a wrapped title ("Multi-Head Checkpoints") is title-cased like a name, but it is the title
             names = [n.strip() for n in re.split(r",|\band\b|;", cleaned) if n.strip()]
-            if names and not cls._NOT_AUTHORS.search(cleaned) and all(cls._is_name(n) for n in names):
-                authors.extend(name for name in names if name not in authors)
+            good = [n for n in names if cls._is_name(n)]
+            if names and not cls._NOT_AUTHORS.search(cleaned) and len(good) >= MOST_NAMES * len(names) and (len(names) > 1 or good):  # most items are names: one odd name does not end the list
+                authors.extend(name for name in good if name not in authors)
             elif authors and not (cls._AFFILIATION.search(cleaned) and not cls._BLOCK_END.search(cleaned)):
                 break  # the author block ended (abstract or other text); an affiliation line between authors does not end it
         return ", ".join(authors)
