@@ -172,6 +172,9 @@ def verify(raw, answer, evidence, known_text=""):
     return verified[:MAX_CITATIONS]
 
 
+RARE_ANCHOR = 2  # sentences: a word of the question this rare in the paper is no sign that the paper is about the question
+
+
 def verified_passages(paper, question, limit=4):
     """The passages of the hybrid search for `question` whose quotation is verified against the paper: the sentence is an exact part of the text of the page it cites (a passage without a page, from a
     session saved before pages were recorded, is kept). [] when the search finds nothing: the caller then abstains instead of guessing."""
@@ -181,7 +184,9 @@ def verified_passages(paper, question, limit=4):
         return []
     query, frequency = retrieval._query(paper, question), retrieval._index(paper)["frequency"]
     unknown = [term for term in query if not frequency.get(term)]
-    if len(unknown) >= 2 and len(unknown) * 2 > len(query):  # most of what the question is about never occurs in the paper: sentences that share only its filler words are not an answer
+    if len(unknown) >= 2 and len(unknown) * 2 >= len(query):  # half or more of what the question is about never occurs in the paper ("football", "cup" and "won"): sentences that share only its other words are not an answer
+        return []
+    if len(unknown) >= 2 and max(frequency.get(term, 0) for term in query) <= RARE_ANCHOR:  # two of its words never occur and the rest occur in one or two sentences ("buy", "term"; "long", "stock"): a coincidence, not the subject of the paper
         return []
     if len(query) == 2 and unknown and max(frequency.get(term, 0) for term in query) <= 2:  # the other word of a two-word question ("capital of France") occurs in one or two sentences of the whole paper: a coincidence, not an answer
         return []
