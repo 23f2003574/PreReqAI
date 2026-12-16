@@ -194,42 +194,41 @@ def record(session, identifier, outcome):
 
 
 def progress(session):
-    """{"attempts", "concepts": [{concept, attempts, knew, missed, mastery, status}]} for the concepts attempted so far, by name.
-    mastery is the share of attempts that were "knew". status: "mastered" after MASTERY_STREAK "knew" in a row, "progressing" when the
-    latest attempt was "knew", "needs_practice" when it was "missed"."""
+    """{"attempts", "concepts": [...]} for the concepts attempted so far, by name. Each row counts every answer (attempts, knew, missed) but rates mastery only from ASSESSED answers (graded by the
+    system, never revealed first), through the same estimate the learner profile and the adaptive plan use (mastery_model.estimate_attempts): p_mastery with its interval mastery_low..mastery_high,
+    `mastery` (the same p, None when nothing was assessed) and `reason`. Self-reported outcomes ("knew"/"missed" after a reveal or without a check) are counted in `self_reported` and never enter the
+    estimate. status: "mastered" when the estimate says so; "needs_practice" when the latest assessed answer was wrong; "progressing" otherwise; "self_reported" when the concept has no assessed answer."""
+    from backend import mastery_model
+
     by_concept: dict[str, Any] = {}
-    questions: dict[str, Any] = {}
-    revealed_by: dict[str, Any] = {}
     for attempt in _attempts(session):
-        by_concept.setdefault(attempt["concept"], []).append(attempt["outcome"])
-        questions.setdefault(attempt["concept"], []).append(attempt["question_id"])
-        revealed_by.setdefault(attempt["concept"], []).append(bool(attempt.get("revealed")))
+        by_concept.setdefault(attempt["concept"], []).append(attempt)
     concepts = []
     for name in sorted(by_concept):
-        outcomes = by_concept[name]
-        kept = [i for i, was_revealed in enumerate(revealed_by[name]) if not was_revealed]  # an answer seen before it was graded is not independent evidence
-        independent = [outcomes[i] for i in kept]
-        streak = next((i for i, o in enumerate(reversed(independent)) if o != "knew"), len(independent))  # trailing "knew" run among independent answers
-        knew = outcomes.count("knew")
-        run = len({questions[name][i] for i in kept[len(kept) - streak:]}) if streak else 0
-        if streak >= MASTERY_STREAK and run >= MASTERY_DISTINCT:
+        rows = by_concept[name]
+        graded = [a for a in rows if a.get("graded") and not a.get("revealed")]
+        knew = sum(a["outcome"] == "knew" for a in rows)
+        revealed = sum(bool(a.get("revealed")) for a in rows)
+        estimate = mastery_model.estimate_attempts(graded) if graded else None
+        if estimate is None:
+            status = "self_reported"  # recorded, but nothing here was checked by the system: it demonstrates nothing
+        elif estimate["mastered"]:
             status = "mastered"
-        elif not independent:
-            status = "self_reported"  # every answer here was revealed first: it is recorded, but it demonstrates nothing
         else:
-            status = "progressing" if independent[-1] == "knew" else "needs_practice"
+            status = "progressing" if graded[-1]["correct"] else "needs_practice"
         concepts.append({
-            "concept": name, "attempts": len(outcomes), "knew": knew, "missed": len(outcomes) - knew,
-            "mastery": round(knew / len(outcomes), 2), "independent_attempts": len(independent), "revealed_attempts": len(outcomes) - len(independent),
-            "status": status,
+            "concept": name, "attempts": len(rows), "knew": knew, "missed": len(rows) - knew, "graded_attempts": len(graded), "graded_correct": sum(bool(a["correct"]) for a in graded),
+            "self_reported": len(rows) - len(graded), "independent_attempts": len(rows) - revealed, "revealed_attempts": revealed,
+            "mastery": estimate["p"] if estimate else None, "p_mastery": estimate["p"] if estimate else None, "mastery_low": estimate["low"] if estimate else None,
+            "mastery_high": estimate["high"] if estimate else None, "status": status,
+            "reason": estimate["reason"] if estimate else "No assessed answer yet: self-reported outcomes are recorded but not counted as evidence.",
         })
     return {"attempts": len(_attempts(session)), "concepts": concepts}
 
 
-# A "you may already know this" suggestion is evidence, not a verdict: the quiz is self-graded, so it asks for more than the "mastered" streak. All must hold
-# for a subject that is still in the study plan and not studied: at least SUGGEST_MIN_ATTEMPTS answers, a "knew" share of at least SUGGEST_MIN_SHARE, the
-# "mastered" streak (MASTERY_STREAK "knew" in a row, latest last) and "knew" on at least SUGGEST_MIN_DISTINCT different questions (so repeating one
-# question cannot do it). The learner always decides: nothing is marked known here; the page offers the existing /known endpoint.
+# A "you may already know this" suggestion is evidence, not a verdict: it is offered only for a planned, unstudied concept that progress() rates "mastered", i.e. the mastery model's own verdict
+# on the session's ASSESSED answers (enough answers, at least two different questions, a high lower bound; spaced when the answers are timed). Self-reported outcomes never produce one. The learner always
+# decides: nothing is marked known here; the page offers the existing /known endpoint. The thresholds below are kept for the question-bank depth checks (each concept needs enough distinct questions).
 SUGGEST_MIN_ATTEMPTS = 3
 SUGGEST_MIN_SHARE = 0.75
 SUGGEST_MIN_DISTINCT = 2
@@ -248,19 +247,15 @@ def known_suggestions(session, mastered=None, dismissed=()):
     mastery and the plan are not changed."""
     paper = getattr(session, "paper", None)
     planned = {item.concept for item in getattr(paper, "study_progress", []) if not item.completed}
-    knew_on: dict[str, Any] = {}
-    for attempt in _attempts(session):
-        if attempt["outcome"] == "knew" and not attempt.get("revealed"):
-            knew_on.setdefault(attempt["concept"], set()).add(attempt["question_id"])
     found = []
     for entry in progress(session)["concepts"]:
-        name, distinct = entry["concept"], len(knew_on.get(entry["concept"], ()))
-        if (name in planned and entry["status"] == "mastered" and entry["attempts"] >= SUGGEST_MIN_ATTEMPTS
-                and entry["mastery"] >= SUGGEST_MIN_SHARE and distinct >= SUGGEST_MIN_DISTINCT):
-            found.append({"concept": name, "attempts": entry["attempts"], "knew": entry["knew"], "mastery": entry["mastery"],
+        name = entry["concept"]
+        if name in planned and entry["status"] == "mastered":
+            distinct = len({a["question_id"] for a in _attempts(session) if a["concept"] == name and a.get("graded") and not a.get("revealed") and a.get("correct")})
+            found.append({"concept": name, "attempts": entry["graded_attempts"], "knew": entry["graded_correct"], "mastery": entry["p_mastery"], "mastery_low": entry["mastery_low"],
                           "distinct_questions": distinct, "source": "session",
-                          "reason": f"You said you knew {entry['knew']} of your {entry['attempts']} {name} answers, including the last {MASTERY_STREAK} in a row "
-                                    f"and {distinct} different questions."})
+                          "reason": f"You answered {entry['graded_correct']} of {entry['graded_attempts']} checked {name} questions correctly across {distinct} different questions; "
+                                    f"the mastery estimate is {entry['p_mastery']:.0%} (at least {entry['mastery_low']:.0%})."})
     for name, info in sorted((mastered or {}).items()):
         if name in planned and name not in {item["concept"] for item in found}:
             found.append({"concept": name, "attempts": info["attempts"], "knew": info["knew"], "mastery": round(info["knew"] / max(1, info["attempts"]), 2),

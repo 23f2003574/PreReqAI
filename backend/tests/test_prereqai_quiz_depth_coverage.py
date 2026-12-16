@@ -48,14 +48,14 @@ def sid(tmp_path, monkeypatch):
     session_manager.sessions.clear()
 
 
-def test_a_concept_that_had_one_question_can_now_be_mastered_through_the_quiz(sid):
+def test_a_concept_that_had_one_question_now_serves_three_in_turn(sid):
     seen = []
     for _ in range(4):
         asked = client.get(f"/api/session/{sid}/quiz/question", params={"concept": "Residual Connection"}).json()
         seen.append(asked["question_id"])
         body = client.post(f"/api/session/{sid}/quiz/outcome", json={"question_id": asked["question_id"], "outcome": "knew"}).json()
     assert len(set(seen)) == 3  # the three questions of the concept are served in turn
-    assert body["progress"]["concepts"][0]["status"] == "mastered"  # four correct answers over different questions
+    assert body["progress"]["concepts"][0]["self_reported"] == 4  # self-graded outcomes are recorded; mastery needs assessed answers (quiz_session.progress)
 
 
 def test_reveal_returns_the_explanation_of_an_added_question(sid):

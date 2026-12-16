@@ -9,7 +9,7 @@ pytestmark = pytest.mark.prereqai
 
 
 def _session(*attempts):
-    return SimpleNamespace(quiz_attempts=[{"question_id": f"Softmax:{n}", "concept": "Softmax", "outcome": o, "revealed": r} for n, (o, r) in enumerate(attempts, 1)], paper=None)
+    return SimpleNamespace(quiz_attempts=[{"question_id": f"Softmax:{n}", "concept": "Softmax", "outcome": o, "revealed": r, "graded": not r, "correct": o == "knew", "confidence": "high"} for n, (o, r) in enumerate(attempts, 1)], paper=None)
 
 
 def _status(session):
@@ -21,13 +21,16 @@ def test_two_revealed_knew_answers_do_not_make_mastery():
     assert row["status"] == "self_reported" and row["independent_attempts"] == 0 and row["revealed_attempts"] == 3 and row["knew"] == 3
 
 
-def test_independent_answers_still_make_mastery():
-    assert _status(_session(("knew", False), ("knew", False)))["status"] == "mastered"
+def test_independent_answers_make_mastery_only_when_the_mastery_model_says_so():
+    two = _status(_session(("knew", False), ("knew", False)))
+    assert two["status"] == "progressing" and two["p_mastery"] == 0.62  # the 16 Dec audit case: two quick right answers are not mastery
+    assert _status(_session(*[("knew", False)] * 8))["status"] == "mastered"
 
 
 def test_revealed_answers_do_not_extend_an_independent_streak():
     assert _status(_session(("knew", False), ("knew", True)))["status"] == "progressing"
-    assert _status(_session(("knew", True), ("knew", False), ("knew", False)))["status"] == "mastered"
+    row = _status(_session(("knew", True), ("knew", False), ("knew", False)))
+    assert row["status"] == "progressing" and row["graded_attempts"] == 2 and row["p_mastery"] == _status(_session(("knew", False), ("knew", False)))["p_mastery"]
 
 
 def test_a_miss_after_independent_knew_needs_practice():
@@ -39,7 +42,7 @@ def test_revealed_answers_never_produce_a_known_suggestion():
     session = _session(*[("knew", True)] * 4)
     session.paper = paper
     assert quiz_session.known_suggestions(session) == [] and quiz_session.distinct_knew(session, "Softmax") == 0
-    session = _session(*[("knew", False)] * 4)
+    session = _session(*[("knew", False)] * 8)
     session.paper = paper
     assert [s["concept"] for s in quiz_session.known_suggestions(session)] == ["Softmax"]
 

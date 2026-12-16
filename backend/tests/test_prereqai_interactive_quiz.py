@@ -43,7 +43,9 @@ def test_reveal_returns_the_answer_and_the_full_workflow_updates_mastery(sid):
     question = ask(sid, "Softmax").json()
     assert post(sid, "reveal", question_id=question["question_id"]).json()["answer"] == QUIZ_BANK["Softmax"][0]["answer"]
     done = post(sid, "outcome", question_id=question["question_id"], outcome="knew").json()
-    assert done["progress"]["concepts"] == [{"concept": "Softmax", "attempts": 1, "knew": 1, "missed": 0, "mastery": 1.0, "independent_attempts": 0, "revealed_attempts": 1, "status": "self_reported"}]
+    assert done["progress"]["concepts"] == [{"concept": "Softmax", "attempts": 1, "knew": 1, "missed": 0, "graded_attempts": 0, "graded_correct": 0, "self_reported": 1, "independent_attempts": 0,
+                                           "revealed_attempts": 1, "mastery": None, "p_mastery": None, "mastery_low": None, "mastery_high": None, "status": "self_reported",
+                                           "reason": "No assessed answer yet: self-reported outcomes are recorded but not counted as evidence."}]
     assert client.get(f"/api/session/{sid}").json()["quiz_progress"] == done["progress"]
     assert client.get(f"/api/session/{sid}/quiz/progress").json()["progress"] == done["progress"]
 
@@ -53,13 +55,13 @@ def test_progress_survives_a_reload_and_the_report_keeps_it(sid):
     answer_once(sid, "knew", "Softmax")
     session_manager.sessions.clear()  # a restart: only the saved file remains
     reloaded = client.get(f"/api/session/{sid}").json()["quiz_progress"]
-    assert reloaded["attempts"] == 2 and reloaded["concepts"][0]["mastery"] == 0.5 and reloaded["concepts"][0]["status"] == "progressing"
+    assert reloaded["attempts"] == 2 and reloaded["concepts"][0]["knew"] == 1 and reloaded["concepts"][0]["status"] == "self_reported"
     assert session_manager.get(sid).report["quiz_progress"] == reloaded
 
 
-def test_mastery_needs_a_streak_and_a_miss_resets_it(sid):
+def test_self_reported_outcomes_never_make_mastery(sid):  # mastery comes from assessed answers only (see test_prereqai_session_mastery_model)
     statuses = [answer_once(sid, outcome, "Dropout")[1].json()["progress"]["concepts"][0]["status"] for outcome in ("knew", "knew", "missed")]
-    assert statuses == ["progressing", "mastered", "needs_practice"]
+    assert statuses == ["self_reported"] * 3
 
 
 def test_without_a_concept_the_least_practised_paper_concept_comes_first(sid):

@@ -30,10 +30,17 @@ def answer(sid, outcome, concept=SUBJECT):
     return client.post(f"/api/session/{sid}/quiz/outcome", json={"question_id": question, "outcome": outcome}).json()
 
 
+def _assessed_mastery(sid):
+    session = session_manager.get(sid)
+    session.quiz_attempts.extend({"question_id": f"{SUBJECT}:{i % 3 + 1}", "concept": SUBJECT, "outcome": "knew", "revealed": False, "graded": True, "correct": True, "confidence": "high",
+                                  "at": f"2026-11-{i + 1:02d}T10:00:00Z"} for i in range(8))  # eight checked answers on three questions over eight days
+    session_manager.save(session)
+
+
 def test_the_thresholds_are_conservative_and_documented():
     assert quiz_session.SUGGEST_MIN_ATTEMPTS >= 3 and quiz_session.SUGGEST_MIN_SHARE >= 0.75 and quiz_session.SUGGEST_MIN_DISTINCT >= 2
-    assert quiz_session.MASTERY_STREAK >= 2 and len(SUBJECT_QUIZ_BANK[SUBJECT]) >= quiz_session.SUGGEST_MIN_DISTINCT
-    assert "suggest" in quiz_session.__doc__ or "self-graded" in open(quiz_session.__file__, encoding="utf-8").read()
+    assert len(SUBJECT_QUIZ_BANK[SUBJECT]) >= quiz_session.SUGGEST_MIN_DISTINCT
+    assert "suggestion is evidence, not a verdict" in open(quiz_session.__file__, encoding="utf-8").read()
 
 
 def test_a_single_lucky_answer_or_two_correct_ones_suggest_nothing(sid):
@@ -44,22 +51,27 @@ def test_a_single_lucky_answer_or_two_correct_ones_suggest_nothing(sid):
 def test_mixed_results_or_one_repeated_question_suggest_nothing(sid):
     for outcome in ("missed", "knew", "knew"):
         body = answer(sid, outcome)
-    assert body["suggest_known"] == [] and body["progress"]["concepts"][0]["status"] == "mastered"  # 2 of 3: below the share
+    assert body["suggest_known"] == [] and body["progress"]["concepts"][0]["status"] == "self_reported"  # self-graded: never evidence
     question = client.get(f"/api/session/{sid}/quiz/question", params={"concept": "Calculus"}).json()["question_id"]
     session = session_manager.get(sid)  # three "knew" on one question: a streak and a share, but not different questions
     session.quiz_attempts.extend({"question_id": question, "concept": "Calculus", "outcome": "knew", "revealed": False} for _ in range(3))
     assert [s["concept"] for s in quiz_session.known_suggestions(session)] == []
 
 
-def test_enough_varied_correct_answers_give_a_structured_suggestion_and_change_nothing_else(sid):
+def test_three_self_graded_knew_answers_suggest_nothing(sid):
+    for _ in range(3):
+        body = answer(sid, "knew")
+    assert body["suggest_known"] == [] and body["progress"]["concepts"][0]["status"] == "self_reported" and body["progress"]["concepts"][0]["self_reported"] == 3
+
+
+def test_assessed_answers_the_model_rates_mastered_give_a_structured_suggestion_and_change_nothing_else(sid):
     before_plan = client.get(f"/api/session/{sid}").json()["study_progress"]
-    for _ in range(2):
-        answer(sid, "knew")
-    body = answer(sid, "knew")
+    _assessed_mastery(sid)
+    body = client.get(f"/api/session/{sid}/quiz/progress").json()
     [suggestion] = body["suggest_known"]
-    assert suggestion["concept"] == SUBJECT and suggestion["attempts"] == 3 and suggestion["knew"] == 3 and suggestion["mastery"] == 1.0
-    assert suggestion["distinct_questions"] == 3 and SUBJECT in suggestion["reason"] and "3 of your 3" in suggestion["reason"]
-    assert body["progress"]["concepts"] == [{"concept": SUBJECT, "attempts": 3, "knew": 3, "missed": 0, "mastery": 1.0, "independent_attempts": 3, "revealed_attempts": 0, "status": "mastered"}]  # scoring unchanged
+    assert suggestion["concept"] == SUBJECT and suggestion["attempts"] == 8 and suggestion["knew"] == 8 and suggestion["distinct_questions"] == 3
+    assert suggestion["mastery"] == body["progress"]["concepts"][0]["p_mastery"] and "8 of 8 checked" in suggestion["reason"]
+    assert body["progress"]["concepts"][0]["status"] == "mastered"
     after = client.get(f"/api/session/{sid}").json()
     assert after["study_progress"] == before_plan and SUBJECT in [s["concept"] for s in after["study_progress"]]  # never marked automatically
     assert after["suggest_known"] == body["suggest_known"] == client.get(f"/api/session/{sid}/quiz/progress").json()["suggest_known"]  # one entry, however read
@@ -67,7 +79,7 @@ def test_enough_varied_correct_answers_give_a_structured_suggestion_and_change_n
 
 def test_accepting_uses_the_existing_endpoint_and_the_subject_is_not_suggested_again(sid):
     for _ in range(3):
-        answer(sid, "knew")
+        answer(sid, "knew")  # self-graded: recorded, never a suggestion
     accepted = client.post(f"/api/prerequisites/sessions/{sid}/known", params={"concept": SUBJECT}).json()
     assert accepted["status"] == "success" and SUBJECT not in [s["concept"] for s in accepted["report"]["learning_plan"]]
     assert client.get(f"/api/session/{sid}/quiz/progress").json()["suggest_known"] == []  # known: not suggested again
@@ -76,8 +88,7 @@ def test_accepting_uses_the_existing_endpoint_and_the_subject_is_not_suggested_a
 
 
 def test_ignoring_a_suggestion_leaves_progress_unchanged_and_studied_subjects_are_not_suggested(sid):
-    for _ in range(3):
-        answer(sid, "knew")
+    _assessed_mastery(sid)
     first = client.get(f"/api/session/{sid}").json()
     again = client.get(f"/api/session/{sid}").json()
     assert first["suggest_known"] and first["study_progress"] == again["study_progress"] and first["readiness"] == again["readiness"]

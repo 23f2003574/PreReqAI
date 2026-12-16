@@ -268,7 +268,8 @@ def test_paper_questions_are_answered_checked_against_the_paper_and_recorded(bro
     assert "Your answer was: zebra" in page.locator("#pqCard").inner_text()
     assert "Assessed: not correct" in page.locator("#pqCard").inner_text()  # the server graded the wrong answer before showing the quotation
     page.wait_for_function("document.querySelector('#pqMsg').innerText.indexOf('Assessed') >= 0")
-    assert page.locator("#mastery").inner_text().strip() != ""
+    table = page.locator("#mastery").inner_text()
+    assert "0 of 1" in table and "needs practice" in table and re.search(r"\d+% \(\d+\u2013\d+%\)", table) and "mastered" not in table  # the model's estimate and range, from the assessed answer
     page.click("#pqNext")
     page.wait_for_function("(old) => { var e = document.querySelector('#pqPrompt'); return e && e.innerText !== old; }", arg=prompt)  # the answered card stays on screen until the next one arrives
     assert page.locator("#pqPrompt").inner_text() != prompt  # the next question is a different one

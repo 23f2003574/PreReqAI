@@ -841,9 +841,11 @@ async function acceptSuggestion(concept) {
 function renderMastery() {
   renderSuggestions();
   var rows = (state.quiz.concepts || []).map(function (c) {
-    return [c.concept, c.attempts, c.knew, c.missed, Math.round(c.mastery * 100) + "%", c.status.replace("_", " ")];
+    var estimate = c.p_mastery === null || c.p_mastery === undefined ? "not assessed"
+      : Math.round(c.p_mastery * 100) + "% (" + Math.round(c.mastery_low * 100) + "\u2013" + Math.round(c.mastery_high * 100) + "%)";
+    return [c.concept, c.graded_correct + " of " + c.graded_attempts, c.self_reported, estimate, c.status.replace("_", " ")];
   });
-  fill("mastery", rows.length ? table(["Concept", "Attempts", "Knew", "Missed", "Mastery", "Status"], rows)
+  fill("mastery", rows.length ? table(["Concept", "Checked answers right", "Self-reported", "Mastery estimate (range)", "Status"], rows)
                               : el("p", "No questions answered yet.", "msg info"));
 }
 

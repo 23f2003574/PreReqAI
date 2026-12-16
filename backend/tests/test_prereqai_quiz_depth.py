@@ -34,19 +34,19 @@ def test_the_same_question_answered_correctly_twice_is_not_mastery():
     for _ in range(3):
         _answer(session, "Transformer", number=1)
     entry = _status(session, "Transformer")
-    assert entry["knew"] == 3 and quiz.distinct_knew(session, "Transformer") == 1 and entry["status"] == "progressing"
+    assert entry["knew"] == 3 and quiz.distinct_knew(session, "Transformer") == 1 and entry["status"] == "self_reported"
     assert quiz.known_suggestions(session) == []
 
 
 @pytest.mark.parametrize("concept", ["Transformer", "Markov Decision Process", "Attention"])
-def test_two_different_questions_give_mastery_and_a_known_suggestion(concept):
+def test_self_graded_answers_on_different_questions_never_give_mastery_or_a_suggestion(concept):  # only assessed answers count (test_prereqai_session_mastery_model)
     session = _session(concept)
     for number in (1, 2, 3):  # three answers, the last two on different questions after a repeat of the first
         _answer(session, concept, number=number if number < 3 else 2)
     _answer(session, concept, number=1)
     entry = _status(session, concept)
-    assert entry["status"] == "mastered" and quiz.distinct_knew(session, concept) >= 2
-    assert [item["concept"] for item in quiz.known_suggestions(session)] == [concept]
+    assert entry["status"] == "self_reported" and entry["p_mastery"] is None and quiz.distinct_knew(session, concept) >= 2
+    assert quiz.known_suggestions(session) == []
 
 
 def test_a_repeated_question_never_adds_to_the_distinct_count_even_if_written_differently():
@@ -59,14 +59,14 @@ def test_a_repeated_question_never_adds_to_the_distinct_count_even_if_written_di
         quiz.next_question(session, "Softmax:²") if False else quiz._lookup("Softmax:²")  # a look-alike digit is not a question
 
 
-def test_a_missed_answer_between_breaks_the_streak_as_before():
+def test_self_graded_answers_stay_self_reported_whatever_their_order():
     session = _session("Transformer")
     _answer(session, "Transformer", number=1)
     _answer(session, "Transformer", "missed", number=2)
     _answer(session, "Transformer", number=3)
-    assert _status(session, "Transformer")["status"] == "progressing"
+    assert _status(session, "Transformer")["status"] == "self_reported"
     _answer(session, "Transformer", number=1)
-    assert _status(session, "Transformer")["status"] == "mastered"
+    assert _status(session, "Transformer")["status"] == "self_reported" and _status(session, "Transformer")["self_reported"] == 4
 
 
 def test_the_concepts_that_lacked_a_second_question_have_one_and_the_ids_did_not_change():
@@ -101,7 +101,7 @@ def test_a_topic_with_a_single_question_is_served_gracefully_and_cannot_reach_ma
     monkeypatch.setitem(quiz.ASKABLE, single, quiz.ASKABLE[single][:1])
     session = _session(single)
     ids = [_answer(session, single)[1] for _ in range(3)]
-    assert set(ids) == {f"{single}:1"} and _status(session, single)["status"] == "progressing"
+    assert set(ids) == {f"{single}:1"} and _status(session, single)["status"] == "self_reported"
     assert quiz.known_suggestions(session) == []
 
 
@@ -115,5 +115,5 @@ def test_mastery_is_rebuilt_from_the_attempts_after_a_restart(tmp_path, monkeypa
     session_manager.save(session)
     session_manager.sessions.clear()
     restored = session_manager.get(session.session_id)
-    assert _status(restored, "Transformer") == before and before["status"] == "mastered"
+    assert _status(restored, "Transformer") == before and before["self_reported"] == 2
     session_manager.sessions.clear()
