@@ -21,6 +21,25 @@ def _no_real_backoff_sleep(monkeypatch):
     monkeypatch.setattr(ArxivResolver, "RETRY_DELAYS", (0, 0))
 
 
+from backend import mastery_model  # noqa: E402
+
+SHIPPED_RAPID_GUESS_SECONDS = mastery_model.RAPID_GUESS_SECONDS
+
+
+@pytest.fixture(autouse=True)
+def _answers_at_a_human_pace(monkeypatch):
+    """A test client answers a served question within milliseconds, which the rapid-guess rule (mastery_model.rapid_guess) would leave out of the evidence; tests that are not about that rule
+    answer as a reading learner would. Tests of the rule request the `rapid_guessing` fixture, which restores the shipped threshold."""
+    monkeypatch.setattr(mastery_model, "RAPID_GUESS_SECONDS", 0.0)
+
+
+@pytest.fixture
+def rapid_guessing(monkeypatch):
+    """The shipped rapid-guess threshold, for the tests of that rule (see _answers_at_a_human_pace)."""
+    monkeypatch.setattr(mastery_model, "RAPID_GUESS_SECONDS", SHIPPED_RAPID_GUESS_SECONDS)
+    return SHIPPED_RAPID_GUESS_SECONDS
+
+
 @pytest.fixture(autouse=True)
 def _parse_in_process_by_default(monkeypatch):
     """Most tests patch pipeline stages or OCR in this process, which a worker process cannot see; the worker path is tested by test_prereqai_isolated_parse.py, which removes this."""

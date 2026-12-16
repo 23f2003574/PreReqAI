@@ -223,6 +223,15 @@ def ability_posterior(items, level=CREDIBLE_LEVEL, robust=False):
     return {"mean": sum(t * v for t, v in zip(thetas, mass)), "low": low, "high": high, "p_mastered_ability": sum(v for t, v in zip(thetas, mass) if t >= ABILITY_BAR), "evidence": sum(w for _, _, _, w in items)}
 
 
+RAPID_GUESS_SECONDS = 3.0  # PROVISIONAL, not fitted to learners: an answer to a served multiple-choice question given in under this many seconds is treated as a rapid guess (a fixed threshold of a few seconds, as in the rapid-guessing literature, e.g. Wise & Kong 2005); it is left out of the evidence
+
+
+def rapid_guess(seconds):
+    """True when an answer's response time (seconds from serving, None when unknown) is below RAPID_GUESS_SECONDS: too fast to have read the question, so it says nothing about what the learner knows.
+    Answers without a time (older sessions, typed answers) are never rapid guesses."""
+    return isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds < RAPID_GUESS_SECONDS
+
+
 def estimate(answers, times=None, difficulties=None):
     """{"p", "low", "high", "answers", "questions_correct", "mastered", "reason"} from [(correct, confidence, question_id)] in the order given; None when there are none.
     `times` (one datetime or None per answer, optional) adds the spacing rule: when any answer has a known time, mastery also needs MIN_BLOCKS blocks of evidence (`spaced_blocks`), so answers given in one sitting
@@ -373,6 +382,10 @@ def estimate_attempts(attempts):
     result = estimate([(bool(a["correct"]), a.get("confidence", "medium"), a["question_id"]) for a in graded], times)
     if result is not None:
         result["timed"] = any(t is not None for t in times)
+        rapid = sum(1 for a in attempts if a.get("evidence") == "rapid")
+        if rapid:
+            result["rapid_answers"] = rapid
+            result["reason"] += f"; {rapid} answer{'s' if rapid != 1 else ''} given in under {RAPID_GUESS_SECONDS:g} seconds {'were' if rapid != 1 else 'was'} left out as rapid guesses (a provisional threshold, not fitted to learners)"
     return result
 
 
@@ -502,6 +515,6 @@ def apply_decay(result, days, interval_days, rate=RETENTION_AT_INTERVAL):
     out = {**result, "p": p, "low": low, "high": high, "p_knows": knows, "p_at_last_answer": result.get("p_knows", result["p"]), "retention": round(retention(days, interval_days, rate), 3), "retention_rate": round(rate, 3), "days_since_evidence": round(max(0.0, days), 1),
            "interval_days": round(max(MIN_INTERVAL_DAYS, interval_days), 1), "lapsed": lapsed, "mastered": bool(result["mastered"]) and not lapsed}
     if lapsed:
-        out["reason"] = (f"it was {result.get('p_knows', result['p']):.2f} at the last graded answer {days:.0f} days ago and the model puts it at {knows:.2f} now (assumed {int(RETENTION_AT_INTERVAL * 100)}% retained after each {out['interval_days']:.0f}-day "
+        out["reason"] = (f"it was {result.get('p_knows', result['p']):.2f} at the last graded answer {days:.0f} days ago and the model puts it at {knows:.2f} now (assumed {round(rate * 100)}% retained after each {out['interval_days']:.0f}-day "
                          f"review interval; mastery lapses below {REFRESH_P:.2f}): answer a few questions again to confirm it")
     return out

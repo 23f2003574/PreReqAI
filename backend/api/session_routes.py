@@ -454,7 +454,7 @@ def diagnostic_answer(session_id: str, body: DiagnosticAnswer):
         verdict = diagnostic.grade(session, body.question_id, body.choice, body.confidence)
         review = _remember_outcome(session)
         if review and review.get("recorded") is False and verdict.get("recorded", True):
-            verdict.update(recorded=False, evidence="practice", note=review["note"][0].upper() + review["note"][1:] + ".")
+            verdict.update(recorded=False, evidence=review.get("evidence", "practice"), note=review["note"][0].upper() + review["note"][1:] + ".")
         return {"verdict": verdict, "progress": quiz_session.progress(session), "assessed": diagnostic.assessed_summary(session), "calibration": mastery_model.calibration(session.quiz_attempts),
                 **({"review": review} if review else {})}
 
@@ -679,6 +679,11 @@ def _remember_outcome(session):
         return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"], "evidence": attempt["evidence"],
                 "note": ("this question tests recognising notation, not knowing the subject" if attempt["evidence"] == "recognition" else "putting a paper's sentences in order is reading practice, not evidence about a concept")
                 + ", so it was not recorded in your learner profile"}
+    if attempt.get("evidence") == "rapid":
+        from backend import mastery_model
+
+        return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"], "evidence": "rapid",
+                "note": f"this answer came in under {mastery_model.RAPID_GUESS_SECONDS:g} seconds, too fast to show what you know (a provisional threshold), so it was not recorded in your learner profile"}
     if attempt.get("evidence") == "practice":
         return {"saved": False, "recorded": False, "profile": session.profile, "question_id": attempt["question_id"],
                 "note": "the answer to this question was shown moments ago, so this reply was not recorded in your learner profile"}

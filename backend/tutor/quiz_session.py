@@ -209,7 +209,8 @@ def progress(session):
         graded = [a for a in rows if a.get("graded") and not a.get("revealed")]
         knew = sum(a["outcome"] == "knew" for a in rows)
         revealed = sum(bool(a.get("revealed")) for a in rows)
-        estimate = mastery_model.estimate_attempts(graded) if graded else None
+        rapid = sum(a.get("evidence") == "rapid" for a in rows)  # answered too fast to count (mastery_model.rapid_guess): neither assessed nor self-reported
+        estimate = mastery_model.estimate_attempts([a for a in rows if a.get("graded") or a.get("evidence") == "rapid"]) if graded else None
         if estimate is None:
             status = "self_reported"  # recorded, but nothing here was checked by the system: it demonstrates nothing
         elif estimate["mastered"]:
@@ -218,10 +219,10 @@ def progress(session):
             status = "progressing" if graded[-1]["correct"] else "needs_practice"
         concepts.append({
             "concept": name, "attempts": len(rows), "knew": knew, "missed": len(rows) - knew, "graded_attempts": len(graded), "graded_correct": sum(bool(a["correct"]) for a in graded),
-            "self_reported": len(rows) - len(graded), "independent_attempts": len(rows) - revealed, "revealed_attempts": revealed,
+            "self_reported": len(rows) - len(graded) - rapid, "rapid_guesses": rapid, "independent_attempts": len(rows) - revealed, "revealed_attempts": revealed,
             "mastery": estimate["p"] if estimate else None, "p_mastery": estimate["p"] if estimate else None, "mastery_low": estimate["low"] if estimate else None,
             "mastery_high": estimate["high"] if estimate else None, "status": status,
-            "reason": estimate["reason"] if estimate else "No assessed answer yet: self-reported outcomes are recorded but not counted as evidence.",
+            "reason": estimate["reason"] if estimate else "No assessed answer yet: self-reported outcomes are recorded but not counted as evidence." + (f" {rapid} answer{'s' if rapid != 1 else ''} came in under {mastery_model.RAPID_GUESS_SECONDS:g} seconds and {'were' if rapid != 1 else 'was'} left out as rapid guesses (a provisional threshold)." if rapid else ""),
         })
     return {"attempts": len(_attempts(session)), "concepts": concepts}
 

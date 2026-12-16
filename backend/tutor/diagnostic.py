@@ -10,7 +10,7 @@ import functools
 import hashlib
 import time
 
-from backend import spaced_review
+from backend import mastery_model, spaced_review
 from . import misconceptions, quiz_session
 from .quiz_session import ASKABLE, QuizError, question_id
 
@@ -273,7 +273,8 @@ def grade(session, identifier, choice, confidence):
     correct = options[choice] == item["answer"]
     shown = answer_shown_recently(session, identifier, spaced_review.now())
     seconds = round(min(max(time.time() - served_at, 0.0), 3600.0), 1) if isinstance(served_at, (int, float)) else None
-    session.quiz_attempts.append({"question_id": identifier, "concept": concept, "outcome": "knew" if correct else "missed", "revealed": shown, "graded": not shown, **({"evidence": "practice"} if shown else {}), "correct": correct, "format": "choice", "options": len(options),
+    hurried = not shown and mastery_model.rapid_guess(seconds)  # answered too fast to have read the question: not evidence (a provisional threshold, see mastery_model.RAPID_GUESS_SECONDS)
+    session.quiz_attempts.append({"question_id": identifier, "concept": concept, "outcome": "knew" if correct else "missed", "revealed": shown, "graded": not shown and not hurried, **({"evidence": "practice"} if shown else {"evidence": "rapid"} if hurried else {}), "correct": correct, "format": "choice", "options": len(options),
                                   "confidence": confidence, "chosen": options[choice], "choice_code": choice_code(options[choice], correct), **({"seconds": seconds} if seconds is not None else {}), "at": spaced_review.stamp(spaced_review.now()),
                                   **({"confused_with": origin} if not correct and (origin := option_origin(options[choice], concept)) else {})})  # the time the answer was given: the spacing rule needs it (an attempt of an older session has none)
     from .quiz_bank import QUIZ_EXPLANATIONS
