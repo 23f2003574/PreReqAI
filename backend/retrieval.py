@@ -273,6 +273,22 @@ def table_search(paper, question, limit=4):
     return [row for _, _, row in scored[:limit]]
 
 
+def _keep_leaders(order, leaders, limit):
+    """The fused order with each search's own first passage inside the first `limit`: a sentence one search ranks first is never lost by the fusion because the other search does not list it
+    (reciprocal rank alone puts a passage two lists hold at middling ranks above it). A leader that is not already there takes the place of the lowest fused passage; the rest keep their order."""
+    top = list(order[:limit])
+    for leader in leaders:
+        if leader in top:
+            continue
+        if len(top) < limit:
+            top.append(leader)
+            continue
+        slot = next((i for i in range(len(top) - 1, -1, -1) if top[i] not in leaders), None)
+        if slot is not None:
+            top[slot] = leader
+    return top + [identifier for identifier in order if identifier not in top]
+
+
 def hybrid_search(paper, question, limit=4):
     """Lexical and BM25 passages fused by reciprocal rank (score 1 / (RRF_K + rank) summed over the lists a passage is in; the lexical list is the paper's own evidence search, BM25 the weighted statistical one), best
     first, none repeated, then the neighbouring sentence of the best ones as context while room is left; at most `limit`. Both searches always run: a passage that both find rises above one only a single search finds, and a
@@ -289,5 +305,6 @@ def hybrid_search(paper, question, limit=4):
             scores[identifier] = scores.get(identifier, 0.0) + weight / (RRF_K + rank)
             passages.setdefault(identifier, passage)
     order = sorted(scores, key=lambda identifier: -scores[identifier])  # stable: ties keep the lexical-first insertion order
+    order = _keep_leaders(order, [ranking[0]["passage_id"] for ranking in (lexical, statistical) if ranking], limit)
     found = [passages[identifier] for identifier in order[:limit]]
     return _with_context(paper, found, limit) if found else found
