@@ -1,6 +1,8 @@
 """Learner profile management: list, show, change, export, import and delete profiles (see backend/learner_profile.py and docs/learner-profile-format.md).
 Everything needs PREREQAI_PROFILE_DIR; each name is its own file, so profiles never mix. A profile that cannot be read is reported (409) and never changed."""
 
+import json
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
@@ -10,6 +12,15 @@ from backend.filelock import locked
 from backend.api.workflow_result import StrictRequest, failure_response, success_body
 
 router = APIRouter(prefix="/api/profiles", tags=["Learner profiles"])
+
+
+def _document_reveals(raw):
+    """The well-formed reveals of an imported document ({} when it has none, which older exports do not)."""
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return {}
+    return learner_profile._reveals(data.get("reveals")) if isinstance(data, dict) else {}
 _NAME_HINT = "A profile name is 1 to 64 letters, digits, hyphens or underscores."
 
 
@@ -115,7 +126,8 @@ def export_profile(name: str):
     profile, problem = learner_profile.load_full(path)
     if problem:
         return failure_response(409, "profiles", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
-    document = {"format": learner_profile.FORMAT, "schema_version": learner_profile.SCHEMA_VERSION, **profile}
+    reveals = learner_profile.load_reveals(path)
+    document = {"format": learner_profile.FORMAT, "schema_version": learner_profile.SCHEMA_VERSION, **profile, **({"reveals": reveals} if reveals else {})}
     return JSONResponse(document, headers={"Content-Disposition": f'attachment; filename="{path.stem}.prereqai-profile.json"'})
 
 
@@ -216,7 +228,8 @@ async def import_profile(name: str, request: Request, replace: bool = False):
         if path.exists() and not replace:
             return failure_response(409, "profiles", f"A profile named {name!r} already exists.", hint="Send replace=true to overwrite it, or import under another name.")
         try:
-            learner_profile.save(path, profile["known"], profile["studied"], learner_profile.mark_imported(profile["quiz"], spaced_review.now()))
+            reveals = {**learner_profile.load_reveals(path), **_document_reveals(raw)}  # the document's reveals restored; a reveal the replaced profile holds is kept, so the window never reopens
+            learner_profile.save(path, profile["known"], profile["studied"], learner_profile.mark_imported(profile["quiz"], spaced_review.now()), reveals=reveals)
         except OSError as error:
             return failure_response(500, "profiles", f"The profile could not be saved ({getattr(error, 'strerror', None) or error}).")
     detail, failure = _detail(path)

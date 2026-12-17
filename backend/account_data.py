@@ -64,7 +64,9 @@ def export_data():
     profiles = []
     for name in _profile_names(directory) if directory else []:
         profile, problem = learner_profile.load_full(learner_profile.profile_path(directory, name))
-        profiles.append({"name": name, **profile, **({"problem": problem} if problem else {})})
+        path = learner_profile.profile_path(directory, name)
+        reveals = learner_profile.load_reveals(path)
+        profiles.append({"name": name, **profile, **({"reveals": reveals} if reveals else {}), **({"problem": problem} if problem else {})})
     take("profiles", profiles)
     take("sessions", session_manager.summaries())
     take("session_records", [session_record(session) for session in session_manager.list()])
