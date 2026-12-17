@@ -21,8 +21,46 @@ def question_id(passage_id):
     return f"{PREFIX}{passage_id}:1"
 
 
-def _cloze(passage):
-    """(prompt, answer) for a passage, or None when its sentence makes a poor question."""
+_STOP = {"of", "the", "a", "an", "and", "for", "to", "in", "on", "with", "by"}
+
+
+def _plain(text):
+    return " ".join(re.sub(r"[\-\u2010-\u2015/]+", " ", str(text)).split()).lower()
+
+
+def answer_forms(answer, concept=None, aliases=()):
+    """Every visible form that names the answer: the answer, the concept, its registry aliases, and the initials of each multi-word name ("Grouped-Query Attention" -> GQA, "chain of
+    thought" -> CoT/CT). A cloze prompt that still shows one of them answers itself."""
+    names = {str(n) for n in (answer, concept, *aliases) if n and len(str(n).strip()) >= 2}
+    forms = set(names)
+    for name in names:
+        words = re.findall(r"[A-Za-z0-9]+", name)
+        if len(words) >= 2:
+            forms.add("".join(w[0] for w in words).upper())
+            content = [w for w in words if w.lower() not in _STOP]
+            if len(content) >= 2:
+                forms.add("".join(w[0] for w in content).upper())
+    return forms
+
+
+def shows_answer(text, forms):
+    """True when `text` contains any of `forms` as a whole word: case, hyphens and spacing do not matter, except that a two-letter initialism must match in capitals ("AT" is not "at")."""
+    plain = _plain(text)
+    for form in forms:
+        if len(form) == 2 and form.isupper():
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(form)}s?(?![A-Za-z0-9])", str(text)):
+                return True
+        elif len(form) >= 2 and re.search(rf"(?<![a-z0-9]){re.escape(_plain(form))}s?(?![a-z0-9])", plain):
+            return True
+    return False
+
+
+_GLOSS = re.compile(re.escape(BLANK) + r"\s*\(\s*[^()]{1,30}\)|\(\s*" + re.escape(BLANK) + r"\s*\)")  # "_____ (DPO)", "Direct Preference Optimization (_____)": the bracket glosses the blank
+
+
+def _cloze(passage, concept=None, aliases=()):
+    """(prompt, answer) for a passage, or None when its sentence makes a poor question. With the concept (and its aliases) given, a sentence whose prompt would still show the answer, the
+    concept's name, an alias or an initialism of one, or a bracketed gloss of the blank, is rejected: the question would answer itself."""
     sentence, term = " ".join(passage["sentence"].split()), passage.get("matched_term") or ""
     if not MIN_CHARS <= len(sentence) <= MAX_CHARS or len(term) < 3 or sentence.lower().startswith(("figure", "table", "algorithm")):
         return None
@@ -31,6 +69,8 @@ def _cloze(passage):
         return None
     prompt = pattern.sub(BLANK, sentence)
     if len(prompt.replace(BLANK, "").split()) < MIN_OTHER_WORDS or sum(c.isdigit() for c in sentence) > 0.15 * len(sentence):
+        return None
+    if concept is not None and (_GLOSS.search(prompt) or shows_answer(prompt, answer_forms(term, concept, aliases))):
         return None
     return prompt, " ".join(term.split())
 
@@ -42,23 +82,26 @@ def build(session):
     evidence = (getattr(session, "report", None) or {}).get("concept_evidence") or []
     usable, seen = [], set()
     for item in evidence:
-        questions = []
+        questions, aliases = [], tuple(_aliases(item["concept"]))
         for passage in item.get("passages", []):
-            made = _cloze(passage)
+            made = _cloze(passage, item["concept"], aliases)
             if made is not None and passage["passage_id"] not in seen:  # a sentence that names two concepts is one question, not two
                 seen.add(passage["passage_id"])
                 questions.append({"question_id": question_id(passage["passage_id"]), "concept": item["concept"], "prompt": made[0], "answer": made[1], "quotation": passage["sentence"],
                                   "page_number": passage.get("page_number"), "section": passage.get("section"), "passage_id": passage["passage_id"],
-                                  "aliases": list(_aliases(item["concept"])), "kind": "cloze"})
+                                  "aliases": list(aliases), "kind": "cloze"})
         usable.append(questions)
     ordered = [questions[0] for questions in usable if questions] + [questions[1] for questions in usable if len(questions) > 1]
     return ordered[:MAX_QUESTIONS]
 
 
 def public(question, number, total):
-    """The question as served: without its answer or quotation."""
-    return {"question_id": question["question_id"], "concept": question["concept"], "prompt": question["prompt"], "number": number, "of": total,
-            "page_number": question["page_number"], "section": question["section"], "kind": "paper" if question.get("kind", "cloze") == "cloze" else question["kind"], "provenance": provenance.paper()}
+    """The question as served: without its answer, its quotation or its concept. The concept is the answer of a fill-in-the-blank item (and of an equation item), and beside a true/false
+    claim it tells whether the sentence names it, so it is only given with the verdict. A section heading that names the answer is withheld too."""
+    forms = answer_forms(question["answer"], question["concept"], question.get("aliases", ())) if question.get("kind", "cloze") == "cloze" else set()
+    section = None if question["section"] and shows_answer(question["section"], forms) else question["section"]
+    return {"question_id": question["question_id"], "prompt": question["prompt"], "number": number, "of": total,
+            "page_number": question["page_number"], "section": section, "kind": "paper" if question.get("kind", "cloze") == "cloze" else question["kind"], "provenance": provenance.paper()}
 
 
 def _aliases(concept):
@@ -322,3 +365,17 @@ def grade(session, identifier, attempt, confidence):
                                   "confidence": confidence, "chosen": str(attempt).strip()[:200], "kind": "paper", "at": spaced_review.stamp(spaced_review.now())})
     return {"question_id": identifier, "concept": question["concept"], "correct": correct, "confidence": confidence, "answer": question["answer"], "quotation": question["quotation"],
             "page_number": question["page_number"], "section": question["section"], "evidence": evidence or "assessed", **({"cue": question["cue"]} if question.get("cue") else {})}
+
+
+def conceal(prompt, forms):
+    """A stored cloze prompt with every visible form of its answer replaced by the blank (whole words; case, hyphens and spacing aside): an item recorded before the leak checks
+    must not show its own answer when spaced review serves it again."""
+    text = str(prompt)
+    for form in sorted(forms, key=len, reverse=True):
+        words = re.findall(r"[A-Za-z0-9]+", form)
+        if not words:
+            continue
+        pattern = r"[\s\-\u2010-\u2015/]+".join(re.escape(w) for w in words)
+        flags = 0 if len(form) == 2 and form.isupper() else re.IGNORECASE
+        text = re.sub(rf"(?<![A-Za-z0-9]){pattern}s?(?![A-Za-z0-9])", BLANK, text, flags=flags)
+    return text

@@ -184,13 +184,21 @@ def _serve_paper(path, question_id, entry):
     from backend import review_servings, spaced_review
     from backend.tutor import diagnostic
 
+    from backend.tutor import paper_quiz
+
     item = entry["paper_item"]
     options, moment = PAPER_OPTIONS[item["kind"]], spaced_review.now()
+    prompt, concept = item["prompt"], entry["concept"]
+    if item["kind"] == "cloze":  # the concept is the answer: never shown before it; a prompt stored before the leak checks has every visible form of the answer blanked
+        forms = paper_quiz.answer_forms(item["answer"], entry["concept"], item.get("aliases") or ())
+        prompt, concept = paper_quiz.conceal(prompt, forms), None
+        if item.get("section") and paper_quiz.shows_answer(item["section"], forms):
+            item = {**item, "section": None}
     try:
         serving = review_servings.open_serving(path.parent, path.stem, question_id, options, moment)
     except OSError as error:
         return failure_response(500, "review", f"The review could not be opened ({getattr(error, 'strerror', None) or error}).")
-    return success_body("Spaced Review", "review", profile=path.stem, question_id=question_id, concept=entry["concept"], difficulty="Medium", question=item["prompt"], options=options,
+    return success_body("Spaced Review", "review", profile=path.stem, question_id=question_id, **({"concept": concept} if concept else {}), difficulty="Medium", question=prompt, options=options,
                         answer_format="choice" if options else "text", kind=item["kind"], paper=item.get("paper"), page_number=item.get("page_number"), section=item.get("section"),
                         confidence_levels=list(diagnostic.CONFIDENCE), graded=not review_servings.revealed_recently(entry, moment, learner_profile.load_reveals(path).get(question_id)), serving=serving)
 
@@ -215,7 +223,7 @@ def _answer_paper(path, body, entry):
     correct = paper_quiz.check(item, attempt)
     grade = derive_grade(correct, body.confidence)
     source = {"quotation": item["quotation"], "page_number": item.get("page_number"), "section": item.get("section"), "paper": item.get("paper")}
-    common = {"profile": path.stem, "question_id": body.question_id, "correct": correct, "confidence": body.confidence, "answer": item["answer"], "grade": grade, "explanation": "",
+    common = {"profile": path.stem, "question_id": body.question_id, "concept": entry["concept"], "correct": correct, "confidence": body.confidence, "answer": item["answer"], "grade": grade, "explanation": "",
               "calibration": diagnostic.calibration_note(correct, body.confidence), **source}
     if review_servings.revealed_recently(entry, moment, learner_profile.load_reveals(path).get(body.question_id)):
         return success_body("Spaced Review", "review", **common, evidence="practice", recorded=False, next_review=entry["due"], interval_hours=entry["interval_hours"],

@@ -261,12 +261,14 @@ def test_paper_questions_are_answered_checked_against_the_paper_and_recorded(bro
     page.wait_for_selector("#pqPrompt")
     prompt = page.locator("#pqPrompt").inner_text()
     assert "_____" in prompt and page.locator("#pqAnswer").count() == 0  # the answer is not on the page before it is asked for
+    assert re.fullmatch(r"Question \d+ of \d+", page.locator("#pqMeta").inner_text().strip())  # nor is the concept, which is usually the answer itself
     page.fill("#pqAttempt", "zebra")
     page.click("#pqCard button:has-text('Check and show the answer')")
     page.wait_for_selector("#pqAnswer")
     assert page.locator("#pqCard blockquote").inner_text().startswith("“") and re.search(r"Page \d+, section ", page.locator("#pqCard").inner_text())
     assert "Your answer was: zebra" in page.locator("#pqCard").inner_text()
     assert "Assessed: not correct" in page.locator("#pqCard").inner_text()  # the server graded the wrong answer before showing the quotation
+    assert re.fullmatch(r"Question \d+ of \d+ \(.+\)", page.locator("#pqMeta").inner_text().strip())  # the verdict names the concept
     page.wait_for_function("document.querySelector('#pqMsg').innerText.indexOf('Assessed') >= 0")
     table = page.locator("#mastery").inner_text()
     assert "0 of 1" in table and "needs practice" in table and re.search(r"\d+% \(\d+\u2013\d+%\)", table) and "mastered" not in table  # the model's estimate and range, from the assessed answer

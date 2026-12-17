@@ -121,7 +121,7 @@ class Topic(_Open):
 
 class PaperQuestion(_Open):
     question_id: str
-    concept: str
+    concept: Optional[str] = None  # never served before the answer: a cloze item's concept is its answer (the verdict names it)
     prompt: str
     number: int
     of: int

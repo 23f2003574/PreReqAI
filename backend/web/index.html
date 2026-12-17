@@ -1265,7 +1265,7 @@ function renderPaperCard() {
   var box = el("div"), c = pq.card;
   if (c) {
     var card = el("div", null, "card");
-    card.appendChild(el("p", "Question " + c.number + " of " + c.of + " (" + c.concept + ")", "meta"));
+    card.appendChild(el("p", "Question " + c.number + " of " + c.of + (c.concept ? " (" + c.concept + ")" : ""), "meta")); card.lastChild.id = "pqMeta";  // the concept is known only after the answer: it is often the answer itself
     card.appendChild(el("p", c.prompt)); card.lastChild.id = "pqPrompt";
     if (c.answer === undefined) {
       var input = el("input"); input.type = "text"; input.id = "pqAttempt"; input.maxLength = 200; input.setAttribute("aria-label", "Your answer"); input.autocomplete = "off";
@@ -1317,7 +1317,7 @@ function pqReveal(typed) {  // the answer is assessed by the server first (POST 
     return fetch(pqUrl("answer"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question_id: card.question_id, attempt: typed, confidence: $("pqConfidence") ? $("pqConfidence").value : "medium" }) });
   }, function (body) {
     var v = body.verdict;
-    card.answer = v.answer; card.quotation = v.quotation; card.page_number = v.page_number; card.section = v.section; card.typed = typed.trim(); card.correct = !!v.correct; card.assessed = true;
+    card.answer = v.answer; card.concept = v.concept; card.quotation = v.quotation; card.page_number = v.page_number; card.section = v.section; card.typed = typed.trim(); card.correct = !!v.correct; card.assessed = true;
     pq.done[card.question_id] = true; state.quiz = body.progress; renderMastery();
     pqShow("info", "Assessed: your answer was " + (v.correct ? "correct" : "not correct") + ". Ask for another question to keep going.");
   });

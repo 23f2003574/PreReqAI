@@ -1870,8 +1870,16 @@
         "additionalProperties": true,
         "properties": {
           "concept": {
-            "title": "Concept",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Concept"
           },
           "kind": {
             "anyOf": [
@@ -1939,7 +1947,6 @@
         },
         "required": [
           "question_id",
-          "concept",
           "prompt",
           "number",
           "of"
