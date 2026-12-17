@@ -1,5 +1,6 @@
 """The shipped page shows a learner's per-concept mastery trajectory (GET /api/profiles/{name}/trajectory) in a real browser: observed answers apart from model estimates, a chart only when a trend can be read, and honest sparse and empty states."""
 import json
+import time
 import urllib.request
 
 import pytest
@@ -28,6 +29,7 @@ def answer(url, question_id, concept, profile, right=True):
     post(url, "/api/review/grade", {"question_id": question_id, "concept": concept, "grade": "good", "profile": profile})
     served = json.load(urllib.request.urlopen(f"{url}/api/review/question?question_id={question_id}&profile={profile}", timeout=20))  # each serving takes one answer
     options = served["options"]
+    time.sleep(3.2)  # a person reads before answering; under the provisional rapid-guess threshold the answer would not be recorded
     index = options.index(item["answer"]) if right else next(i for i, o in enumerate(options) if o != item["answer"])
     post(url, "/api/review/answer", {"question_id": question_id, "choice": index, "confidence": "medium", "profile": profile, "serving": served["serving"]})
 

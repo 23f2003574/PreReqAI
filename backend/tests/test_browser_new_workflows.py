@@ -348,6 +348,7 @@ def test_a_due_review_is_answered_in_the_page_and_graded_by_the_server(browser, 
     page.wait_for_selector("#reviewList input[type=radio]")
     page.locator("#reviewList label", has_text=ASKABLE["Softmax"][0]["answer"][:40]).locator("input").check()
     page.select_option("#reviewList select", "high")
+    page.wait_for_timeout(3200)  # a person reads first; a faster answer is a provisional rapid guess and is not recorded
     page.click("#reviewList button:has-text('Check my answer')")
     page.wait_for_selector("#reviewList [role=status]:has-text('Correct')")
     assert page.locator("#reviewList button:has-text('Check my answer')").is_disabled()  # one answer per serving
