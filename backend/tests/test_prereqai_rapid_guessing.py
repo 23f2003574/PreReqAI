@@ -65,7 +65,8 @@ def test_through_the_api_a_rapid_right_answer_is_neither_evidence_nor_saved(sess
     served = client.get(f"/api/session/{session}/diagnostic/question", params={"concept": "Softmax"}).json()
     body = _answer(session, served)
     row = next(r for r in body["progress"]["concepts"] if r["concept"] == "Softmax")
-    assert row["graded_attempts"] == 0 and row["rapid_guesses"] == 1 and row["self_reported"] == 0 and row["status"] == "self_reported" and "rapid guess" in row["reason"]
+    assert row["graded_attempts"] == 0 and row["rapid_guesses"] == 1 and row["self_reported"] == 0 and row["status"] == "not_assessed" and "rapid guess" in row["reason"]
+    assert "self-reported" not in row["reason"]  # nothing was self-reported: the label says what happened (17 Dec task 9)
     assert body["review"]["recorded"] is False and body["review"]["evidence"] == "rapid" and body["verdict"]["evidence"] == "rapid"
     assert _profile_entries() == []
 

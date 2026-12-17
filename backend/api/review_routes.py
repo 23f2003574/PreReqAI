@@ -129,12 +129,26 @@ def answer_review(body: ReviewAnswer):
         return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, correct=correct, confidence=body.confidence, answer=item["answer"], grade=grade, evidence="practice", recorded=False,
                             explanation=QUIZ_EXPLANATIONS.get((concept, item["question"]), ""), calibration=diagnostic.calibration_note(correct, body.confidence), next_review=entry["due"], interval_hours=entry["interval_hours"],
                             note=f"The answer to this question was shown less than {review_servings.REVEAL_HOURS:.0f} hours ago, so this reply was checked but not recorded.")
+    if hurried := _rapid(serving, moment):
+        return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, correct=correct, confidence=body.confidence, answer=item["answer"], grade=grade, evidence="rapid", recorded=False,
+                            explanation=QUIZ_EXPLANATIONS.get((concept, item["question"]), ""), calibration=diagnostic.calibration_note(correct, body.confidence), next_review=entry["due"], interval_hours=entry["interval_hours"], note=hurried)
     try:
         updated = learner_profile.record_review(path, body.question_id, concept, grade, moment=moment, difficulty=item["difficulty"], graded=graded)
     except (learner_profile.ProfileError, OSError) as error:
         return failure_response(422, "review", str(error), hint="Review a question the profile knows.")
     return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, correct=correct, confidence=body.confidence, answer=item["answer"], grade=grade, evidence="assessed", recorded=True,
                         explanation=QUIZ_EXPLANATIONS.get((concept, item["question"]), ""), calibration=diagnostic.calibration_note(correct, body.confidence), next_review=updated["due"], interval_hours=updated["interval_hours"])
+
+
+def _rapid(serving, moment):
+    """The note for a review answer given faster than the provisional rapid-guess threshold (mastery_model.RAPID_GUESS_SECONDS, the one the diagnostic uses), or None for an ordinary answer."""
+    from backend import mastery_model, review_servings
+
+    seconds = review_servings.response_seconds(serving, moment)
+    if not mastery_model.rapid_guess(seconds):
+        return None
+    return (f"Answered {seconds:.1f} seconds after the question was served, under the {mastery_model.RAPID_GUESS_SECONDS:g}-second rapid-guess threshold (provisional, not fitted to learners): "
+            "it was checked but not recorded, and the review schedule is unchanged.")
 
 
 class ReviewGrade(StrictRequest):
@@ -219,7 +233,8 @@ def _answer_paper(path, body, entry):
     if not attempt:
         return failure_response(422, "review", "An answer is required: `choice` for a true/false question, `attempt` (the typed term) for a fill-in-the-blank.", hint="Send what the learner answered.")
     moment = spaced_review.now()
-    if review_servings.take(path.parent, path.stem, body.question_id, body.serving, moment) is None:
+    serving = review_servings.take(path.parent, path.stem, body.question_id, body.serving, moment)
+    if serving is None:
         return failure_response(409, "review", "This question has no open serving: it was already answered, never fetched, or fetched too long ago.",
                                 hint="Fetch it again with GET /api/review/question; each serving takes one answer.")
     correct = paper_quiz.check(item, attempt)
@@ -230,6 +245,8 @@ def _answer_paper(path, body, entry):
     if review_servings.revealed_recently(entry, moment, learner_profile.load_reveals(path).get(body.question_id)):
         return success_body("Spaced Review", "review", **common, evidence="practice", recorded=False, next_review=entry["due"], interval_hours=entry["interval_hours"],
                             note=f"The answer to this question was shown less than {review_servings.REVEAL_HOURS:.0f} hours ago, so this reply was checked but not recorded.")
+    if options and (hurried := _rapid(serving, moment)):  # a typed (cloze) answer is never a rapid guess: typing the term takes as long as it takes
+        return success_body("Spaced Review", "review", **common, evidence="rapid", recorded=False, next_review=entry["due"], interval_hours=entry["interval_hours"], note=hurried)
     graded = {"correct": correct, "confidence": body.confidence, "answer_format": "choice" if options else "text"}
     try:
         updated = learner_profile.record_review(path, body.question_id, entry["concept"], grade, moment=moment, graded=graded)

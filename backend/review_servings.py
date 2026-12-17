@@ -114,3 +114,11 @@ def revealed_recently(entry, moment, revealed_at=None):
     """True when the question's answer was shown less than REVEAL_HOURS before `moment` (by a graded reply, or by a reveal at `revealed_at`)."""
     shown = last_reveal(entry or {}, revealed_at)
     return shown is not None and moment - shown < timedelta(hours=REVEAL_HOURS)
+
+
+def response_seconds(serving, moment):
+    """Seconds from the serving's authoritative `served_at` to `moment` (the answer), or None when the serving carries no readable time (a legacy serving): such an answer is never a rapid guess."""
+    from backend import spaced_review
+
+    served = spaced_review.parse_time((serving or {}).get("served_at"))
+    return None if served is None else max((moment - served).total_seconds(), 0.0)
