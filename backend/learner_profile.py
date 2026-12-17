@@ -522,6 +522,15 @@ def reviewable(question_id, entry):
     return True
 
 
+NON_CONCEPT_PREFIXES = ("equation~", "order~")  # recognition (which subject an equation's notation belongs to) and reading practice (sentence order): not evidence about the concept they are filed under
+
+
+def concept_evidence(quiz):
+    """The entries of a profile's quiz history that are evidence about their concept: equation~ and order~ items (paper_quiz.EVIDENCE_CLASS) are left out, wherever they came from (recorded
+    before 9e98c5e stopped new ones, or imported). They stay in the profile, its history and its export; only mastery, trajectories, confusions and the plans built on them ignore them."""
+    return {k: v for k, v in (quiz or {}).items() if not str(k).startswith(NON_CONCEPT_PREFIXES)}
+
+
 def mastery(quiz, now=None):
     """[{concept, questions, attempts, knew, missed, status, evidence, graded_attempts, graded_correct, high_confidence_wrong, last_seen}] per concept of a profile's quiz history, by name.
     Mastery needs ASSESSED evidence, answers the system checked itself (see backend/tutor/diagnostic.py); a self-reported "knew" never establishes it.
@@ -531,6 +540,7 @@ def mastery(quiz, now=None):
     from backend import spaced_review
 
     moment = now or spaced_review.now()
+    quiz = concept_evidence(quiz)
     by_concept: dict[str, Any] = {}
     for entry in quiz.values():
         by_concept.setdefault(entry["concept"], []).append(entry)
@@ -768,7 +778,7 @@ def confusion_pairs(quiz):
     changes a mastery estimate; this only reports the pattern."""
     wrong: dict[Any, Any] = {}
     picks: dict[Any, Any] = {}
-    for identifier, entry in (quiz or {}).items():
+    for identifier, entry in concept_evidence(quiz).items():
         concept = entry.get("concept")
         missed = max(0, int(entry.get("graded_attempts", 0) or 0) - int(entry.get("graded_correct", 0) or 0))
         if missed:
@@ -805,7 +815,7 @@ def mastery_trajectory(quiz):
     from backend import mastery_model as mm
 
     by_concept: dict[str, Any] = {}
-    for question_id, entry in quiz.items():
+    for question_id, entry in concept_evidence(quiz).items():
         by_concept.setdefault(entry["concept"], []).append((question_id, entry))
     rows = []
     for concept in sorted(by_concept):
