@@ -622,6 +622,7 @@ def assess(answer, passages, known_text=""):
     return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
 
 
+EDGE_ANCHOR = 2  # a slot at the start or end of the sentence counts only when at least this many shared content terms, in the same order, restate the rest of it (17 Dec 2026)
 MAX_SUBSTITUTED, MAX_REPLACED, MAX_GAP = 1, 2, 1  # a substitution is one new claim term in the place of at most 2 passage terms, blocks joined across at most 1 shared term
 
 
@@ -639,12 +640,13 @@ _SLOT_OPENERS = frozenset("a an the with on of by to for from in at its their ea
 _BE = frozenset("is are was were be been being".split())
 
 
-def _noun_slot(text, term):
+def _noun_slot(text, term, initial=False):
     """True when the claimed term sits in a noun-phrase slot, right after an article, a determiner or a preposition ("on the validation set", "with a sigmoid", "by a learned router"), or is a
     manner adverb after a form of "be" ("is randomly initialised"). Rewording mostly swaps a verb or a participle ("is produced" for "is written"), which this cannot tell from a substitution, so
     those slots are left to the other rules; a substitution that changes what a sentence is about usually swaps a name or a property in a noun phrase."""
     words = re.findall(r"[A-Za-z][A-Za-z\-]*", text)
-    return any(_stem(w.lower()) == term and i > 0 and (words[i - 1].lower() in _SLOT_OPENERS or (words[i - 1].lower() in _BE and w.lower().endswith("ly"))) for i, w in enumerate(words))
+    return any(_stem(w.lower()) == term and ((i == 0 and initial) or (i > 0 and (words[i - 1].lower() in _SLOT_OPENERS or (words[i - 1].lower() in _BE and w.lower().endswith("ly")))))
+               for i, w in enumerate(words))  # `initial`: the sentence's own first word, a subject noun phrase ("Sigmoid normalises ..."), for a slot at the start of the sentence
 
 
 def _reworded(a, b):
@@ -706,10 +708,12 @@ def _substitution(claim, best, available, synonyms):
         dropped = [t for t in theirs[j1:j2] if not _present(t, set(mine), synonyms)]
         added = [t for t in added if not any(_inflected(t, other) for other in theirs) and not _owned(t, claim)]  # "applied" for "apply" is one word inflected, not another term
         dropped = [t for t in dropped if not _owned(t, best)]
-        if added and dropped and not any(_reworded(a, d) for a in added for d in dropped) and _noun_slot(claim, added[0]):
+        if added and dropped and not any(_reworded(a, d) for a in added for d in dropped) and (_noun_slot(claim, added[0]) or (i1 == 0 and j1 == 0 and _noun_slot(claim, added[0], initial=True))):
             found.append((added, dropped))
     interior = bool(blocks) and 0 < blocks[0][0] and blocks[0][1] < len(mine) and 0 < blocks[0][2] and blocks[0][3] < len(theirs)  # shared terms on both sides of the slot
-    if interior and len(blocks) == 1 and len(found) == 1 and len(found[0][0]) <= MAX_SUBSTITUTED and len(found[0][1]) <= MAX_REPLACED:  # the claim copies the sentence except for that one block: a rewording that moves terms is not a substitution
+    edge = bool(blocks) and ((blocks[0][1] == len(mine) and blocks[0][3] == len(theirs) and min(blocks[0][0], blocks[0][2]) >= EDGE_ANCHOR)  # "... computed with a sigmoid" / "... with a softmax"
+                             or (blocks[0][0] == 0 and blocks[0][2] == 0 and min(len(mine) - blocks[0][1], len(theirs) - blocks[0][3]) >= EDGE_ANCHOR))  # the first term swapped, the rest restated
+    if (interior or edge) and len(blocks) == 1 and len(found) == 1 and len(found[0][0]) <= MAX_SUBSTITUTED and len(found[0][1]) <= MAX_REPLACED:  # the claim copies the sentence except for that one block: a rewording that moves terms is not a substitution
         return [_surface(claim, t) for t in found[0][0]], [_surface(best, t) for t in found[0][1]]
     return None
 
