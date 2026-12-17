@@ -85,7 +85,7 @@ def build(session):
         questions, aliases = [], tuple(_aliases(item["concept"]))
         for passage in item.get("passages", []):
             made = _cloze(passage, item["concept"], aliases)
-            if made is not None and passage["passage_id"] not in seen:  # a sentence that names two concepts is one question, not two
+            if made is not None and passage["passage_id"] not in seen and not metadata_sentence(session, passage):  # a sentence that names two concepts is one question, not two
                 seen.add(passage["passage_id"])
                 questions.append({"question_id": question_id(passage["passage_id"]), "concept": item["concept"], "prompt": made[0], "answer": made[1], "quotation": passage["sentence"],
                                   "page_number": passage.get("page_number"), "section": passage.get("section"), "passage_id": passage["passage_id"],
@@ -171,6 +171,49 @@ def _parenthetical(sentence, start, end):
     return opened != -1 and closed != -1 and ")" not in sentence[opened:start] and "(" not in sentence[end:closed] and len(sentence[opened + 1:closed].split()) <= 4
 
 
+_NOT_CONTENT = re.compile(r"^\W*(?:[A-Z]?\d+(?:\.\d+)*\.?\s+)?(?:front matter|author contributions?|contributions|acknowledge?ments?|funding|references|bibliography)\b", re.IGNORECASE)
+_LEAD_IN = re.compile(r"^(?:[^\s:]+\s+){0,5}[^\s:]+:(?:\s|$)")  # "Reward Modelling Phase: ..." , "Reward Model: The core RL ...": a run-in label, not a statement
+
+
+def metadata_sentence(session, passage):
+    """True when a passage is not paper content a learner should be quizzed on: it sits in front matter, author contributions, acknowledgements, funding or references, it carries
+    the paper's title or an author's name (a title or byline line), or it opens with a run-in "Label:" lead-in."""
+    sentence = " ".join(str(passage.get("sentence") or "").split())
+    if _NOT_CONTENT.search(str(passage.get("section") or "")) or _LEAD_IN.search(sentence):
+        return True
+    words = sentence.split()
+    if len(words) > 3 and words[1][:1].isupper() and words[0].lower().strip(",.") in [w.lower().strip(",.") for w in words[2:6]]:
+        return True  # "Fine-tuning For fine-tuning, we use ...": a run-in paragraph heading without a colon
+    metadata = getattr(getattr(session, "paper", None), "metadata", None)
+    title = " ".join(str(getattr(metadata, "title", "") or "").split()).lower()
+    plain = sentence.lower()
+    if len(title) >= 12 and (title in plain or (":" in title and len(title.split(":", 1)[1].strip()) >= 12 and title.split(":", 1)[1].strip() in plain)):
+        return True
+    authors = [a.strip() for a in re.split(r",|;|\band\b", str(getattr(metadata, "author", "") or "")) if len(a.strip().split()) >= 2]
+    return any(re.search(rf"(?<![A-Za-z]){re.escape(a)}(?![A-Za-z])", sentence) for a in authors)
+
+
+def _cased(name, span, at_start, text=""):
+    """`name` written in the case of the span it replaces, so the swap is not given away by capitals: a lower-case span takes a lower-case name (acronyms and words with inner
+    capitals or digits kept, "GPT-3", "LoRA"), a capitalised span at the sentence start a capitalised first letter; a Title-Case span keeps the name's own case. None when the span is an
+    acronym (all capitals): a spelled-out name in its place would stand out, so the sentence is not used."""
+    if (span.isupper() and len(span) >= 2) or (" " not in span and any(c.isupper() for c in span[1:])):  # "GQA", "MoE", "LoRA": an acronym-like span
+        return None
+    if span.lower().endswith("ed") and not name.lower().endswith("ed"):  # "fine-tuned from": a verb form, which a concept name cannot replace grammatically
+        return None
+
+    def proper(part):  # the paper writes the word only with a capital, mid-sentence too ("Bradley-Terry"): a name, kept as it is
+        return bool(text) and part[:1].isupper() and not re.search(rf"(?<![A-Za-z]){re.escape(part.lower())}(?![a-z])", text) and bool(re.search(rf"[a-z,] {re.escape(part)}", text))
+
+    def lower(part):
+        return part if (part.isupper() and len(part) >= 2) or any(c.isdigit() for c in part) or any(c.isupper() for c in part[1:]) or proper(part) else part.lower()
+
+    if span.islower() or (at_start and span[:1].isupper() and span[1:].islower()):
+        text = " ".join(word if proper(word) else "-".join(lower(part) for part in word.split("-")) for word in name.split(" "))  # "Fine-Tuning" -> "fine-tuning", "GPT-3" kept
+        return text[:1].upper() + text[1:] if at_start else text
+    return name
+
+
 def _claims(session, evidence):
     """True/false questions: a verified sentence as written (true) or with its concept's term replaced by another detected concept (false), alternating down the concept list."""
     names = [item["concept"] for item in evidence]
@@ -183,7 +226,8 @@ def _claims(session, evidence):
     for position, item in enumerate(evidence):
         for passage in item.get("passages", []):
             sentence, term = " ".join(passage["sentence"].split()), passage.get("matched_term") or ""
-            if _cloze(passage) is None or len(term) < 3 or len(made) >= MAX_CLAIMS or not stands_alone(sentence) or sentence.lower() in used or passage["passage_id"] in used:
+            if (_cloze(passage) is None or len(term) < 3 or len(made) >= MAX_CLAIMS or not stands_alone(sentence) or sentence.lower() in used or passage["passage_id"] in used
+                    or metadata_sentence(session, passage)):
                 continue
             truthy = len(made) % 2 == 0
             prompt = sentence
@@ -194,7 +238,10 @@ def _claims(session, evidence):
                 found = [m for m in pattern.finditer(sentence) if not any(a <= m.start() and m.end() <= b for a, b in inside)]  # "attention" inside "grouped-query attention" names another concept
                 if other is None or len(found) != 1 or len(pattern.findall(sentence)) != 1 or sentence[found[0].end():].lstrip().startswith("(") or _parenthetical(sentence, *found[0].span()):  # a term followed by its abbreviation "(SMoE)" would be swapped for a name the abbreviation still contradicts
                     continue
-                prompt = sentence[:found[0].start()] + other + sentence[found[0].end():]
+                swapped = _cased(other, found[0].group(0), found[0].start() == 0, " ".join(" ".join(page.text.split()) for page in getattr(paper, "pages", []) or []))
+                if swapped is None:
+                    continue
+                prompt = sentence[:found[0].start()] + swapped + sentence[found[0].end():]
             used.update((sentence.lower(), passage["passage_id"]))
             made.append({"question_id": f"claim~{passage['passage_id']}:1", "concept": item["concept"], "kind": "claim", "prompt": f"True or false (answer true or false): {prompt}",
                          "answer": "true" if truthy else "false", "quotation": passage["sentence"], "page_number": passage.get("page_number"), "section": passage.get("section"),

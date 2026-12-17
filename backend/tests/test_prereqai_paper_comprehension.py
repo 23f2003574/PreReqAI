@@ -41,7 +41,7 @@ def test_a_claim_is_true_as_written_or_false_with_its_term_swapped_and_the_answe
     claims = [q for q in paper_quiz.build_comprehension(session_) if q["kind"] == "claim"]
     assert claims[0]["answer"] == "true" and CLAIM_PAGE in claims[0]["prompt"]
     false = next(q for q in claims if q["answer"] == "false")
-    assert false["quotation"] == S1 and "Gradient Descent" in false["prompt"] and "softmax" not in false["prompt"].lower()  # the original sentence is the quotation; the prompt is the altered one
+    assert false["quotation"] == S1 and "gradient descent" in false["prompt"].lower() and "softmax" not in false["prompt"].lower()  # the original sentence is the quotation; the prompt is the altered one
     assert paper_quiz.check(claims[0], "True") and paper_quiz.check(claims[0], "t") and not paper_quiz.check(claims[0], "false")
     assert paper_quiz.check(false, "no") and not paper_quiz.check(false, "") and not paper_quiz.check(false, "maybe")
 

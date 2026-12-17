@@ -69,7 +69,7 @@ def test_the_replacement_is_never_linked_to_the_original_concept(concept):
     made, _ = _run(concept, concept, sentence, others)
     for claim in made:
         if claim["answer"] == "false":
-            swapped = next(n for n in others if n in claim["prompt"])
+            swapped = next(n for n in others if n.lower() in claim["prompt"].lower())  # the name takes the case of the span it replaces (17 Dec task 10)
             assert not paper_quiz._linked(concept, swapped)
 
 

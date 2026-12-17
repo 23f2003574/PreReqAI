@@ -40,7 +40,7 @@ def test_a_whole_word_occurrence_is_still_replaced():
     session, evidence = _session("A study", [filler, target, _evidence("Dropout", "dropout", "x", 2)])
     target["passages"][0]["sentence"] = "Each layer applies attention to the full input sequence and then a position-wise feed-forward network to every token."
     (false,) = [c for c in paper_quiz._claims(session, evidence) if c["answer"] == "false"]
-    assert "applies Fine-Tuning to the full input" in false["prompt"]
+    assert "applies fine-tuning to the full input" in false["prompt"]  # in the case of the replaced span: capitals would give the swap away
 
 
 def test_the_papers_own_method_is_never_swapped_in():
