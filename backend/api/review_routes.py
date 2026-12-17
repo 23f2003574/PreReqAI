@@ -139,7 +139,7 @@ def answer_review(body: ReviewAnswer):
 
 class ReviewGrade(StrictRequest):
     question_id: str
-    concept: str
+    concept: str | None = None  # optional, for older clients: the stored entry names the concept; a different one is refused (422)
     grade: str  # again, hard, good or easy
     profile: str | None = None
 
@@ -156,11 +156,13 @@ def grade_review(body: ReviewGrade):
         return failure_response(404, "review", "Grading a review needs a learner profile: set the profile directory and a valid profile name.", hint=f"Set {learner_profile.PROFILE_DIR_ENV}.")
     concept, _, number = body.question_id.rpartition(":")
     difficulty = ASKABLE[concept][int(number) - 1]["difficulty"] if concept in ASKABLE and number.isdigit() and 1 <= int(number) <= len(ASKABLE[concept]) else "Medium"
-    try:
-        entry = learner_profile.record_review(path, body.question_id, body.concept, body.grade, difficulty=difficulty)
+    try:  # the stored entry is the authority on the concept: a grade moves the schedule of a question the learner answered, never its concept, and never creates one
+        entry = learner_profile.record_review(path, body.question_id, body.concept, body.grade, difficulty=difficulty, existing_only=True)
+    except learner_profile.UnknownQuestion as error:
+        return failure_response(404, "review", str(error), hint="Grade a question listed by GET /api/review.")
     except (learner_profile.ProfileError, OSError) as error:
         return failure_response(422, "review", str(error), hint="Use again, hard, good or easy for a question the profile knows.")
-    return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, next_review=entry["due"], interval_hours=entry["interval_hours"], ease=entry["ease"], grade=entry["last_grade"], evidence="self_reported")
+    return success_body("Spaced Review", "review", profile=path.stem, question_id=body.question_id, next_review=entry["due"], interval_hours=entry["interval_hours"], ease=entry["ease"], grade=entry["last_grade"], concept=entry["concept"], evidence="self_reported")
 
 
 @router.get("/schedule")

@@ -3338,8 +3338,15 @@
         "additionalProperties": false,
         "properties": {
           "concept": {
-            "title": "Concept",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept"
           },
           "grade": {
             "title": "Grade",
@@ -3363,7 +3370,6 @@
         },
         "required": [
           "question_id",
-          "concept",
           "grade"
         ],
         "title": "ReviewGrade",

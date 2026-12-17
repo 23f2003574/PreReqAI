@@ -9,15 +9,22 @@ from backend.tests.test_browser_web_workflow import SAMPLE, _launch, analyse, br
 pytestmark = pytest.mark.browser
 
 
+PROFILES: dict = {}  # server url -> its profile folder
+
+
 def post(url, path, body, method="POST"):
     request = urllib.request.Request(url + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method=method)
     return json.load(urllib.request.urlopen(request, timeout=20))
 
 
 def answer(url, question_id, concept, profile, right=True):
+    from backend import learner_profile
     from backend.tutor import quiz_session
 
     _, _, item = quiz_session._lookup(question_id)
+    path = learner_profile.profile_path(PROFILES[url], profile)
+    if question_id not in (learner_profile.load_full(path)[0] or {}).get("quiz", {}):
+        learner_profile.record_review(path, question_id, concept, "good")  # puts the question into the profile, as an earlier answer would (a review grade never creates one)
     post(url, "/api/review/grade", {"question_id": question_id, "concept": concept, "grade": "good", "profile": profile})
     served = json.load(urllib.request.urlopen(f"{url}/api/review/question?question_id={question_id}&profile={profile}", timeout=20))  # each serving takes one answer
     options = served["options"]
@@ -29,6 +36,7 @@ def answer(url, question_id, concept, profile, right=True):
 def lone(tmp_path):
     process, url = _launch(tmp_path / "sessions", PREREQAI_PROFILE_DIR=str(tmp_path / "profiles"))
     (tmp_path / "profiles").mkdir(exist_ok=True)
+    PROFILES[url] = str(tmp_path / "profiles")
     yield url
     process.terminate()
     process.wait(timeout=10)

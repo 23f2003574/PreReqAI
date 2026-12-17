@@ -21,9 +21,14 @@ def env(tmp_path, monkeypatch):
 
 
 def test_grading_a_review_sets_its_ease_and_next_time_and_bad_grades_are_refused(env):
+    assert client.post("/api/review/grade", json={"question_id": "Softmax:1", "concept": "Softmax", "grade": "good", "profile": "me"}).status_code == 404  # never answered: nothing to grade
+    stored = learner_profile.record_quiz(env / "profiles" / "me.json", "Softmax:1", "Softmax", "knew")
+    from backend import spaced_review
+
+    expected = spaced_review.graded_update(dict(stored), "Softmax", "good", spaced_review.now(), "Medium")["interval_hours"]  # the grade, applied to the stored entry
     first = client.post("/api/review/grade", json={"question_id": "Softmax:1", "concept": "Softmax", "grade": "good", "profile": "me"}).json()
     hard = client.post("/api/review/grade", json={"question_id": "Softmax:1", "concept": "Softmax", "grade": "hard", "profile": "me"}).json()
-    assert first["status"] == "success" and first["interval_hours"] == 24.0 and hard["ease"] < first["ease"] and hard["grade"] == "hard"
+    assert first["status"] == "success" and first["interval_hours"] == expected and hard["ease"] < first["ease"] and hard["grade"] == "hard"
     assert client.post("/api/review/grade", json={"question_id": "Softmax:1", "concept": "Softmax", "grade": "perfect", "profile": "me"}).status_code == 422
     assert client.post("/api/review/grade", json={"question_id": "Softmax:1", "concept": "Softmax", "grade": "good", "profile": "../x"}).status_code == 404
 

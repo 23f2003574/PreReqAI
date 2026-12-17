@@ -48,6 +48,10 @@ class ProfileError(ValueError):
     """The file is not a usable profile; the message says why."""
 
 
+class UnknownQuestion(ProfileError):
+    """A review grade for a question the profile has never recorded: grading never creates an entry."""
+
+
 class ProfileInputError(ProfileError):
     """A request to change a profile was invalid (an unknown concept, too many names); the profile is untouched."""
 
@@ -418,20 +422,29 @@ def record_quiz(path, question_id, concept, outcome, moment=None, graded=None, p
     return quiz[question_id]
 
 
-def record_review(path, question_id, concept, grade, moment=None, difficulty="Medium", graded=None):
-    """Remember a review answered with a grade (again, hard, good, easy): the question's ease and next review time follow spaced_review.graded_update. Same errors as record_quiz."""
+def record_review(path, question_id, concept, grade, moment=None, difficulty="Medium", graded=None, existing_only=False):
+    """Remember a review answered with a grade (again, hard, good, easy): the question's ease and next review time follow spaced_review.graded_update. Same errors as record_quiz.
+    A recorded question keeps the concept its entry names: `concept` may be None, and a different one raises ProfileError (nothing is written). With `existing_only` (the review API) a
+    question the profile does not hold raises UnknownQuestion instead of being created."""
     from backend import spaced_review
 
     if grade not in spaced_review.GRADES or not _QUESTION_ID.fullmatch(str(question_id)):
         raise ProfileError("a grade is again, hard, good or easy and a question id looks like 'Softmax:1'")
-    name = vocabulary().get(key(concept))
-    if name is None:
+    name = vocabulary().get(key(concept)) if concept is not None else None
+    if concept is not None and name is None:
         raise ProfileError(f"{concept!r} is not a concept PreReqAI knows")
     with locked(path):
         profile, problem = load_full(path)
         if problem:
             raise ProfileError(problem)
         quiz = profile["quiz"]
+        stored = quiz.get(question_id)
+        if stored is None and (existing_only or name is None):
+            raise UnknownQuestion(f"The profile has no question {question_id!r}: only a question the learner answered can be graded.")
+        if stored is not None:
+            if name is not None and key(name) != key(stored["concept"]):
+                raise ProfileError(f"question {question_id!r} is about {stored['concept']!r}, not {concept!r}: a review grade never changes a question's concept")
+            name = stored["concept"]
         if question_id not in quiz and len(quiz) >= MAX_QUESTIONS:
             raise ProfileError(f"the profile already holds {MAX_QUESTIONS} questions")
         previous = quiz.get(question_id) or {}

@@ -28,7 +28,10 @@ def server(tmp_path, monkeypatch):
 
 def answer(client, headers, question_id, profile="me", right=True, confidence="medium"):
     concept, number, item = quiz_session._lookup(question_id)
-    client.post("/api/review/grade", json={"question_id": question_id, "concept": concept, "grade": "good", "profile": profile}, headers=headers)  # puts the question into the profile, as a review would
+    from backend import api_auth, learner_profile, principal
+
+    with principal.use(api_auth.principal_of(headers["Authorization"])):  # puts the question into the profile, as an earlier answer would (a review grade never creates one)
+        learner_profile.record_review(learner_profile.profile_path(learner_profile.configured_directory(), profile), question_id, concept, "good")
     served = client.get("/api/review/question", params={"question_id": question_id, "profile": profile}, headers=headers).json()  # each serving takes one answer
     options = served["options"]
     index = options.index(item["answer"]) if right else next(i for i, o in enumerate(options) if o != item["answer"])
