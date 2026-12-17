@@ -121,7 +121,8 @@ class RuleBasedTutor(BaseTutor):
             mode,
         )
 
-        question = _canonical_question(question)
+        asked = question  # the learner's own words: the passage search ranks the paper's sentences against them (an acronym such as "DPO" stays what the paper writes)
+        question = _canonical_question(question)  # alias spellings resolved for the rule matchers (quiz, time, prerequisites, definitions)
 
         pointer = _CONCEPT_POINTER.search(question)
         topic = getattr(session, "active_concept", None)
@@ -129,6 +130,8 @@ class RuleBasedTutor(BaseTutor):
         if pointer and topic:  # "Explain this concept" with a topic means that topic's concept
 
             question = question[:pointer.start()] + topic + question[pointer.end():]
+            mark = _CONCEPT_POINTER.search(asked)
+            asked = asked[:mark.start()] + topic + asked[mark.end():] if mark else question
 
         source, answer = "", ""
         for source, produce in (
@@ -148,7 +151,7 @@ class RuleBasedTutor(BaseTutor):
             source = ""
         from .grounding import verified_passages
 
-        grounded = verified_passages(paper, question) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites") else []  # the paper's own sentences that match the question, each verified against its page
+        grounded = verified_passages(paper, asked) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites") else []  # the paper's own sentences that match the question, each verified against its page
         # A built-in definition or overview is the tutor's own text: when the paper also has sentences that match a question that is not just "what is X", they are quoted after it (a plan, time, resource,
         # prerequisite or quiz answer is never mixed with quotations). With no built-in answer the matching sentences are the answer; the paragraph-level retrieval is the fallback, and with neither the tutor abstains.
         if answer and source in ("built_in", "overview") and grounded and not _PURE_DEFINITION.match(_normalise(question)):

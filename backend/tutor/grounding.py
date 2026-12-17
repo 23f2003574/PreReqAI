@@ -175,6 +175,24 @@ def verify(raw, answer, evidence, known_text=""):
 RARE_ANCHOR = 2  # sentences: a word of the question this rare in the paper is no sign that the paper is about the question
 
 
+_FRONT = re.compile(r"^\W*front matter\b", re.IGNORECASE)
+_EMAIL = re.compile(r"[\w.{},-]+@[\w-]+\.[\w.-]+")
+
+
+def front_matter(paper, passage):
+    """True when a passage is the paper's front matter rather than its content: the "Front Matter" section, or a sentence that carries an e-mail address, the paper's title or an
+    author's name (a title and byline line). Such a line is never evidence for an answer."""
+    sentence = " ".join(str(passage.get("sentence") or "").split())
+    if _FRONT.search(str(passage.get("section") or "")) or _EMAIL.search(sentence):
+        return True
+    metadata = getattr(paper, "metadata", None)
+    title = " ".join(str(getattr(metadata, "title", "") or "").split()).lower()
+    if len(title) >= 12 and any(len(part) >= 12 and part in sentence.lower() for part in (title, *title.split(":", 1)[1:])):
+        return True
+    authors = [a.strip() for a in re.split(r",|;|\band\b", str(getattr(metadata, "author", "") or "")) if len(a.strip().split()) >= 2]
+    return any(re.search(rf"(?<![A-Za-z]){re.escape(a)}(?![A-Za-z])", sentence) for a in authors)
+
+
 def verified_passages(paper, question, limit=4):
     """The passages of the hybrid search for `question` whose quotation is verified against the paper: the sentence is an exact part of the text of the page it cites (a passage without a page, from a
     session saved before pages were recorded, is kept). [] when the search finds nothing: the caller then abstains instead of guessing."""
@@ -190,11 +208,16 @@ def verified_passages(paper, question, limit=4):
         return []
     if len(query) == 2 and unknown and max(frequency.get(term, 0) for term in query) <= 2:  # the other word of a two-word question ("capital of France") occurs in one or two sentences of the whole paper: a coincidence, not an answer
         return []
-    found = hybrid_search(paper, question, limit)
     pages = {page.page_number: _norm(page.text) for page in getattr(paper, "pages", []) or []}
-    checked = []
-    for passage in found:
-        number = passage.get("page_number")
-        if number is not None and number in pages and _norm(passage["sentence"]) in pages[number]:
-            checked.append(passage)
-    return checked
+    checked: list[Any] = []
+    for depth in (limit, limit * 2):  # a deeper search only when front-matter lines were left out, so an ordinary answer is ranked exactly as before
+        found, checked, skipped = hybrid_search(paper, question, depth), [], False
+        for passage in found:
+            number = passage.get("page_number")
+            if front_matter(paper, passage):
+                skipped = True
+            elif number is not None and number in pages and _norm(passage["sentence"]) in pages[number]:
+                checked.append(passage)
+        if not skipped or len(checked) >= limit:
+            break
+    return checked[:limit]

@@ -24,11 +24,16 @@ _COMPOUND = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
 _MIXED = re.compile(r"(?<![a-z0-9])(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{2,}(?![a-z0-9])")
 
 
+_GREEK_NAMES = {"α": "alpha", "β": "beta", "γ": "gamma", "δ": "delta", "ε": "epsilon", "ϵ": "epsilon", "θ": "theta", "λ": "lambda", "μ": "mu", "σ": "sigma", "τ": "tau", "ϕ": "phi", "φ": "phi", "ω": "omega"}
+_GREEK = re.compile("|".join(_GREEK_NAMES))
+
+
 def _tokens(text):
     """The stemmed content terms of a text for BM25. Beyond the shared `_terms`: the parts of a hyphenated compound are terms too ("grade-school" also gives "grade" and "school", so a question that
     writes the words apart still matches the paper's compound and the reverse), and a token that mixes letters and digits ("13b", "t5", "k2") is a term, which `_terms` drops with every number."""
     from backend.session.context_retriever import _GENERIC, _stem, _terms
 
+    text = _GREEK.sub(lambda m: f" {_GREEK_NAMES[m.group(0)]} ", text)  # "β = 0.1" and a question's "beta" are one term
     lower = text.lower()
     terms = _terms(text)
     for compound in _COMPOUND.findall(lower):
@@ -106,10 +111,11 @@ def _local_expansion(question, query, local):
 ALIAS_WEIGHT, FEEDBACK_WEIGHT, FEEDBACK_DOCS, FEEDBACK_TERMS = 0.5, 0.3, 3, 4  # an alias of a concept the question names counts half a query term; a term the best passages share, 0.3 (at most FEEDBACK_TERMS of them, from the top FEEDBACK_DOCS passages)
 PHRASE_WEIGHT = 2.0  # the weight, in terms, of a phrase of two question terms found next to each other
 NUMERIC_BOOST = 1.15  # a question asking "how many/much/often" or for a size, rate or share prefers a sentence that holds a number
-_NUMERIC_QUESTION = re.compile(r"\b(?:how (?:many|much|often|long|far|large|big)|what (?:percentage|share|fraction|size|number|rate)|which size)\b", re.IGNORECASE)
+_NUMERIC_QUESTION = re.compile(r"\b(?:how (?:many|much|often|long|far|large|big)|(?:what|which) (?:\w+ )?(?:percentage|share|fraction|size|number|rate|value)|values? of)\b", re.IGNORECASE)  # "what learning rate", "what value of beta"
 _DIGIT = re.compile(r"\d")
 COUNT_BOOST = 3.0  # a "how many X" question is answered by a sentence that writes a number right before X ("8 groups")
 _COUNTED = re.compile(r"(?<![\w.])\d[\d,.]*\s+([a-z][a-z\-]+)", re.IGNORECASE)
+_VALUED = re.compile(r"([A-Za-z]{3,}|[\u03b1-\u03c9\u03d5\u03f5])\s*(?:=|of|is|was|to)\s*[-+]?\d", re.IGNORECASE)  # "β = 0.1", "batch size of 64", "learning rate of 1e-6": a value given to the very thing asked
 
 
 def _stem_word(word):
@@ -191,7 +197,8 @@ def bm25_search(paper, question, limit=5, expand=True):
         scored = []
         for position, (doc, terms, (_, _, _, section, sentence, number)) in enumerate(zip(docs, sets, candidates)):
             matched = [term for term in query if term in terms]
-            counted = expand and numeric and any(_stem_word(word) in query for word in _COUNTED.findall(sentence))
+            counted = expand and numeric and (any(_stem_word(word) in query for word in _COUNTED.findall(sentence))
+                                               or any(_stem_word(_GREEK_NAMES.get(word, word)) in query for word in _VALUED.findall(sentence)))
             if not matched or (len(matched) < MIN_TERMS and len(query) >= MIN_TERMS and not counted and not (len(matched[0]) >= RARE_MIN_CHARS and frequency.get(matched[0], 0) <= RARE_SHARE * total)):
                 continue
             score = 0.0
