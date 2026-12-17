@@ -54,6 +54,22 @@ class RawDocument:
         return len(self.pages)
 
 
+def _text_column(column, width):
+    """True when a group of lines reads as a column of text: their left edges agree (within 3% of the page width), as left-aligned text does. A centred author and affiliation grid
+    ("Rafael Rafailov / Stefano Ermon / {emails}" under the title of a one-column paper) has staggered left edges; such a run that also carries authors' marks (_byline) is not taken
+    for three columns of text and keeps its extracted order (the DPO paper's Abstract heading otherwise moved into the author block). Other runs are read as before."""
+    edges = [item[0][0] for item in column]
+    return max(edges) - min(edges) <= 0.03 * width
+
+
+_BYLINE = re.compile(r"@|\b(?:University|Institute|Université|Universität|Research|Laboratory|Labs?|College|School|Department|Inc\.|Google|DeepMind|Microsoft|Meta|OpenAI|Anthropic)\b|[A-Z][a-z]+[∗†‡§¶]")  # "Rafailov∗†": a footnote mark on a name (never "π∗" in an equation)
+
+
+def _byline(run):
+    """True when a run of lines carries authors' marks: an e-mail address, an affiliation word or an author footnote symbol (∗ † ‡ §)."""
+    return any(_BYLINE.search(item[1]) for item in run)
+
+
 def _three_column_order(lines, width):
     """The (box, text, position) items of a three-column page in reading order, or None when the lines are not three columns.
 
@@ -82,7 +98,7 @@ def _three_column_order(lines, width):
                 columns[-1].append(item)
             else:
                 columns.append([item])
-        if len(columns) == 3 and all(len(column) >= 2 for column in columns):
+        if len(columns) == 3 and all(len(column) >= 2 for column in columns) and not (_byline(run) and not all(_text_column(column, width) for column in columns)):
             found = True
             ordered.extend(item for column in columns for item in sorted(column, key=lambda entry: entry[2]))
         else:
