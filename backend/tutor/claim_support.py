@@ -564,7 +564,7 @@ def assess(answer, passages, known_text=""):
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
-        reversal = _order_reversal(plain, plain_best)
+        reversal = _order_reversal(plain, plain_best) or _comparison_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
             continue
@@ -848,3 +848,75 @@ def _registry_names():
     from backend.concepts.concept_registry import ConceptRegistry
 
     return [c.name for c in ConceptRegistry().all() if len(c.name) > 3]
+
+
+# Comparisons (17 Dec 2026): "A is simpler than B", "A outperforms B", "A is closer to B than to C". A claim that names the same pair as the passage sentence, with the same comparison, but in the
+# opposite roles says the opposite. Structural: the two arguments are aligned by their words (model names with digits included); no list of particular comparisons is involved.
+_COMPARATIVE = re.compile(r"\b(?:(?P<be>is|are|was|were|be|being|remains?)\s+)?(?:(?P<degree>more|less)\s+(?P<base>[a-z]+)|(?P<er>[a-z]{2,}er)|(?P<irr>better|worse))(?P<mid>(?:\s+(?!than\b)[\w-]+){0,7}?)\s+than\b(?P<to>\s+to\b)?", re.IGNORECASE)
+_BEATS = re.compile(r"\b(?P<verb>outperform|outperforms|outperformed|outperforming|beat|beats|exceed|exceeds|exceeded|surpass|surpasses|surpassed|underperform|underperforms|underperformed)\b", re.IGNORECASE)
+_NOT_ER = frozenset("other either neither whether rather after over under number layer paper together however never ever per inner outer upper lower order water matter later".split())
+_IRREGULAR = {"better": ("good", 1), "worse": ("good", -1)}
+_ARG_STOP = frozenset("a an the its their our this that these those of in on at for by with and or than to as".split())
+_ARG_END = re.compile(r"[,;:()]|\s(?:at|on|in|for|by|while|when|because|across|over|under|with|without|which|who|and|but)\s", re.IGNORECASE)
+
+
+def _arg_key(text):
+    return frozenset(w for w in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower()) if w not in _ARG_STOP)
+
+
+def _comparison(sentence):
+    """(left key, right key, comparison, sign) of the first comparison a sentence makes, or None. "more"/"-er"/"better"/outperform-verbs are +1, "less"/"worse"/"underperform" -1; a number right
+    after "than" ("more than 8 heads") is a quantity, not a comparison of two things; "as ... as" is never one."""
+    text = " ".join(sentence.split()).rstrip(".")
+    match = _COMPARATIVE.search(text)
+    if match and (match.group("er") or "").lower() in _NOT_ER:
+        match = None
+    if match:
+        if match.group("irr"):
+            kind, sign = _IRREGULAR[match.group("irr").lower()]
+        elif match.group("degree"):
+            kind, sign = _stem(match.group("base").lower()), (1 if match.group("degree").lower() == "more" else -1)
+        else:
+            word = match.group("er").lower()
+            kind, sign = _stem(word[:-3] + "y" if word.endswith("ier") else word[:-2]), 1  # "simpler" -> simple, "easier" -> easy
+        after = text[match.end():]
+        if re.match(r"\s*[\d$~≈]", after):
+            return None  # "more than 8 heads": a quantity
+        right = _ARG_END.split(" " + after.strip() + " ", maxsplit=1)[0]
+        if match.group("to"):  # "A is closer (in quality) to B than to C": the pair is B and C
+            inner = re.search(r"\bto\s+(.+)$", match.group("mid") or "", re.IGNORECASE)
+            if not inner:
+                return None
+            left = inner.group(1)
+            kind = kind + " to"
+        else:
+            if not match.group("be") and not match.group("irr"):
+                return None  # "uses more heads than ...": not a comparison of the subject itself
+            left = text[:match.start()]
+        left = re.split(r"[,;:]|\b(?:that|which|because|while|when|whereas)\b", left)[-1]
+        a, b = _arg_key(left), _arg_key(right)
+        return (a, b, kind, sign) if a and b else None
+    verb = _BEATS.search(text)
+    if verb:
+        left = re.split(r"[,;:]|\b(?:that|which|because|while|when|whereas)\b", text[:verb.start()])[-1]
+        right = _ARG_END.split(" " + text[verb.end():].strip() + " ", maxsplit=1)[0]
+        a, b = _arg_key(left), _arg_key(right)
+        return (a, b, "outperform", -1 if verb.group("verb").lower().startswith("under") else 1) if a and b else None
+    return None
+
+
+def _same_argument(x, y):
+    return bool(x and y) and (x == y or (len(x & y) >= max(1, min(len(x), len(y)) - 0) and (x <= y or y <= x)))
+
+
+def _comparison_reversal(claim, best):
+    """"A is more X than B" against "B is more X than A" (or "A is less X than B" against "A is more X than B"): a description of the clash, or ""."""
+    mine, theirs = _comparison(claim), _comparison(best)
+    if not mine or not theirs or mine[2] != theirs[2]:
+        return ""
+    (a, b, kind, sign), (c, d, _, other) = mine, theirs
+    if _same_argument(a, c) and _same_argument(b, d) and not _same_argument(a, b):
+        return "" if sign == other else f"the direction of the comparison ({kind})"
+    if _same_argument(a, d) and _same_argument(b, c) and not _same_argument(a, b):
+        return "" if sign != other else f"the two sides of the comparison ({kind}: {' '.join(sorted(a))} and {' '.join(sorted(b))})"
+    return ""
