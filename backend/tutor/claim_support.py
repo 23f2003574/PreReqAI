@@ -532,13 +532,21 @@ def assess(answer, passages, known_text=""):
         if conflict:
             fail("contradicted", f"{claim!r}: {conflict}")
             continue
+        shared_best = max([s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support], key=lambda s: len(terms & _terms(s)))
+        held: list[Any] = []
+        share = _proportion_clash(claim, shared_best, held)  # "half of the experts" against "2 of 8 experts": a share compared with the stated part of the whole
+        if share:
+            fail(share[0], f"{claim!r} {share[1]}")
+            continue
+        if held:  # a share the stated ratio backs ("less than a third" of 13B/47B): its own words are covered
+            covered = covered | {t for a, b in held for t in _terms(claim[a:b])}
         bound = quantity_binding(claim, [s for passage in passages for s in split_sentences(" ".join(passage.split()))] + split_sentences(" ".join(known_text.split())))
         if bound:
             fail(bound[0], f"{claim!r}: {bound[1]}")
             continue
         stated = _stated_values(support + " " + known_text)
         restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(abs(_value(m) - v) <= abs(v) * 1e-9 for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
-        restated += [span for span, _ in _phrase_spans(claim)]  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
+        restated += [span for span, _ in _phrase_spans(claim)] + held  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
         missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
         if missing:
@@ -920,3 +928,114 @@ def _comparison_reversal(claim, best):
     if _same_argument(a, d) and _same_argument(b, c) and not _same_argument(a, b):
         return "" if sign != other else f"the two sides of the comparison ({kind}: {' '.join(sorted(a))} and {' '.join(sorted(b))})"
     return ""
+
+
+# Proportions (17 Dec 2026): a claim's "half / most / all / a quarter / 28% of the X" is a share, and a passage sentence that counts a part of a whole of the same X ("selects 2 of 8 experts",
+# "47B parameters ... 13B active parameters") states one. The share is an interval (a word such as "about" widens it, "more than" opens it) compared with the stated ratio: outside it is a
+# contradiction, inside it is no objection. A universal ("all", "every", "each") over X where the passage only counts some X, or bounds it ("the previous W tokens"), is not supported.
+_UNITS = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
+_AMOUNT = rf"(?:\d+(?:\.\d+)?\s?[KMBT]?\b|{_WORD})"
+_COUNTED_NOUN = re.compile(rf"(?<![\w.])(?P<n>{_AMOUNT})\s+(?P<rest>(?:(?!of\b|out\b)[a-z][a-z-]*\b\s*){{1,3}})", re.IGNORECASE)
+_K_OF_N = re.compile(rf"(?<![\w.])(?P<k>{_AMOUNT})\s+(?:out\s+)?of\s+(?:the\s+)?(?P<n>{_AMOUNT})\s+(?P<rest>(?:[a-z][a-z-]*\b\s*){{1,3}})", re.IGNORECASE)
+_K_OF_THEM = re.compile(rf"(?<![\w.])(?P<k>{_AMOUNT})\s+(?:out\s+)?of\s+(?:them|these|those|its|their)\b", re.IGNORECASE)
+_SHARE = re.compile(r"\b(?P<mod>about|around|roughly|approximately|nearly|almost|over|more\s+than|less\s+than|fewer\s+than|under|at\s+least|at\s+most)?\s*"
+                    r"(?P<q>all|every|each|most|half|(?:a|one)\s+(?:third|quarter|fourth|fifth|tenth)|two\s+thirds|three\s+quarters|the\s+majority|a\s+majority|a\s+minority|\d+(?:\.\d+)?\s*(?:%|percent))\s+"
+                    r"(?:of\s+)?(?:the\s+|its\s+|their\s+|these\s+)?(?P<rest>(?:(?!of\b)[a-z][a-z-]*\b\s*){1,3})", re.IGNORECASE)
+_SHARE_VALUES = {"half": 0.5, "third": 1 / 3, "quarter": 0.25, "fourth": 0.25, "fifth": 0.2, "tenth": 0.1, "two thirds": 2 / 3, "three quarters": 0.75}
+SHARE_TOLERANCE, APPROXIMATE_TOLERANCE = 0.05, 0.1  # a stated share ("half") is read as within 5 points; "about half" within 10 more
+_BOUNDED = re.compile(r"\b(?:the\s+)?(?:previous|last|first|next|preceding|following|nearest|top)\s+(?P<var>[A-Z]|\d+)\s+(?P<rest>(?:[a-z][a-z-]*\b\s*){1,2})")
+
+
+def _amount(text):
+    text = text.strip().lower().replace(" ", "")
+    unit = _UNITS.get(text[-1]) if text and text[-1] in _UNITS and text[:-1].replace(".", "").isdigit() else None
+    if unit:
+        return float(text[:-1]) * unit
+    return number_value(text)
+
+
+def _noun_key(word):
+    return _stem(word.lower().rstrip("s") if len(word) > 4 else word.lower())
+
+
+_SKIP = frozenset("the a an its their these those for to in on at by and or with is are was were be".split())
+
+
+def _count_keys(rest):
+    """The keys of the (up to three) words after a count or quantifier, stopping at a function word: "active parameters during" -> {activ, paramet}. The counted thing is one of them."""
+    keys = []
+    for word in re.findall(r"[a-z][a-z-]*", rest.lower()):
+        if word in _SKIP:
+            break
+        keys.append(_noun_key(word))
+    return set(keys)
+
+
+def _stated_ratios(sentence):
+    """{noun key: (part, whole)} for the part-of-whole counts a sentence states: "2 of 8 experts", "2 of them" (the whole being its largest other count), or two counts of the same thing
+    ("47B parameters ... only 13B active parameters")."""
+    found: dict[str, tuple[float, float]] = {}
+    for m in _K_OF_N.finditer(sentence):
+        k, n = _amount(m.group("k")), _amount(m.group("n"))
+        if k is not None and n and 0 <= k <= n:
+            for key in _count_keys(m.group("rest")):
+                found[key] = (k, n)
+    counts = [(_amount(m.group("n")), _count_keys(m.group("rest"))) for m in _COUNTED_NOUN.finditer(sentence)]
+    counts = [(v, keys) for v, keys in counts if v is not None and v > 0 and keys]
+    for m in _K_OF_THEM.finditer(sentence):
+        k = _amount(m.group("k"))
+        if k is not None and counts:
+            whole, keys = max(counts, key=lambda item: item[0])
+            if whole > k:
+                for key in keys:
+                    found.setdefault(key, (k, whole))
+    by_noun: dict[str, set[float]] = {}
+    for value, keys in counts:
+        for key in keys:
+            by_noun.setdefault(key, set()).add(value)
+    for key, values in by_noun.items():
+        if len(values) >= 2 and key not in found:
+            found[key] = (min(values), max(values))
+    return found
+
+
+def _share_interval(match):
+    q, mod = " ".join(match.group("q").lower().split()), " ".join((match.group("mod") or "").lower().split())
+    if q in ("all", "every", "each"):
+        return (1.0, 1.0)
+    if q in ("most", "the majority", "a majority"):
+        return (0.5 + 1e-9, 1.0)
+    if q == "a minority":
+        return (0.0, 0.5 - 1e-9)
+    digits = re.match(r"[\d.]+", q)
+    value = float(digits.group(0)) / 100 if digits else _SHARE_VALUES[q.split(" ", 1)[1] if q.startswith(("a ", "one ")) else q]
+    if mod in ("over", "more than", "at least"):
+        return (value + (0 if mod == "at least" else 1e-9), 1.0)
+    if mod in ("less than", "fewer than", "under", "at most"):
+        return (0.0, value - (0 if mod == "at most" else 1e-9))
+    width = SHARE_TOLERANCE + (APPROXIMATE_TOLERANCE if mod in ("about", "around", "roughly", "approximately") else 0.0)
+    return (value - width, value) if mod in ("nearly", "almost") else (value - width, value + width)
+
+
+def _proportion_clash(claim, best, held=None):
+    """(verdict, reason) when a share the claim states disagrees with what the passage sentence `best` counts, else None: contradicted when the stated ratio lies outside the claim's
+    interval; insufficient_evidence when the claim makes universal what the passage only counts (no whole given) or bounds ("the previous W tokens")."""
+    ratios = _stated_ratios(best)
+    universal_there = {key for m in _SHARE.finditer(best) if _share_interval(m) == (1.0, 1.0) for key in _count_keys(m.group("rest"))}
+    for match in _SHARE.finditer(claim):
+        keys, (low, high) = _count_keys(match.group("rest")), _share_interval(match)
+        said = " ".join(match.group(0).split())
+        known = next((ratios[key] for key in keys if key in ratios), None)
+        if known:
+            part, whole = known
+            ratio = part / whole
+            if not low - 1e-9 <= ratio <= high + 1e-9:
+                return CONTRADICTED, f"says {said!r} where the passage sentence {best!r} counts {show_number(part)} of {show_number(whole)} ({ratio:.0%})"
+            if held is not None:
+                held.append(match.span())  # backed by the stated ratio: its words and digits need not recur in the passage
+            continue
+        if (low, high) == (1.0, 1.0) and not keys & universal_there:
+            limited = next((m for pattern in (_COUNTED_NOUN, _BOUNDED) for m in pattern.finditer(best) if keys & _count_keys(m.group("rest"))), None)
+            if limited:
+                return INSUFFICIENT, f"says {said!r} where the passage sentence {best!r} speaks of {' '.join(limited.group(0).split())} only"
+    return None
