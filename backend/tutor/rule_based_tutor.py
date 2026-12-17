@@ -151,7 +151,8 @@ class RuleBasedTutor(BaseTutor):
             source = ""
         from .grounding import verified_passages
 
-        grounded = verified_passages(paper, asked) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites") else []  # the paper's own sentences that match the question, each verified against its page
+        why: list[str] = []
+        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites") else []  # the paper's own sentences that match the question, each verified against its page
         # A built-in definition or overview is the tutor's own text: when the paper also has sentences that match a question that is not just "what is X", they are quoted after it (a plan, time, resource,
         # prerequisite or quiz answer is never mixed with quotations). With no built-in answer the matching sentences are the answer; the paragraph-level retrieval is the fallback, and with neither the tutor abstains.
         if answer and source in ("built_in", "overview") and grounded and not _PURE_DEFINITION.match(_normalise(question)):
@@ -162,7 +163,7 @@ class RuleBasedTutor(BaseTutor):
         elif grounded:
             passages, extractive = grounded, self._grounded_quotations(grounded)
         else:
-            passages = list(getattr(context, "passages", None) or [])
+            passages = [] if "subject" in why else list(getattr(context, "passages", None) or [])  # the paper never speaks to what the question asks about: the paragraph search must not quote it either
             extractive = self._extractive_answer(passages) if passages else ""
         unsupported = "" if answer or extractive else self._unsupported_concept_answer(question)
 

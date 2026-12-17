@@ -193,7 +193,76 @@ def front_matter(paper, passage):
     return any(re.search(rf"(?<![A-Za-z]){re.escape(a)}(?![A-Za-z])", sentence) for a in authors)
 
 
-def verified_passages(paper, question, limit=4):
+_AUX = r"(?:is|are|was|were|do|does|did|has|have|had|can|could|will|would|should|may|might|must)"
+_SUBJECT_PATTERNS = (  # where a question names the thing it asks about: "how many X are ...", "which/what X is ...", "what is the X of/used ...", "how is the X trained"
+    re.compile(rf"^\s*how\s+(?:many|much)\s+(?P<np>.+?)\s+{_AUX}\b", re.IGNORECASE),
+    re.compile(rf"^\s*(?:which|what)\s+(?!{_AUX}\b)(?P<np>.+?)\s+{_AUX}\b", re.IGNORECASE),
+    re.compile(rf"^\s*(?:which|what)\s+{_AUX}\s+(?:the|a|an)\s+(?P<np>.+?)(?:\s+(?:of|in|for|used|that|which|when|by|on|with|to)\b|\s*\?|\s*$)", re.IGNORECASE),
+    re.compile(rf"^\s*how\s+{_AUX}\s+(?:the|a|an)\s+(?P<np>.+?)\s+[a-z]+(?:ed|en)\b", re.IGNORECASE),
+)
+_MEASURE = frozenset("number numbers size sizes value values amount type types kind kinds rate rates count degree level form way ways part parts set proportion fraction percentage share ratio".split())  # what is asked of the subject, not the subject
+
+
+RARE_SUBJECT = 2  # a subject word in at most this many of the paper's sentences must also be in a passage the search returns, or the paper does not speak to it
+
+
+def subject_words(question):
+    """The words of the noun phrase a question asks about ("experts" in "Which experts are selected for each token?", "discriminator" in "How is the discriminator trained?"); [] when the
+    question names none this can read. Its verbs ("selected", "trained", "used") and what is asked of the subject ("number", "size", "value") are never among them."""
+    for pattern in _SUBJECT_PATTERNS:
+        match = pattern.search(question)
+        if match:
+            break
+    else:
+        return []
+    phrase = re.split(r"\b(?:the|a|an|this|that|these|those|its|their|our|your)\b", match.group("np"), flags=re.IGNORECASE)[-1]
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z\-]*", phrase) if w.lower() not in _MEASURE and w.lower() not in ("of", "per", "each", "every", "and", "or")]
+    return words if len(words) <= 4 else []
+
+
+def _subject_terms(word):
+    from backend import retrieval
+
+    return [word.lower()] if "-" in word else (retrieval._tokens(word) or [retrieval._stem_word(word)])  # a compound ("key-value") must occur as itself, not as its parts
+
+
+def absent_subject(paper, question, frequency):
+    """The subject words (subject_words) that no sentence of the paper has, as a stem, through a synonym (retrieval.SYNONYMS) or in the paper's own spelling of a compound; [] when all occur.
+    verified_passages abstains when all of them are absent; a subject that occurs only rarely is left to _speaks_to."""
+    from backend import retrieval
+
+    groups = [{retrieval._stem_word(w) for w in group} for group in retrieval.SYNONYMS]
+    missing, text = [], None
+    for word in subject_words(question):
+        terms = _subject_terms(word)
+        if any(frequency.get(t) for t in terms) or any(frequency.get(o) for t in terms for group in groups if t in group for o in group):
+            continue
+        if "-" in word:  # a compound the paper writes split at a line end, with a space or closed up ("pre-\ntraining", "pre training", "pretraining")
+            text = text if text is not None else re.sub(r"[\s\-]+", "", " ".join(getattr(page, "text", "") for page in getattr(paper, "pages", []) or []).lower())
+            if word.lower().replace("-", "") in text:
+                continue
+        missing.append(word)
+    return missing
+
+
+def _speaks_to(passages, question, frequency):
+    """False when a subject word is rare in the paper (RARE_SUBJECT) and no returned passage says the rest of the question about the subject (a subject word and another question term in
+    one sentence): the passages share only the question's other words, or name the subject in passing ("Mixture-of-Experts" in a citation)."""
+    words = [w for w in subject_words(question) if max((frequency.get(t, 0) for t in _subject_terms(w)), default=0) > 0]  # a word the paper never has is the reader's own (absent_subject decides when all are)
+    if not words or not any(max((frequency.get(t, 0) for t in _subject_terms(w)), default=0) <= RARE_SUBJECT for w in words):
+        return True
+    from backend import retrieval
+
+    subject = {t for w in words for t in _subject_terms(w)}
+    others = set(retrieval._tokens(question)) - subject  # the rest of what the question asks ("selected", "token"): a passage must say it about the subject
+    for passage in passages:
+        terms = set(retrieval._tokens(passage["sentence"]))
+        if (terms & subject or any(w.lower() in passage["sentence"].lower() for w in words)) and (terms & others or not others):
+            return True
+    return False
+
+
+def verified_passages(paper, question, limit=4, why=None):
     """The passages of the hybrid search for `question` whose quotation is verified against the paper: the sentence is an exact part of the text of the page it cites (a passage without a page, from a
     session saved before pages were recorded, is kept). [] when the search finds nothing: the caller then abstains instead of guessing."""
     from backend import retrieval
@@ -205,6 +274,11 @@ def verified_passages(paper, question, limit=4):
     if len(unknown) >= 2 and len(unknown) * 2 >= len(query):  # half or more of what the question is about never occurs in the paper ("football", "cup" and "won"): sentences that share only its other words are not an answer
         return []
     if len(unknown) >= 2 and max(frequency.get(term, 0) for term in query) <= RARE_ANCHOR:  # two of its words never occur and the rest occur in one or two sentences ("buy", "term"; "long", "stock"): a coincidence, not the subject of the paper
+        return []
+    words = subject_words(question)
+    if words and len(absent_subject(paper, question, frequency)) == len(words):  # nothing the question asks about ("Which experts ...?" of a paper without experts) occurs: no passage answers it (17 Dec 2026); one unknown word of several may be the reader's paraphrase ("text-condensing task")
+        if why is not None:
+            why.append("subject")
         return []
     if len(query) == 2 and unknown and max(frequency.get(term, 0) for term in query) <= 2:  # the other word of a two-word question ("capital of France") occurs in one or two sentences of the whole paper: a coincidence, not an answer
         return []
@@ -220,4 +294,8 @@ def verified_passages(paper, question, limit=4):
                 checked.append(passage)
         if not skipped or len(checked) >= limit:
             break
+    if checked and not _speaks_to(checked, question, frequency):
+        if why is not None:
+            why.append("subject")  # `why` tells the caller the paper does not speak to the question's subject, so no fallback search should quote it either
+        return []
     return checked[:limit]
