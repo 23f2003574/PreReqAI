@@ -217,21 +217,24 @@ def _equations(session):
     from backend.parsing.equation_structure import is_reliable
 
     made: list[Any] = []
-    used = set()
     for equation in session.paper.equations:
-        if not is_reliable(equation):
+        if not is_reliable(equation) or len(made) >= MAX_EQUATIONS or not equation.page_number:
             continue  # a garbled reading is not a fair thing to ask a learner to read
-        for topic, subject, matched, why in subtopics_of(equation.expression):
-            if subject in MATH_SUBJECTS and subject not in used and len(made) < MAX_EQUATIONS and equation.page_number:
-                used.add(subject)
-                others = sorted((x for x in MATH_SUBJECTS if x != subject), key=lambda x: _rank(equation.equation_id, x))[:3]
-                options = sorted([subject, *others], key=lambda x: _rank(equation.equation_id, "order", x))
-                tag = f"({equation.tag}) " if equation.tag else ""
-                made.append({"question_id": f"equation~{equation.equation_id}:1", "concept": subject, "kind": "equation",
-                             "prompt": f"Equation {tag}on page {equation.page_number} reads: {_shown(equation)} Which subject do you need to read it: {', '.join(options)}?", "cue": matched,
-                             "answer": subject, "quotation": " ".join(equation.expression.split()), "page_number": equation.page_number, "section": equation.section,
-                             "passage_id": f"equation-{equation.equation_id}", "aliases": []})
-                break
+        matches = [(subject, matched) for _, subject, matched, _ in subtopics_of(equation.expression) if subject in MATH_SUBJECTS]
+        if not matches:
+            continue
+        subject, matched = matches[0]  # the primary (first) match is the answer; every subject the equation matches is a right answer, so none of them may be a distractor
+        detected = {s for s, _ in matches}
+        pool = [x for x in MATH_SUBJECTS if x not in detected]
+        if len(pool) < 3:
+            continue  # too few subjects the equation does not use: no unambiguous question
+        others = sorted(pool, key=lambda x: _rank(equation.equation_id, x))[:3]
+        options = sorted([subject, *others], key=lambda x: _rank(equation.equation_id, "order", x))
+        tag = f"({equation.tag}) " if equation.tag else ""
+        made.append({"question_id": f"equation~{equation.equation_id}:1", "concept": subject, "kind": "equation",
+                     "prompt": f"Equation {tag}on page {equation.page_number} reads: {_shown(equation)} Which subject do you need to read it: {', '.join(options)}?", "cue": matched,
+                     "answer": subject, "quotation": " ".join(equation.expression.split()), "page_number": equation.page_number, "section": equation.section,
+                     "passage_id": f"equation-{equation.equation_id}", "aliases": []})
     return made
 
 
