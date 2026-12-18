@@ -566,7 +566,7 @@ def assess(answer, passages, known_text=""):
         direction = _direction_clash(claim_list, best_list)
         if direction and _clause_explains(plain, plain_best, (_UP | _DOWN) & set(claim_list), (_DOWN if _UP & set(claim_list) else _UP) - set(claim_list)):
             direction = ""  # the opposite direction word belongs to another clause of the passage sentence, which the claim does not restate
-        clash = clash or direction or None
+        clash = clash or direction or _relation_clash(plain, plain_best) or None
         if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
@@ -1143,3 +1143,34 @@ def _same_steps(claim, best):
     """True when the claim and `best` order the same two steps the same way (\"B after A\" for \"A before B\"): the mirrored wording of one ordering, not a clash between before and after."""
     mine, theirs = _steps(claim), _steps(best)
     return bool(mine and theirs and _contained(mine[0], theirs[0]) and _contained(mine[1], theirs[1]) and not _contained(mine[0], mine[1]))
+
+
+# Relational antonyms (18 Dec 2026): "performance is independent of model size" against "performance scales with model size", "the gains disappear" against "the gains appear". Each pair is two
+# relations the same pair of things cannot both stand in; a claim that uses one where the passage sentence uses the other, and does not also use the passage's, contradicts it. Negation is compared
+# before this rule runs, so "does not scale with" against "scales with" is already a polarity clash.
+_RELATIONS = (
+    (r"independent\s+of|unaffected\s+by|unrelated\s+to|insensitive\s+to|does\s+not\s+depend\s+on", r"scales?\s+with|depends?\s+on|dependent\s+on|proportional\s+to|grows?\s+with|varies\s+with|sensitive\s+to|affected\s+by|correlates?\s+with"),
+    (r"appears?|emerges?|arises?|shows?\s+up", r"disappears?|vanish(?:es)?|goes?\s+away|fades?"),
+    (r"converges?|converged", r"diverges?|diverged"),
+    (r"enables?|enabled|allows?|allowed", r"disables?|disabled|forbids?|forbade|blocks?"),
+    (r"includes?|included|contains?", r"excludes?|excluded|omits?|omitted|lacks?"),
+    (r"accepts?|accepted|approves?", r"rejects?|rejected|refuses?|refused"),
+    (r"shared|tied", r"separate|untied|independent\s+per"),
+    (r"frozen", r"trainable|unfrozen|updated"),
+    (r"symmetric", r"asymmetric"),
+    (r"deterministic", r"stochastic"),
+    (r"online", r"offline"),
+    (r"supervised", r"unsupervised|self-supervised"),
+    (r"generali[sz]es?|transfers?", r"overfits?|memori[sz]es?"),
+)
+_RELATION_PATTERNS = tuple((re.compile(rf"\b(?:{a})\b", re.IGNORECASE), re.compile(rf"\b(?:{b})\b", re.IGNORECASE)) for a, b in _RELATIONS)
+
+
+def _relation_clash(claim, best):
+    """"a/b" naming the opposed relations when the claim uses one of a pair where `best` uses the other (and neither uses both), or ""."""
+    for index, (left, right) in enumerate(_RELATION_PATTERNS):
+        in_claim = (bool(left.search(claim)), bool(right.search(claim)))
+        in_best = (bool(left.search(best)), bool(right.search(best)))
+        if in_claim in ((True, False), (False, True)) and in_best in ((True, False), (False, True)) and in_claim != in_best:
+            return f"{_RELATIONS[index][0].split('|')[0]}/{_RELATIONS[index][1].split('|')[0]}".replace("\\s+", " ").replace("?", "").replace("(", "").replace(")", "")
+    return ""
