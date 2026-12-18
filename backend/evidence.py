@@ -127,8 +127,27 @@ def _quotable_sentences(paper):
     return candidates
 
 
+def _page_lines(paper, number):
+    return {line.strip() for page in getattr(paper, "pages", []) or [] if page.page_number == number for line in page.text.split("\n")}
+
+
 def _flat(text):
     return re.sub(r"\s+", " ", text or "").strip()
+
+
+_ROW_WORDS = {"len": "length", "dim": "dimension", "dims": "dimension", "n": "number", "num": "number", "lr": "learning rate", "bs": "batch size", "ctx": "context", "attn": "attention",
+              "emb": "embedding", "vocab": "vocabulary", "kv": "key value", "max": "maximum", "min": "minimum"}
+KEY_VALUE_HEADERS = {"parameter", "parameters", "hyperparameter", "hyperparameters", "setting", "settings", "name", "key", "option", "property", "item", "configuration", "config"}
+
+
+def label_terms(label):
+    """The words of a key-value row's label with abbreviations spelled out ("context_len" -> context, length), without the raw label."""
+    return " ".join(_ROW_WORDS.get(word, word) for word in re.split(r"[_\-./ ]+", str(label).lower()) if word)
+
+
+def row_words(label):
+    """The label of a key-value table row with its abbreviations spelled out: "context_len" reads "context_len context length", so a question that says "context length" finds it."""
+    return f"{label} " + " ".join(_ROW_WORDS.get(word, word) for word in re.split(r"[_\-./ ]+", str(label).lower()) if word)
 
 
 def table_row_passages(paper):
@@ -150,6 +169,11 @@ def table_row_passages(paper):
             if not label or not any(re.search(r"\d", v) for _, v in values):
                 continue
             text = f"Table {table.label} ({caption}) row {label}: " + "; ".join(f"{h}: {v}" for h, v in values)
+            pair = f"{label} {row[1]}" if len(row) == 2 and len(header) == 2 and header[0].lower() in KEY_VALUE_HEADERS and row[1] else ""
+            if pair and pair in _page_lines(paper, table.page_number):  # a parameter/value table the layout reader joined row by row (pdf_ingestion_engine._join_table_rows): the row is quoted as the page line it is
+                passages.append({"passage_id": passage_id(f"Table {table.label}", pair), "sentence": pair, "page_number": table.page_number, "section": f"Table {table.label}: {caption.split(':', 1)[-1].strip(' .')}"[:90],
+                                 "concepts": [], "kind": "table_row", "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [label, row[1]]})
+                continue
             passages.append({"passage_id": passage_id(f"Table {table.label}", text), "sentence": text, "page_number": table.page_number, "section": f"Table {table.label}", "concepts": [], "kind": "table_row",
                              "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [label, *[v for _, v in values]]})
     return passages

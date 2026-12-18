@@ -10,7 +10,7 @@ import math
 import re
 import weakref
 
-from backend.evidence import passage_id, quotable_sentences
+from backend.evidence import KEY_VALUE_HEADERS, passage_id, quotable_sentences
 from backend.prerequisites.missing_prerequisite_analyzer import section_role
 
 K1, B = 1.5, 0.75
@@ -78,6 +78,12 @@ def _index(paper):
     for terms in sets:
         for term in terms:
             frequency[term] = frequency.get(term, 0) + 1
+    from backend.evidence import row_words, table_row_passages
+
+    for row in table_row_passages(paper):  # the words of a parameter table's labels ("vocab_size") count as words the paper has, so a question about them is not taken for a question about something it never mentions
+        if row.get("kind") == "table_row" and len(row.get("cells", [])) == 2:
+            for term in set(_tokens(row_words(row["row_label"]))):
+                frequency.setdefault(term, 1)
     built = {"marker": marker, "local": _local_terms([c[4] for c in candidates]), "candidates": candidates, "docs": docs, "sets": sets, "frequency": frequency, "average": (sum(len(d) for d in docs) / len(docs)) if docs else 1.0}
     built["average"] = built["average"] or 1.0
     try:
@@ -273,19 +279,30 @@ TABLE_WEIGHT = 3.0  # the table list is gated strictly (below), so a row that pa
 TABLE_MIN_TERMS, TABLE_MIN_COVERAGE = 2, 0.5  # a table row is offered only when question terms occur in BOTH its row label and its column headers (the caption alone never admits a row), at least this many distinct ones and this share of all of them
 
 
-_QUANTITY_CUE = re.compile(r"\b(?:scores?|accuracy|percent(?:age)?|values?|time|rates?|numbers?|results?|how (?:much|many)|perplexity|latency|f1|bleu|rouge|mean|average)\b", re.IGNORECASE)  # a question that asks for a figure
+_QUANTITY_CUE = re.compile(r"\b(?:scores?|accuracy|percent(?:age)?|values?|time|rates?|numbers?|results?|how (?:much|many)|perplexity|latency|f1|bleu|rouge|mean|average|size|length|dimension|count)\b", re.IGNORECASE)  # a question that asks for a figure
+
+
+def _is_key_value_row(row):
+    return len(row.get("cells", [])) == 2 and (row.get("headers") or [""])[0].lower() in KEY_VALUE_HEADERS
 
 
 def table_search(paper, question, limit=4):
     """Table-row passages (backend/evidence.table_row_passages) that the question addresses by row and column: some of its terms are in the row label, some in the column headers, together at least TABLE_MIN_TERMS
     distinct terms and TABLE_MIN_COVERAGE of the query. Only for a question that asks for a figure (_QUANTITY_CUE). Best first (share of the query's terms covered), ties in paper order; only rows whose every cell verifies against its page are offered. Empty otherwise."""
-    from backend.evidence import table_row_passages, verify_table_row
+    from backend.evidence import label_terms, table_row_passages, verify_table_row
 
     query = set(_tokens(question))
     if len(query) < TABLE_MIN_TERMS or not getattr(paper, "tables", None) or not _QUANTITY_CUE.search(question):  # a question that asks for no figure is answered by prose, which a table row must not displace
         return []
     scored = []
     for order, row in enumerate(table_row_passages(paper)):
+        if _is_key_value_row(row):  # "window_size 4096": the whole label is named by the question (abbreviations spelled out), the generic headers "Parameter" / "Value" need not be
+            label = set(_tokens(label_terms(row["row_label"])))
+            matched = query & label
+            core = label - {"number"}  # "n_layers" is "number layers": a question that says "layers" names it
+            if core and core <= query and len(matched & core) >= min(TABLE_MIN_TERMS, len(core)) and len(matched) / len(query) >= TABLE_MIN_COVERAGE and verify_table_row(paper, row):
+                scored.append((-len(matched) / len(query) - 0.01, order, row))
+            continue
         in_label, in_headers = query & set(_tokens(row["row_label"])), query & set(_tokens(" ".join(row["headers"])))
         matched = in_label | in_headers
         if in_label and in_headers and len(matched) >= TABLE_MIN_TERMS and len(matched) / len(query) >= TABLE_MIN_COVERAGE and verify_table_row(paper, row):

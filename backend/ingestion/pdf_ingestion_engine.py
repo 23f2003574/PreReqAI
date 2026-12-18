@@ -106,6 +106,42 @@ def _three_column_order(lines, width):
     return ordered if found else None
 
 
+_ROW_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_\-./ ]{0,38}")
+_ROW_VALUE = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?[kKmMbB%x]?")
+MIN_TABLE_ROWS = 3  # a label column and a value column need this many aligned rows before their cells are read as table rows
+
+
+def _join_table_rows(lines):
+    """(lines, joined): the text lines with every key-value table row read as one line. A table typeset as two columns of cells (a "Parameter" column and a "Value" column) is written by the PDF as
+    all the labels, then all the values, so "window_size" and "4096" are far apart in the page text. A label cell and a number cell on the same row (centres within 40% of the label's height, the
+    number to its right) are joined into "window_size 4096" when at least MIN_TABLE_ROWS such rows share a label column and a value column; any other line is left as it was."""
+    values = [(i, box) for i, (box, text) in enumerate(lines) if _ROW_VALUE.fullmatch(text.strip())]
+    rows: dict[Any, Any] = {}
+    for i, (box, text) in enumerate(lines):
+        label = text.strip()
+        if not _ROW_LABEL.fullmatch(label) or _ROW_VALUE.fullmatch(label):
+            continue
+        centre, height = (box[1] + box[3]) / 2, max(box[3] - box[1], 1.0)
+        near = [(vbox[0], j) for j, vbox in values if vbox[0] >= box[2] - 1 and abs((vbox[1] + vbox[3]) / 2 - centre) <= 0.4 * height]
+        if near:
+            _, j = min(near)
+            vbox = lines[j][0]
+            rows.setdefault((round(box[0] / 3), round((vbox[0] + vbox[2]) / 2 / 12)), []).append((i, j))  # a value column is aligned on its centre or its edge, whatever the number's width
+    merge = {i: j for group in rows.values() if len(group) >= MIN_TABLE_ROWS for i, j in group}
+    if not merge:
+        return lines, False
+    drop = set(merge.values())
+    joined = []
+    for i, (box, text) in enumerate(lines):
+        if i in drop:
+            continue
+        if i in merge:
+            vbox, vtext = lines[merge[i]]
+            box, text = (min(box[0], vbox[0]), min(box[1], vbox[1]), max(box[2], vbox[2]), max(box[3], vbox[3])), f"{text.strip()} {vtext.strip()}"
+        joined.append((box, text))
+    return joined, True
+
+
 def _lines_in_column_order(page, blocks=None):
     """The page's text lines (with their boxes) in reading order, or None when the page needs no reordering.
 
@@ -121,9 +157,10 @@ def _lines_in_column_order(page, blocks=None):
         for block in (blocks if blocks is not None else page.get_text("dict")["blocks"]) if block.get("type") == 0
         for line in block["lines"]
     ]
+    lines, tabled = _join_table_rows(lines)
     three = _three_column_order(lines, page.rect.width)
     if three is not None:
-        if [item[2] for item in three] == list(range(len(lines))):
+        if [item[2] for item in three] == list(range(len(lines))) and not tabled:
             return None
         return "\n".join(item[1] for item in three) + "\n"
     ordered = []
@@ -144,7 +181,7 @@ def _lines_in_column_order(page, blocks=None):
             ordered.append((box, text, position))
     flush()
 
-    if [item[2] for item in ordered] == list(range(len(lines))):
+    if [item[2] for item in ordered] == list(range(len(lines))) and not tabled:
         return None
 
     return "\n".join(item[1] for item in ordered) + "\n"

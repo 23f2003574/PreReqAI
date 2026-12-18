@@ -262,6 +262,9 @@ def asks_for_paper_value(question):
     return not re.search(r"\bused for\s*\??\s*$", text, re.IGNORECASE) and bool(_PAPER_VALUE.search(text) or retrieval._NUMERIC_QUESTION.search(text))  # "What is X used for?" asks a purpose, which a definition answers
 
 
+from backend.evidence import row_words  # noqa: E402
+
+
 def _speaks_to(passages, question, frequency):
     """False when a subject word is rare in the paper (RARE_SUBJECT) and no returned passage says the rest of the question about the subject (a subject word and another question term in
     one sentence): the passages share only the question's other words, or name the subject in passing ("Mixture-of-Experts" in a citation)."""
@@ -274,6 +277,10 @@ def _speaks_to(passages, question, frequency):
     others = set(retrieval._tokens(question)) - subject  # the rest of what the question asks ("selected", "token"): a passage must say it about the subject
     for passage in passages:
         terms = set(retrieval._tokens(passage["sentence"]))
+        if passage.get("kind") == "table_row":
+            terms |= set(retrieval._tokens(row_words(passage.get("row_label", ""))))  # "vocab_size 32000" also says "vocabulary size"
+            if terms & subject:
+                return True  # table_search chose the row because the question names its label; the table belongs to the paper, so "of Mistral 7B" need not be in the row
         names_subject = bool(terms & subject) or any(w.lower() in passage["sentence"].lower() for w in words)
         if names_subject and (terms & others or not others or (_SETTING.search(question) and re.search(r"\d", passage["sentence"]))):  # a value asked for is a number beside the subject ("the RMSprop optimizer with a learning rate of 1e-6")
             return True
