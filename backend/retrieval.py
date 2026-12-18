@@ -111,7 +111,7 @@ def _local_expansion(question, query, local):
 ALIAS_WEIGHT, FEEDBACK_WEIGHT, FEEDBACK_DOCS, FEEDBACK_TERMS = 0.5, 0.3, 3, 4  # an alias of a concept the question names counts half a query term; a term the best passages share, 0.3 (at most FEEDBACK_TERMS of them, from the top FEEDBACK_DOCS passages)
 PHRASE_WEIGHT = 2.0  # the weight, in terms, of a phrase of two question terms found next to each other
 NUMERIC_BOOST = 1.15  # a question asking "how many/much/often" or for a size, rate or share prefers a sentence that holds a number
-_NUMERIC_QUESTION = re.compile(r"\b(?:how (?:many|much|often|long|far|large|big)|(?:what|which) (?:\w+ )?(?:percentage|share|fraction|size|number|rate|value)|values? of)\b", re.IGNORECASE)  # "what learning rate", "what value of beta"
+_NUMERIC_QUESTION = re.compile(r"\b(?:how (?:many|much|often|long|far|large|big)|(?:what|which) (?:\w+ )?(?:percentage|share|fraction|size|number|rate|value)|values? of|(?:what|which) (?:is|are) (?:the|our|their) [\w\- ]{1,40}? (?:used|chosen|set|employed|adopted|reported))\b", re.IGNORECASE)  # "what learning rate", "what value of beta", "what is the optimizer used in DPO"
 _DIGIT = re.compile(r"\d")
 COUNT_BOOST = 3.0  # a "how many X" question is answered by a sentence that writes a number right before X ("8 groups")
 _COUNTED = re.compile(r"(?<![\w.])\d[\d,.]*\s+([a-z][a-z\-]+)", re.IGNORECASE)
@@ -130,7 +130,7 @@ SYNONYMS = (  # groups of words a paper and a reader use for the same thing; a q
     ("method", "approach", "technique", "procedure"), ("use", "employ", "utilize", "apply"), ("show", "demonstrate", "reveal", "indicate"), ("small", "fewer", "reduced", "lightweight"),
     ("refuse", "decline", "reject", "abstain"), ("harmful", "toxic", "unsafe", "offensive"), ("help", "assist", "support"), ("train", "pretrain", "fine-tune", "finetune"),
     ("dataset", "corpus", "benchmark"), ("measure", "metric", "evaluate", "score"), ("limit", "restrict", "bound", "cap"), ("reason", "reasoning", "inference", "deduce"),
-    ("step", "stage", "phase"), ("choose", "select", "pick", "prefer"), ("avoid", "prevent", "alleviate", "mitigate"), ("memory", "cache", "storage"),
+    ("step", "stage", "phase"), ("choose", "select", "pick", "prefer"), ("avoid", "prevent", "alleviate", "mitigate"), ("memory", "cache", "storage"), ("coefficient", "beta", "hyperparameter"),
 )
 DEFINITION_BOOST = 1.2  # "What is X?" prefers a sentence that defines something
 _DEFINITIONAL_QUESTION = re.compile(r"^\s*(?:what\s+(?:is|are|does)\b|define\b|how\s+is\b.{0,40}\bdefined)", re.IGNORECASE)
@@ -198,8 +198,10 @@ def bm25_search(paper, question, limit=5, expand=True):
         for position, (doc, terms, (_, _, _, section, sentence, number)) in enumerate(zip(docs, sets, candidates)):
             matched = [term for term in query if term in terms]
             counted = expand and numeric and (any(_stem_word(word) in query for word in _COUNTED.findall(sentence))
-                                               or any(_stem_word(_GREEK_NAMES.get(word, word)) in query for word in _VALUED.findall(sentence)))
-            if not matched or (len(matched) < MIN_TERMS and len(query) >= MIN_TERMS and not counted and not (len(matched[0]) >= RARE_MIN_CHARS and frequency.get(matched[0], 0) <= RARE_SHARE * total)):
+                                               or any(_stem_word(_GREEK_NAMES.get(word, word)) in query or _stem_word(_GREEK_NAMES.get(word, word)) in weights for word in _VALUED.findall(sentence)))  # a value given to a word the question uses or a synonym of it ("KL coefficient" and "β = 0.1")
+            if not matched and not counted:
+                continue
+            if matched and (len(matched) < MIN_TERMS and len(query) >= MIN_TERMS and not counted and not (len(matched[0]) >= RARE_MIN_CHARS and frequency.get(matched[0], 0) <= RARE_SHARE * total)):
                 continue
             score = 0.0
             for term, weight in [*((t, 1.0) for t in matched), *((t, w) for t, w in extra.items() if t in terms)]:

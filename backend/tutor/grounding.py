@@ -245,6 +245,20 @@ def absent_subject(paper, question, frequency):
     return missing
 
 
+# A request for something one paper reports ("What is the learning rate used in DPO?", "What is the value of beta?") as opposed to a request for what a concept is ("What is attention?"): it names a value,
+# a setting or an experiment, in the words papers use for them. The built-in definition answers the second kind; for the first the paper's own sentences are the answer.
+_PAPER_VALUE = re.compile(r"\b(?:used|uses|using|employed|chosen|selected|adopted|reported|configured|set (?:to|at)|value of|values of|settings? of|in (?:the|our|their|these|this) (?:experiments?|paper|study|evaluation|training)|"
+                          r"hyper-?parameters?|learning rate|batch size|optimi[sz]er|temperature|number of|how (?:many|much|large|long))\b", re.IGNORECASE)
+
+
+def asks_for_paper_value(question):
+    """True when `question` asks for a value or setting a paper reports rather than for the definition of a concept."""
+    from backend import retrieval
+
+    text = question or ""
+    return not re.search(r"\bused for\s*\??\s*$", text, re.IGNORECASE) and bool(_PAPER_VALUE.search(text) or retrieval._NUMERIC_QUESTION.search(text))  # "What is X used for?" asks a purpose, which a definition answers
+
+
 def _speaks_to(passages, question, frequency):
     """False when a subject word is rare in the paper (RARE_SUBJECT) and no returned passage says the rest of the question about the subject (a subject word and another question term in
     one sentence): the passages share only the question's other words, or name the subject in passing ("Mixture-of-Experts" in a citation)."""
@@ -257,7 +271,8 @@ def _speaks_to(passages, question, frequency):
     others = set(retrieval._tokens(question)) - subject  # the rest of what the question asks ("selected", "token"): a passage must say it about the subject
     for passage in passages:
         terms = set(retrieval._tokens(passage["sentence"]))
-        if (terms & subject or any(w.lower() in passage["sentence"].lower() for w in words)) and (terms & others or not others):
+        names_subject = bool(terms & subject) or any(w.lower() in passage["sentence"].lower() for w in words)
+        if names_subject and (terms & others or not others or (asks_for_paper_value(question) and re.search(r"\d", passage["sentence"]))):  # a value asked for is a number beside the subject ("the RMSprop optimizer with a learning rate of 1e-6")
             return True
     return False
 
