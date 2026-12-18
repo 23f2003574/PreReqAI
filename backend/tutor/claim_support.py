@@ -615,7 +615,7 @@ def assess(answer, passages, known_text=""):
         if _ALL_OF.search(claim) and _QUANTITY.search(best) and not _ALL_OF.search(best):
             fail("contradicted", f"{claim!r} says all where the passage sentence {best!r} counts a number")
             continue
-        widened = _strengthened(claim, best)
+        widened = _strengthened(claim, best) or (lambda q: (q.split(" where the passage says ")[0], q.split(" where the passage says ")[1]) if q else None)(_quantifier_clash(plain, plain_best))
         if widened:
             fail("contradicted", f"{claim!r} says {widened[0]} where the passage sentence {best!r} says {widened[1]}")
             continue
@@ -854,7 +854,7 @@ def _opposes(claim, sentences):
         return False
     claim, best = without_comparators(claim), without_comparators(best)
     claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
-    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or bool(_direction_clash(claim_list, best_list))
+    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or bool(_direction_clash(claim_list, best_list)) or bool(_quantifier_clash(claim, best))
 
 
 def _registry():
@@ -1223,3 +1223,46 @@ def _qualified_backed(claim, sentence):
     mine, theirs = _qualified_values(claim), _qualified_values(sentence)
     qualified = [(v, q) for v, q in mine if q]
     return bool(qualified) and all(any(abs(v - w) <= abs(v) * 1e-9 and q & r for w, r in theirs) for v, q in qualified)
+
+
+# Quantifiers against exact counts (18 Dec 2026): "most experts are active" against "only two experts are active" (or "2 of 8 experts"). A claim that most, nearly all or the majority of X do something, where the
+# passage sentence counts only a few (only/just N, or N of M with N at most half of M), says the opposite of a count; and a claim that only a few X do it where the sentence says most or counts N of M above
+# three quarters does too. The counted noun must be the same.
+_MANY = re.compile(r"\b(?:most|the\s+majority\s+of|a\s+majority\s+of|nearly\s+all|almost\s+all|the\s+bulk\s+of|the\s+vast\s+majority\s+of)\s+(?:of\s+(?:the\s+)?)?(?P<noun>[a-z][a-z-]*)", re.IGNORECASE)
+_FEW = re.compile(r"\b(?:only|just|merely)\s+(?:(?:a\s+)?(?:few|handful|small\s+number)\s+(?:of\s+)?(?:the\s+)?|(?P<n>\d+|" + _COUNT_WORD + r")\s+)(?:of\s+(?:the\s+)?)?(?P<noun>[a-z][a-z-]*)|\b(?:a\s+few|few|a\s+handful\s+of|a\s+minority\s+of|a\s+small\s+(?:number|fraction)\s+of)\s+(?:of\s+(?:the\s+)?)?(?P<noun2>[a-z][a-z-]*)", re.IGNORECASE)
+_SMALL_OF = re.compile(rf"\b(?P<k>{_COUNT_WORD})\s+(?:out\s+)?of\s+(?:the\s+)?(?P<n>{_COUNT_WORD})\s+(?P<noun>[a-z][a-z-]*)", re.IGNORECASE)
+_FEW_NUMBER = 3  # "only two experts": a count of this size or less is "a few"
+
+
+def _count(word):
+    word = word.lower()
+    return int(word) if word.isdigit() else _NUMBER_WORDS.get(word)
+
+
+def _few_of(sentence):
+    """{noun key: True/False} for what `sentence` says about how many of a noun: True when it counts few of them, False when it counts most (N of M above three quarters, "most"), absent otherwise."""
+    said = {}
+    for match in _FEW.finditer(sentence):
+        noun = match.group("noun") or match.group("noun2")
+        count = _count(match.group("n")) if match.group("n") else None
+        if noun and (count is None or count <= _FEW_NUMBER):
+            said[_noun_key(noun)] = True
+    for match in _SMALL_OF.finditer(sentence):
+        k, n = _count(match.group("k")), _count(match.group("n"))
+        if k is not None and n and n >= k:
+            if k / n <= 0.5:
+                said.setdefault(_noun_key(match.group("noun")), True)
+            elif k / n >= 0.75:
+                said.setdefault(_noun_key(match.group("noun")), False)
+    for match in _MANY.finditer(sentence):
+        said[_noun_key(match.group("noun"))] = False
+    return said
+
+
+def _quantifier_clash(claim, best):
+    """A description when the claim's "most / few" about a noun is the opposite of what `best` says about the same noun, or ""."""
+    mine, theirs = _few_of(claim), _few_of(best)
+    for noun, few in mine.items():
+        if noun in theirs and theirs[noun] != few:
+            return f"{'few' if few else 'most'} of the {noun} where the passage says {'most' if few else 'few'}"
+    return ""
