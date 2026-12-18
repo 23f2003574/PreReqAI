@@ -251,6 +251,9 @@ _PAPER_VALUE = re.compile(r"\b(?:used|uses|using|employed|chosen|selected|adopte
                           r"hyper-?parameters?|learning rate|batch size|optimi[sz]er|temperature|number of|how (?:many|much|large|long))\b", re.IGNORECASE)
 
 
+_SETTING = re.compile(r"\b(?:learning rate|batch size|optimi[sz]er|hyper-?parameters?|temperature|coefficient|values? of|set (?:to|at))\b", re.IGNORECASE)  # a named setting: a number in a sentence that names its subject is the value asked for
+
+
 def asks_for_paper_value(question):
     """True when `question` asks for a value or setting a paper reports rather than for the definition of a concept."""
     from backend import retrieval
@@ -272,7 +275,7 @@ def _speaks_to(passages, question, frequency):
     for passage in passages:
         terms = set(retrieval._tokens(passage["sentence"]))
         names_subject = bool(terms & subject) or any(w.lower() in passage["sentence"].lower() for w in words)
-        if names_subject and (terms & others or not others or (asks_for_paper_value(question) and re.search(r"\d", passage["sentence"]))):  # a value asked for is a number beside the subject ("the RMSprop optimizer with a learning rate of 1e-6")
+        if names_subject and (terms & others or not others or (_SETTING.search(question) and re.search(r"\d", passage["sentence"]))):  # a value asked for is a number beside the subject ("the RMSprop optimizer with a learning rate of 1e-6")
             return True
     return False
 
