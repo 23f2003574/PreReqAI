@@ -1349,15 +1349,15 @@ async function loadReviews() {
     }
     showStatus("info", "", null, "reviewMsg");
     var box = el("div", "");
-    if (!body.due.length) box.appendChild(el("p", "Nothing is due for review right now." + (body.upcoming.length ? " Next: " + body.upcoming[0].concept + " at " + body.upcoming[0].due + "." : ""), "msg info"));
+    if (!body.due.length) box.appendChild(el("p", "Nothing is due for review right now." + (body.upcoming.length ? " Next: " + (body.upcoming[0].concept || "a fill-in-the-blank question") + " at " + body.upcoming[0].due + "." : ""), "msg info"));
     body.due.forEach(function (item) {
-      var row = el("p", item.concept + " (" + item.question_id + "): last answer " + item.last_outcome + ", " + item.overdue_hours + " h overdue ");
+      var row = el("p", (item.concept || "Fill-in-the-blank question") + " (" + item.question_id + "): last answer " + item.last_outcome + ", " + item.overdue_hours + " h overdue ");
       var practise = el("button", "Practise " + item.concept, "small"); practise.type = "button";
       practise.addEventListener("click", function () { if (state.sid) { state.round = null; $("quizConcept").value = item.concept; nextQuestion(); } else showStatus("error", "Analyse or resume a paper to practise.", null, "reviewMsg"); });
       var answerBtn = el("button", "Answer it", "small"); answerBtn.type = "button"; answerBtn.className = "small reviewAnswer";
       var slot = el("div", ""); slot.className = "reviewQuestion";
       answerBtn.addEventListener("click", function () { askReview(item, slot, name); });
-      row.appendChild(practise); row.appendChild(answerBtn); box.appendChild(row); box.appendChild(slot);
+      if (item.concept) row.appendChild(practise); row.appendChild(answerBtn); box.appendChild(row); box.appendChild(slot);
     });
     if (body.not_reviewable && body.not_reviewable.length) box.appendChild(el("p", body.not_reviewable.length + " older paper question(s) cannot be shown here; practise them from that paper's questions.", "meta"));
     fill("reviewList", box);
@@ -1554,7 +1554,7 @@ function renderProfile(profile) {
     box.appendChild(el("p", "These rows are inferred from how concepts build on each other, not from questions you answered on them. An inferred concept is never shown as mastered, and your own graded estimate is never overwritten.", "meta"));
     box.appendChild(table(["Concept", "What the graph says", "Shown estimate", "Your graded estimate", "Why"], graphNames.map(function (name) { return graphCells(name, graph[name]); })));
   }
-  box.appendChild(el("p", profile.reviews.due.length + " review(s) due now" + (profile.reviews.upcoming.length ? ", next: " + profile.reviews.upcoming[0].concept + " at " + profile.reviews.upcoming[0].due : "") + ".", "meta"));
+  box.appendChild(el("p", profile.reviews.due.length + " review(s) due now" + (profile.reviews.upcoming.length ? ", next: " + (profile.reviews.upcoming[0].concept || "a fill-in-the-blank question") + " at " + profile.reviews.upcoming[0].due : "") + ".", "meta"));
   fill("profileBody", box);
   $("profileExport").href = profileUrl() + "/export"; authLink($("profileExport"), "profile.prereqai-profile.json"); $("profileExport").hidden = false;
 }

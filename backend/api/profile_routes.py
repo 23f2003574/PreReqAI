@@ -56,6 +56,7 @@ def _detail(path):
     if problem:
         return None, failure_response(409, "profiles", problem, hint="Repair or delete the file by hand; PreReqAI never overwrites a profile it cannot read.")
     queue = spaced_review.queue(profile["quiz"], spaced_review.now())
+    learner_profile.conceal_cloze(profile["quiz"], queue["due"], queue["upcoming"])  # a cloze question's concept is its answer
     mastery_rows = learner_profile.mastery(profile["quiz"])
     return {"name": path.stem, "format": learner_profile.FORMAT, "schema_version": learner_profile.SCHEMA_VERSION, "known": profile["known"], "studied": profile["studied"],
             "mastery": mastery_rows, "mastery_graph": learner_profile.mastery_graph_view(mastery_rows), "retention": mastery_model.learner_retention(learner_profile.concept_evidence(profile["quiz"]).values()), "confusions": learner_profile.confusion_pairs(profile["quiz"]), "reviews": {"due": queue["due"], "upcoming": queue["upcoming"]}}, None

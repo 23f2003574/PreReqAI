@@ -526,6 +526,21 @@ def review_ranks(concepts):
     return {name: Planner._depth(name, needs) for name in concepts if name}
 
 
+def cloze_ids(quiz):
+    """The ids of the recorded fill-in-the-blank paper questions: for these the concept label is the answer (paper_quiz.answer_forms), so no listing of unanswered questions may carry it."""
+    return {k for k, v in quiz.items() if k.startswith("paper~") and isinstance(v.get("paper_item"), dict) and v["paper_item"].get("kind", "cloze") == "cloze"} | {k for k, v in quiz.items() if k.startswith("paper~") and not v.get("paper_item")}
+
+
+def conceal_cloze(quiz, *listings):
+    """Hide the concept of every cloze question in the item lists given (in place): `concept` becomes None and `kind` says "cloze", so a listing can still say what is due without naming the answer."""
+    hidden = cloze_ids(quiz)
+    for listing in listings:
+        for item in listing:
+            if item.get("question_id") in hidden:
+                item["concept"], item["kind"] = None, "cloze"
+    return hidden
+
+
 def review_schedule(path, today=None, cap=10, horizon_days=30):
     """(schedule, problem): the profile's due and upcoming reviews laid out over days under a daily cap (see spaced_review.schedule), as ONE plan with the forgetting forecast: a concept the model says lapses is reviewed, through its earliest-due question, before
     it does (see review_deadlines), the most urgent first, a concept others build on before the concepts that build on it. `refreshes` lists those concepts with the question and day that carry them."""
@@ -545,6 +560,10 @@ def review_schedule(path, today=None, cap=10, horizon_days=30):
         found = carried.get(refresh["concept"])
         refreshes.append({**refresh, **({"scheduled_by": found["scheduled_by"], "review_by": found["review_by"], "date": placed[found["scheduled_by"]]} if found and found["scheduled_by"] in placed else {})})
     schedule["refreshes"] = refreshes
+    hidden = conceal_cloze(profile["quiz"], *(day["items"] for day in schedule["days"]), schedule["deferred"])
+    for refresh in refreshes:  # a refresh names its concept; the question that carries it is not named beside it when that question is a cloze
+        if refresh.get("scheduled_by") in hidden:
+            refresh["scheduled_by"] = None
     return schedule, ""
 
 
@@ -555,9 +574,12 @@ def review_queue(path, moment=None, upcoming_limit=10):
     profile, problem = load_full(path)
     servable = {k: v for k, v in profile["quiz"].items() if reviewable(k, v)}
     queue = spaced_review.queue(servable, moment or spaced_review.now(), upcoming_limit)
+    hidden = cloze_ids(profile["quiz"])
+    queue["concepts"] = spaced_review.queue({k: v for k, v in servable.items() if k not in hidden}, moment or spaced_review.now(), upcoming_limit)["concepts"]
+    conceal_cloze(profile["quiz"], queue["due"], queue["upcoming"])
     held = sorted(k for k in profile["quiz"] if k not in servable)
     if held:  # paper questions recorded before their serving data was kept: listed apart, never as due, since review cannot serve them
-        queue["not_reviewable"] = [{"question_id": k, "concept": profile["quiz"][k]["concept"], "reason": "a question about a paper, saved before reviews could show it: practise it from that paper's questions"} for k in held]
+        queue["not_reviewable"] = [{"question_id": k, "concept": None if k in hidden else profile["quiz"][k]["concept"], "reason": "a question about a paper, saved before reviews could show it: practise it from that paper's questions"} for k in held]
     return queue, problem
 
 

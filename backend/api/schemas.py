@@ -71,8 +71,9 @@ class ProfileRow(_Open):
 
 
 class ReviewItem(_Open):
-    concept: Optional[str] = None
+    concept: Optional[str] = None  # None for a fill-in-the-blank paper question: its concept is its answer, so it is not listed before it is answered
     question_id: Optional[str] = None
+    kind: Optional[str] = None  # "cloze" when the concept is withheld
 
 
 class QuizProgress(_Open):

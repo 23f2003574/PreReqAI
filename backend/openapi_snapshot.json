@@ -3390,6 +3390,18 @@
             "default": null,
             "title": "Concept"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
           "question_id": {
             "anyOf": [
               {
