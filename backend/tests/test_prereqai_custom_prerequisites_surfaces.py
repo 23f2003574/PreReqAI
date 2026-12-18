@@ -43,7 +43,7 @@ def test_the_report_has_the_proposals_key_and_an_unconfirmed_one_changes_no_plan
 def test_the_command_line_confirms_and_removes_a_prerequisite(env, capsys):
     assert main(["prerequisites", "custom-concept", "add", "Sliding Window Cache"]) == 0
     assert main(["prerequisites", "custom-concept", "needs", "Sliding Window Cache", "--prerequisite", "Calculus", "--quote", "It needs calculus."]) == 0
-    assert "Confirmed: Sliding Window Cache needs Calculus" in capsys.readouterr().out and custom_concepts.confirmed_rules() == {"Sliding Window Cache": ["Calculus"]}
+    assert "Confirmed: Sliding Window Cache needs Calculus" in capsys.readouterr().out and custom_concepts.confirmed_rules() == {}  # a quote no paper was checked against is unverified: no plan uses it
     assert main(["prerequisites", "custom-concept", "needs", "Sliding Window Cache", "--prerequisite", "Nonsense Subject"]) != 0
     assert main(["prerequisites", "custom-concept", "unneeds", "Sliding Window Cache", "--prerequisite", "Calculus"]) == 0 and custom_concepts.confirmed_rules() == {}
 

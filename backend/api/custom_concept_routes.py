@@ -34,16 +34,45 @@ class NewPrerequisite(StrictRequest):
     quote: str = ""  # the paper's sentence that states it
     page_number: int | None = None
     section: str = ""
+    session_id: str | None = None  # the paper session whose text the quote is checked against; without it the edge is stored as unverified and no plan uses it
+
+
+def _paper_of(session_id):
+    from backend.session import session_manager
+
+    session = session_manager.get(session_id)
+    paper = getattr(session, "paper", None) if session else None
+    if paper is None:
+        raise custom_concepts.CustomConceptError(f"session {session_id!r} was not found, so the quote cannot be checked against its paper")
+    return paper
+
+
+class VerifyPrerequisite(StrictRequest):
+    concept: str
+    prerequisite: str
+    session_id: str
+
+
+@router.post("/prerequisites/verify")
+def verify_custom_prerequisite(body: VerifyPrerequisite):
+    """Check a stored, unverified prerequisite's quote against a paper session; once it is an exact sentence of that paper the edge is verified and enters plans."""
+    try:
+        edge = custom_concepts.verify_prerequisite(body.concept, body.prerequisite, _paper_of(body.session_id), body.session_id)
+    except custom_concepts.CustomConceptError as error:
+        return failure_response(422, "custom_concepts", str(error), hint="The quote must be one whole sentence of the paper, on the page given.")
+    return success_body("Custom Concepts", "custom_concepts", prerequisite=edge, note="It is verified and part of the plan the next time a paper is analysed.")
 
 
 @router.post("/prerequisites")
 def confirm_custom_prerequisite(body: NewPrerequisite):
     """Confirm that a custom concept needs a registry concept or subject, with the paper's sentence: only then does it enter a plan."""
     try:
-        edge = custom_concepts.add_prerequisite(body.concept, body.prerequisite, body.quote, body.page_number, body.section)
+        paper = _paper_of(body.session_id) if body.session_id else None
+        edge = custom_concepts.add_prerequisite(body.concept, body.prerequisite, body.quote, body.page_number, body.section, paper=paper, session_id=body.session_id or "")
     except custom_concepts.CustomConceptError as error:
-        return failure_response(422, "custom_concepts", str(error), hint="Confirm the concept first, then a prerequisite PreReqAI has study material for.")
-    return success_body("Custom Concepts", "custom_concepts", prerequisite=edge, note="It is part of the plan the next time a paper is analysed.")
+        return failure_response(422, "custom_concepts", str(error), hint="Confirm the concept first, then a prerequisite PreReqAI has study material for; with a session_id the quote must be a sentence of that paper.")
+    note = "It is verified against the paper and part of the plan the next time a paper is analysed." if edge["verified"] else "It is stored as unverified: no plan uses it until POST /api/custom-concepts/prerequisites/verify checks its quote against a paper."
+    return success_body("Custom Concepts", "custom_concepts", prerequisite=edge, note=note)
 
 
 @router.delete("/prerequisites")

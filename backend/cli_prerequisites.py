@@ -284,7 +284,7 @@ def run_prerequisites_custom_concept(args) -> int:
                 return _fail(f"{args.action} needs --prerequisite", EXIT_USAGE)
             if args.action == "needs":
                 edge = custom_concepts.add_prerequisite(args.name, args.prerequisite, args.quote)
-                print(json.dumps(edge, indent=2) if args.as_json else f"Confirmed: {edge['concept']} needs {edge['name']}; it is part of the plan the next time a paper is analysed.")
+                print(json.dumps(edge, indent=2) if args.as_json else f"Confirmed: {edge['concept']} needs {edge['name']}; it is stored as unverified, so no plan uses it until its quote is verified against a paper (POST /api/custom-concepts/prerequisites/verify).")
                 return 0
             if not custom_concepts.remove_prerequisite(args.name, args.prerequisite):
                 return _fail(f"{args.prerequisite!r} is not a confirmed prerequisite of {args.name!r}", EXIT_USAGE)

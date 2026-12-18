@@ -46,14 +46,14 @@ def test_a_stated_prerequisite_is_proposed_with_its_sentence_page_and_section_an
 def test_without_confirmed_concepts_or_with_a_confirmed_edge_there_is_nothing_to_propose(store):
     assert propose(paper()) == []
     custom_concepts.add("Genetic drift")
-    custom_concepts.add_prerequisite("Genetic drift", "probability", "q", 1, "1 Introduction")
+    custom_concepts.add_prerequisite("Genetic drift", "probability", "Genetic drift is defined in terms of probability and random sampling of alleles.", 1, "1 Introduction", paper=paper())
     assert not any(f["prerequisite"] == "Probability" for f in propose(paper()))
 
 
 def test_confirming_validates_and_stores_the_edge_with_its_quote(store):
     custom_concepts.add("Genetic drift")
-    edge = custom_concepts.add_prerequisite("Genetic drift", "probability", "Genetic drift is defined in terms of probability", 1, "1 Introduction")
-    assert edge["name"] == "Probability" and edge["page_number"] == 1 and custom_concepts.confirmed_rules() == {"Genetic drift": ["Probability"]}
+    edge = custom_concepts.add_prerequisite("Genetic drift", "probability", "Genetic drift is defined in terms of probability and random sampling of alleles.", 1, "1 Introduction", paper=paper())
+    assert edge["name"] == "Probability" and edge["page_number"] == 1 and edge["verified"] is True and custom_concepts.confirmed_rules() == {"Genetic drift": ["Probability"]}
     for concept, target in [("Genetic drift", "Probability"), ("Genetic drift", "Genetic drift"), ("Genetic drift", "Underwater Basket Weaving"), ("Nope", "Calculus")]:
         with pytest.raises(custom_concepts.CustomConceptError):
             custom_concepts.add_prerequisite(concept, target)
@@ -83,6 +83,6 @@ def test_only_confirmed_edges_reach_the_plan(store):
     assert "Genetic drift" in plan_for(["Genetic drift"]).concepts_without_rules
     propose(paper())  # a proposal changes nothing
     assert plan_for(["Genetic drift"]).prerequisites == []
-    custom_concepts.add_prerequisite("Genetic drift", "Probability", "q")
+    custom_concepts.add_prerequisite("Genetic drift", "Probability", "Genetic drift is defined in terms of probability and random sampling of alleles.", paper=paper())
     planned = plan_for(["Genetic drift"])
     assert [p.concept for p in planned.prerequisites] == ["Probability"] and planned.concepts_without_rules == []

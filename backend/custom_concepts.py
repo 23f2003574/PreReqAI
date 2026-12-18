@@ -4,7 +4,9 @@
 directory (PREREQAI_PROFILE_DIR); with neither set there is no store and nothing custom is detected. A concept is added only by an explicit request from the learner (the API, the page or the
 command line), never from a candidate list. Writes are atomic and exclusive across processes; a file that cannot be used is reported and left unchanged, and detection then uses the registry only.
 A custom concept is detected by its name and aliases like any other and has no quiz questions of its own. It has prerequisites only the learner confirmed from a quoted sentence of a paper
-(`prerequisites`: [{name, quote, page_number, section, confirmed_on}], each a registry concept or subject the planner has study hours for): a proposal that is not confirmed never enters a plan."""
+(`prerequisites`: [{name, quote, page_number, section, confirmed_on, verified, verified_session}], each a registry concept or subject the planner has study hours for): a proposal that is not confirmed never enters a plan.
+An edge is `verified` only when its quote was checked as an exact sentence of a paper (a session id given when it was confirmed, or verify_prerequisite later; the page is checked too). An edge confirmed without a
+paper, or read from a store written before verification existed, is stored as unverified: it is listed and can be verified later, but confirmed_rules() leaves it out, so no plan is built on it."""
 import json
 import os
 import re
@@ -62,7 +64,8 @@ def _validate(raw):
         if not (isinstance(needs, list) and len(needs) <= MAX_PREREQUISITES and all(isinstance(n, dict) and isinstance(n.get("name"), str) and n["name"].strip() for n in needs)):
             raise CustomConceptError(f"the prerequisites of {item['name']!r} are not valid")
         prerequisites = [{"name": n["name"].strip(), "quote": str(n.get("quote", ""))[:400], "page_number": n["page_number"] if isinstance(n.get("page_number"), int) and not isinstance(n.get("page_number"), bool) else None,
-                          "section": str(n.get("section", ""))[:120], "confirmed_on": str(n.get("confirmed_on", ""))} for n in needs]
+                          "section": str(n.get("section", ""))[:120], "confirmed_on": str(n.get("confirmed_on", "")),
+                          "verified": n.get("verified") is True, "verified_session": str(n.get("verified_session", ""))[:80] if n.get("verified") is True else ""} for n in needs]
         concepts.append({"name": item["name"].strip(), "aliases": [a.strip() for a in aliases], "definition": str(item.get("definition", ""))[:500], "confirmed_on": str(item.get("confirmed_on", "")),
                          "prerequisites": prerequisites})
     return concepts
@@ -169,15 +172,42 @@ def _target(name):
     return canonical, ""
 
 
-def add_prerequisite(concept, prerequisite, quote="", page_number=None, section="", today=None):
+def _norm(text):
+    return " ".join(str(text).replace("\u00ad", "").split())
+
+
+def verify_quote(paper, quote, page_number=None):
+    """(page_number, section) of the paper sentence `quote` is, word for word (whitespace aside); CustomConceptError when it is empty, is not a whole sentence of a body paragraph, or is not on the page given. The
+    sentence must also occur in the text of the page it is attributed to, so the attribution is checked, not trusted."""
+    from backend.sentences import split_sentences
+
+    wanted = _norm(quote)
+    if len(wanted) < 12:
+        raise CustomConceptError("the quote must be the sentence of the paper that states the prerequisite")
+    pages = {page.page_number: _norm(page.text) for page in getattr(paper, "pages", []) or []}
+    for paragraph in getattr(paper, "paragraphs", []) or []:
+        if page_number is not None and paragraph.page_number != page_number:
+            continue
+        for sentence in split_sentences(_norm(paragraph.content or "")):
+            if _norm(sentence) == wanted and (not pages or wanted in pages.get(paragraph.page_number, "")):
+                return paragraph.page_number, paragraph.section_title or ""
+    raise CustomConceptError("the quote is not a sentence of that paper" + (f" on page {page_number}" if page_number is not None else ""))
+
+
+def add_prerequisite(concept, prerequisite, quote="", page_number=None, section="", today=None, paper=None, session_id=""):
     """Confirm that custom `concept` needs `prerequisite` (a registry concept or subject with study hours), with the paper sentence that says so. Returns the stored edge.
-    CustomConceptError for an unknown concept or target, a self-dependency, a duplicate or too many edges."""
+    CustomConceptError for an unknown concept or target, a self-dependency, a duplicate or too many edges. With `paper` (the session's paper) the quote must be an exact sentence of it: the edge is stored verified,
+    with the page and section the paper gives; without one it is stored as unverified."""
     path = store_path()
     if path is None:
         raise CustomConceptError(f"there is nowhere to keep it: set {ENV} or PREREQAI_PROFILE_DIR")
     target, problem = _target(prerequisite)
     if problem:
         raise CustomConceptError(problem)
+    verified = paper is not None
+    if verified:
+        page_number, found_section = verify_quote(paper, quote, page_number)
+        section = section or found_section
     with locked(path):
         concepts, stored_problem = load(path)
         if stored_problem:
@@ -194,8 +224,28 @@ def add_prerequisite(concept, prerequisite, quote="", page_number=None, section=
         from datetime import date
 
         edge = {"name": target, "quote": str(quote)[:400], "page_number": page_number if isinstance(page_number, int) and not isinstance(page_number, bool) else None, "section": str(section)[:120],
-                "confirmed_on": (today or date.today()).isoformat()}
+                "confirmed_on": (today or date.today()).isoformat(), "verified": verified, "verified_session": str(session_id)[:80] if verified else ""}
         item["prerequisites"] = [*item["prerequisites"], edge]
+        _write(path, concepts)
+    return {"concept": item["name"], **edge}
+
+
+def verify_prerequisite(concept, prerequisite, paper, session_id=""):
+    """Check the stored quote of a confirmed prerequisite against `paper` and mark it verified (with the page the paper gives). Returns the edge; CustomConceptError when there is no such edge or the quote is not a sentence of the paper."""
+    path = store_path()
+    if path is None:
+        raise CustomConceptError(f"there is nowhere to keep it: set {ENV} or PREREQAI_PROFILE_DIR")
+    with locked(path):
+        concepts, problem = load(path)
+        if problem:
+            raise CustomConceptError(problem)
+        item = next((c for c in concepts if c["name"].lower() == str(concept).strip().lower()), None)
+        edge = next((n for n in (item["prerequisites"] if item else []) if n["name"].lower() == str(prerequisite).strip().lower()), None)
+        if item is None or edge is None:
+            raise CustomConceptError(f"{prerequisite!r} is not a confirmed prerequisite of {concept!r}")
+        edge["page_number"], found_section = verify_quote(paper, edge["quote"], edge["page_number"])
+        edge["section"] = edge["section"] or found_section
+        edge["verified"], edge["verified_session"] = True, str(session_id)[:80]
         _write(path, concepts)
     return {"concept": item["name"], **edge}
 
@@ -219,5 +269,6 @@ def remove_prerequisite(concept, prerequisite):
 
 
 def confirmed_rules():
-    """{custom concept: [confirmed prerequisite names]} for the plan; only what the learner confirmed (an unusable store gives none)."""
-    return {c["name"]: [n["name"] for n in c["prerequisites"]] for c in load()[0] if c["prerequisites"]}
+    """{custom concept: [confirmed prerequisite names]} for the plan; only what the learner confirmed and whose quote was verified against a paper (an unusable store gives none)."""
+    rules = {c["name"]: [n["name"] for n in c["prerequisites"] if n.get("verified")] for c in load()[0]}
+    return {name: needs for name, needs in rules.items() if needs}

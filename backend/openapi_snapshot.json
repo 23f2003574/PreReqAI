@@ -1814,6 +1814,17 @@
             "default": "",
             "title": "Section",
             "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
           }
         },
         "required": [
@@ -4388,6 +4399,30 @@
         },
         "title": "Verdict",
         "type": "object"
+      },
+      "VerifyPrerequisite": {
+        "additionalProperties": false,
+        "properties": {
+          "concept": {
+            "title": "Concept",
+            "type": "string"
+          },
+          "prerequisite": {
+            "title": "Prerequisite",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "concept",
+          "prerequisite",
+          "session_id"
+        ],
+        "title": "VerifyPrerequisite",
+        "type": "object"
       }
     }
   },
@@ -4625,6 +4660,46 @@
           }
         },
         "summary": "Confirm Custom Prerequisite",
+        "tags": [
+          "custom concepts"
+        ]
+      }
+    },
+    "/api/custom-concepts/prerequisites/verify": {
+      "post": {
+        "description": "Check a stored, unverified prerequisite's quote against a paper session; once it is an exact sentence of that paper the edge is verified and enters plans.",
+        "operationId": "verify_custom_prerequisite_api_custom_concepts_prerequisites_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPrerequisite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailureEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Verify Custom Prerequisite",
         "tags": [
           "custom concepts"
         ]
