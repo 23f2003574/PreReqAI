@@ -114,7 +114,7 @@ MIN_TABLE_ROWS = 3  # a label column and a value column need this many aligned r
 def _join_table_rows(lines):
     """(lines, joined): the text lines with every key-value table row read as one line. A table typeset as two columns of cells (a "Parameter" column and a "Value" column) is written by the PDF as
     all the labels, then all the values, so "window_size" and "4096" are far apart in the page text. A label cell and a number cell on the same row (centres within 40% of the label's height, the
-    number to its right) are joined into "window_size 4096" when at least MIN_TABLE_ROWS such rows share a label column and a value column; any other line is left as it was."""
+    number to its right, and no other cell on the row) are joined into "window_size 4096" when at least MIN_TABLE_ROWS such rows share a label column and a value column; any other line is left as it was."""
     values = [(i, box) for i, (box, text) in enumerate(lines) if _ROW_VALUE.fullmatch(text.strip())]
     rows: dict[Any, Any] = {}
     for i, (box, text) in enumerate(lines):
@@ -126,6 +126,8 @@ def _join_table_rows(lines):
         if near:
             _, j = min(near)
             vbox = lines[j][0]
+            if any(k not in (i, j) and abs((b[1] + b[3]) / 2 - centre) <= 0.4 * height and box[0] - 1 <= b[0] and b[2] <= vbox[2] + 60 for k, (b, _) in enumerate(lines)):
+                continue  # another cell of the table shares the row (between the label and the value, or just after it): a results grid, not a two-column settings table
             rows.setdefault((round(box[0] / 3), round((vbox[0] + vbox[2]) / 2 / 12)), []).append((i, j))  # a value column is aligned on its centre or its edge, whatever the number's width
     merge = {i: j for group in rows.values() if len(group) >= MIN_TABLE_ROWS for i, j in group}
     if not merge:
