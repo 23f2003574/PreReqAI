@@ -19,8 +19,57 @@ _NEXT_WORD = re.compile(r"\s+(\S+)")
 _LINE_BREAK_HYPHEN = re.compile(r"(?<=[A-Za-z])-\s+(?=[A-Za-z])")  # "Hatfield- Dodds", "Mirho- seini": a hyphen left at the end of a wrapped line
 # An author-year entry ("Aida Amini, Saadia Gabriel, and Hannaneh Hajishirzi. 2019. MathQA: Towards ... In Proceedings of ...") or an APA one ("Smith, J. (2019). Title. Venue.").
 _AUTHOR_YEAR = re.compile(r"^(?P<authors>.+?)[.,]?\s+(?:\((?P<year>(?:19|20)\d{2}[a-z]?)\)[.:]?|(?P<year2>(?:19|20)\d{2}[a-z]?)[.:])\s+(?P<rest>\S.*)$", re.DOTALL)
+_WRAPPED = re.compile(r"([A-Za-z]+)-\s+([A-Za-z]+)")  # the two halves of a word the page wrapped at a hyphen
+_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'\u2019]*")
+# Words that open a real compound ("zero- shot"); with a capital after the break ("Hatfield- Dodds") the hyphen is kept as well.
+_COMPOUND_OPENERS = frozenset("zero few one two three four state self multi non pre post long short end high low large small real open fine human cross semi sub inter intra co anti out over under well half full all least top".split())
 ARXIV_ID = re.compile(r"arxiv[:\s]*(?:preprint\s+)?(?:arxiv[:\s]*)?(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Za-z]{2})?/\d{7})(?:v\d+)?", re.IGNORECASE)
 DOI = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)")
+
+
+def vocabulary(text: str) -> dict:
+    """The words of `text` as written (case kept) with how often each occurs: the evidence a wrapped word and a mis-cased title word are repaired from."""
+    counts: dict[str, int] = {}
+    for word in _WORD.findall(text or ""):
+        counts[word] = counts.get(word, 0) + 1
+    return counts
+
+
+def _join_wrapped(text: str, words: dict | None) -> str:
+    """`text` with each hyphen the page left at a line end repaired: the halves are joined ("condi- tional" -> "conditional", "Thomp- son" -> "Thompson") unless they are a real compound,
+    which keeps its hyphen ("Hatfield- Dodds", "zero- shot", "state- of-the-art"). Evidence: the joined word is in the paper's own words, or both halves are words on their own there; a compound opener
+    or a capital after the break keeps the hyphen; with no vocabulary a lowercase continuation is joined unless the first half is a compound opener."""
+    def decide(match):
+        first, second = match.group(1), match.group(2)
+        joined, lower = first + second, first.lower()
+        if second[:1].isupper() or lower in _COMPOUND_OPENERS:
+            return f"{first}-{second}"
+        if words is not None:
+            if joined in words or joined.lower() in words or joined.capitalize() in words:
+                return joined
+            if first in words and second in words and len(first) > 2 and len(second) > 2:
+                return f"{first}-{second}"
+        return joined
+
+    return _WRAPPED.sub(decide, text)
+
+
+def restore_case(title: str, words: dict | None) -> str:
+    """`title` with the words a bibliography lower-cased restored from how the paper itself writes them ("Mistral 7b" -> "Mistral 7B", "Gshard" -> "GShard", "Palm" -> "PaLM", "Jax" -> "JAX"): a word whose
+    most frequent spelling in the paper's text has a capital past its first letter (or a digit before a capital), and is used more often than the title's own spelling, is replaced by that spelling."""
+    if not words or not title:
+        return title
+    variants: dict[str, list] = {}
+    for word in words:
+        variants.setdefault(word.lower(), []).append(word)
+
+    def fix(match):
+        word = match.group(0)
+        marked = [o for o in variants.get(word.lower(), []) if o != word and (re.search(r"(?<=.)[A-Z]", o) or re.search(r"\d[A-Z]", o))]
+        best = max(marked, key=lambda o: words[o], default=None)
+        return best if best and words[best] > words.get(word, 0) else word
+
+    return _WORD.sub(fix, title)
 
 
 def _split_sentences(text: str) -> list[str]:
@@ -72,9 +121,12 @@ class ReferenceMetadataParser:
     def parse(
         self,
         raw_text: str,
+        words: dict | None = None,
     ) -> dict:
-
-        raw_text = _LABEL.sub("", _LINE_BREAK_HYPHEN.sub("-", " ".join(raw_text.split())))
+        """`words`: the paper's own vocabulary (vocabulary(text)), used to repair wrapped words and lost capitals in the title and authors; without it only the vocabulary-free rules apply."""
+        squeezed = _LABEL.sub("", " ".join(raw_text.split()))
+        keyed = _LINE_BREAK_HYPHEN.sub("-", squeezed)  # the identifiers keep the hyphen exactly as the line break left it
+        raw_text = _join_wrapped(squeezed, words)
 
         year: int | None
         styled = _AUTHOR_YEAR.match(raw_text)
@@ -94,15 +146,15 @@ class ReferenceMetadataParser:
             venue = " ".join(segments[2:]) if len(segments) > 2 else ""
             year = self._extract_year(raw_text)
 
-        arxiv = ARXIV_ID.search(raw_text)
-        doi = DOI.search(raw_text)
+        arxiv = ARXIV_ID.search(keyed)
+        doi = DOI.search(keyed)
 
         return {
 
             "authors":
                 self._split_authors(authors_segment),
 
-            "title": re.sub(r",?\s*(?:19|20)\d{2}[a-z]?\s*$", "", title.rstrip(" .")).rstrip(" ."),
+            "title": restore_case(re.sub(r",?\s*(?:19|20)\d{2}[a-z]?\s*$", "", title.rstrip(" .")).rstrip(" ."), words),
 
             "venue": venue,
 

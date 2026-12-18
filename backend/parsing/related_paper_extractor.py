@@ -2,6 +2,7 @@ from backend.models import Paper, RelatedPaper
 
 from .reference_metadata_parser import (
     ReferenceMetadataParser,
+    vocabulary,
 )
 
 
@@ -23,17 +24,30 @@ class RelatedPaperExtractor:
             ReferenceMetadataParser()
         )
 
+    @staticmethod
+    def _body_words(paper: Paper) -> dict | None:
+        """The words of the pages with those of the bibliography taken out: the entries being repaired must not vouch for their own spelling."""
+        words = vocabulary(" ".join(page.text for page in getattr(paper, "pages", None) or []))
+        for word, count in vocabulary(" ".join(ref.raw_text for ref in paper.references)).items():
+            if word in words:
+                words[word] -= count
+                if words[word] <= 0:
+                    del words[word]
+        return words or None
+
     def extract(
         self,
         paper: Paper,
     ) -> Paper:
 
+        words = self._body_words(paper)  # the paper's own spelling repairs a wrapped word or a lower-cased title word
         related_papers = []
 
         for reference in paper.references:
 
             metadata = self.metadata_parser.parse(
-                reference.raw_text
+                reference.raw_text,
+                words,
             )
 
             related_papers.append(
