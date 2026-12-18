@@ -48,3 +48,7 @@ A learner profile is one JSON file, `<name>.json`, in `PREREQAI_PROFILE_DIR` (or
 
 Changes are written atomically (a temporary file, read back and checked, then moved into place), so an interrupted or faulty write keeps the previous profile. Quiz mastery
 is never touched except by `forget_quiz` or `replace`. A forgotten concept no longer shapes later plans, because plans read only `known` and `studied`.
+
+## What an import refuses
+
+`POST /api/profiles/{name}/import` holds the document's quiz history to what this installation could have recorded and answers 422, naming the entry, for: a concept question (`Softmax:1`) that does not exist or belongs to another concept than the one stated, a question id of a kind PreReqAI does not store (anything but a concept question or `paper~`, `claim~`, `equation~`, `order~`), a `first_seen`, `last_seen`, `graded_first_at`, `imported_at` or graded-history time more than ten minutes in the future, a `due` before `first_seen`, and a `streak` that does not follow from the answers. Nothing is stored when any entry is refused. Loading a profile file from disk stays tolerant of older files.

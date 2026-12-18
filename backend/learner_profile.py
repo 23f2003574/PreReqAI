@@ -183,6 +183,45 @@ def _quiz_entries(value):
     return result
 
 
+IMPORTED_PREFIXES = ("paper~", "claim~", "equation~", "order~")  # the question kinds a profile can hold besides the global concept questions ("Softmax:1")
+FUTURE_SLACK = timedelta(minutes=10)  # clock skew allowed between the exporting and the importing machine
+
+
+def validate_imported(quiz, moment=None):
+    """Raise ProfileError naming the first entry of an imported quiz history that cannot be evidence this installation could hold: a concept question that does not exist or belongs to another
+    concept, a question of an unsupported kind, a time in the future, a due date before the question was first seen, or a streak its answers cannot have produced. Loading a profile file from disk
+    stays tolerant (parse_full); only evidence arriving through an import is held to this."""
+    from backend import spaced_review
+    from backend.tutor import quiz_session
+
+    limit = (moment or spaced_review.now()) + FUTURE_SLACK
+    for identifier, entry in quiz.items():
+        def refuse(why):
+            raise ProfileError(f"'quiz' entry {identifier!r} is not acceptable evidence: {why}")
+
+        if "~" in identifier:
+            if not identifier.startswith(IMPORTED_PREFIXES):
+                refuse("its question format is not supported")
+        else:
+            try:
+                concept, _number, _item = quiz_session._lookup(identifier)
+            except quiz_session.QuizError:
+                refuse("there is no such concept question")
+            if concept.casefold() != entry["concept"].casefold():
+                refuse(f"the question belongs to {concept!r}, not {entry['concept']!r}")
+        first, last, due = (spaced_review.parse_time(entry[f]) for f in ("first_seen", "last_seen", "due"))
+        stamps = [first, last, *(spaced_review.parse_time(entry.get(f)) for f in ("graded_first_at", "imported_at") if f in entry)]
+        stamps += [spaced_review.parse_time(code.split("@", 1)[1]) for code in entry.get("graded_history", []) if "@" in code]
+        if any(t is None or t > limit for t in stamps):
+            refuse("it carries a time in the future")
+        if last < first:
+            refuse("it was last seen before it was first seen")
+        if due < first:
+            refuse("it is due before it was first seen")
+        if entry["streak"] > entry["knew"] or (entry["last_outcome"] == "missed") != (entry["streak"] == 0) or (entry["attempts"] == 0 and entry["streak"]):
+            refuse("its streak does not follow from its answers")
+
+
 def parse_full(raw):
     """{"known": [...], "studied": [...], "quiz": {...}} from the bytes of a version 1, 2 or 3 profile file (older versions are read without loss and written as version 3), or ProfileError saying why it cannot be used."""
     try:

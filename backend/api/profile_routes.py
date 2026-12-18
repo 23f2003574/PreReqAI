@@ -222,6 +222,7 @@ async def import_profile(name: str, request: Request, replace: bool = False):
         return failure_response(422, "profiles", f"The document is larger than {learner_profile.MAX_BYTES} bytes.")
     try:
         profile = learner_profile.parse_full(raw)
+        learner_profile.validate_imported(profile["quiz"])
     except learner_profile.ProfileError as error:
         return failure_response(422, "profiles", f"The document cannot be imported: {error}", hint="Send a document exported by PreReqAI.")
     with locked(path):
