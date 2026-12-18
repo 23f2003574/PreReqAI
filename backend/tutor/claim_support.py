@@ -149,7 +149,7 @@ _HUNDREDS = rf"(?:{_UNIT_WORDS}\s+hundred(?:\s+{_UNIT_WORDS})?|(?:an?\s+)?hundre
 _SCALE = _alternatives(_SCALES)
 _WORD_NUMBER = rf"(?:{_HUNDREDS}|an?(?=\s+(?:{_SCALE})\b))(?:\s+(?:{_SCALE})(?:\s+{_HUNDREDS})?)*|single|pair|dozen"  # two hundred thousand, twenty-five, one million two hundred thousand, a million
 _DIGITS = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"  # 1,500,000 is one number; 8,16 is not 816
-_NUMBER = re.compile(rf"(?<![A-Za-z0-9.\-])(?:(?P<d>{_DIGITS})(?:(?P<s>[KkMB])(?=\s+(?!(?:{_alternatives(_GLUE)})\b)[a-z])|\s+(?P<ds>{_SCALE})\b)?|(?P<w>{_WORD_NUMBER}))"
+_NUMBER = re.compile(rf"(?<![A-Za-z0-9.\-])(?:(?P<d>{_DIGITS})(?:(?P<s>[KkMB])(?=\s+(?:in\s+total\b|in\s+all\b|overall\b)|\s+(?!(?:{_alternatives(_GLUE)})\b)[a-z])|\s+(?P<ds>{_SCALE})\b)?|(?P<w>{_WORD_NUMBER}))"
                      rf"(?![A-Za-z0-9]|\.\d)(?P<u>\s*(?:%|percent\b|per\s?cent\b|times\b|[x×](?![A-Za-z])|-?fold\b))?", re.IGNORECASE)
 
 
@@ -526,7 +526,7 @@ def assess(answer, passages, known_text=""):
             fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
             continue
         overlapping = [sentence for sentence in (s for passage in passages for s in split_sentences(" ".join(passage.split()))) if len(terms & _terms(sentence)) >= 3]
-        conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
+        conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping if not _qualified_backed(claim, sentence)) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
         if not conflict:
             conflict = next((reason for reason in (_scientific_conflict(claim, sentence) for sentence in overlapping) if reason), "")
         if conflict:
@@ -540,7 +540,8 @@ def assess(answer, passages, known_text=""):
             continue
         if held:  # a share the stated ratio backs ("less than a third" of 13B/47B): its own words are covered
             covered = covered | {t for a, b in held for t in _terms(claim[a:b])}
-        bound = quantity_binding(claim, [s for passage in passages for s in split_sentences(" ".join(passage.split()))] + split_sentences(" ".join(known_text.split())))
+        every_sentence = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] + split_sentences(" ".join(known_text.split()))
+        bound = None if any(_qualified_backed(claim, s) for s in every_sentence) else quantity_binding(claim, every_sentence)  # "47B in total" backs "47B parameters in total": the qualifier is its binding
         if bound:
             fail(bound[0], f"{claim!r}: {bound[1]}")
             continue
@@ -577,6 +578,10 @@ def assess(answer, passages, known_text=""):
         reversal = _order_reversal(plain, plain_best) or _comparison_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
+            continue
+        qualified = _qualified_value_clash(plain, plain_best)
+        if qualified:
+            fail("contradicted", f"{claim!r} binds a number to the wrong qualifier: {qualified} in the passage sentence {best!r}")
             continue
         swap = _assignment_swap(plain, plain_best)
         if swap:
@@ -1174,3 +1179,47 @@ def _relation_clash(claim, best):
         if in_claim in ((True, False), (False, True)) and in_best in ((True, False), (False, True)) and in_claim != in_best:
             return f"{_RELATIONS[index][0].split('|')[0]}/{_RELATIONS[index][1].split('|')[0]}".replace("\\s+", " ").replace("?", "").replace("(", "").replace(")", "")
     return ""
+
+
+# Qualified values (18 Dec 2026): "7B parameters in total" against "7B active parameters but 47B in total". A number is bound to the qualifier written beside it ("active", "total", "per token", "peak"); a claim
+# that gives a value a qualifier the passage gives only to another value, and the passage gives that qualifier to a different number, misstates which figure is which.
+_QUALIFIERS = {"active": "active", "activated": "active", "total": "total", "overall": "total", "sparse": "total", "dense": "dense", "trainable": "trainable", "effective": "effective",
+               "peak": "peak", "average": "average", "mean": "average", "maximum": "maximum", "max": "maximum", "minimum": "minimum", "min": "minimum", "shared": "shared", "per-token": "per token"}
+_QUALIFIER_WORDS = re.compile(r"\b(?:" + "|".join(sorted((re.escape(w) for w in _QUALIFIERS), key=len, reverse=True)) + r")\b|\bper\s+[a-z]+\b|\bin\s+total\b", re.IGNORECASE)
+
+
+def _qualified_values(sentence):
+    """[(value, qualifier set)]: each number of the sentence with the qualifiers written between it and the next number ("7B active parameters but" -> active; "47B in total" -> total)."""
+    matches = [m for m in _NUMBER.finditer(sentence) if _value(m) is not None]
+    result = []
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(sentence)
+        segment = sentence[match.end():min(end, match.end() + 60)]
+        segment = re.split(r"\b(?:but|while|whereas|and)\b|[;,.]", segment, maxsplit=1)[0] if not re.match(r"\s*\w+(?:\s+\w+){0,3}\s+(?:in\s+total|overall)", segment) else segment
+        found = set()
+        for q in _QUALIFIER_WORDS.finditer(segment):
+            word = " ".join(q.group(0).lower().split())
+            found.add("total" if word == "in total" else _QUALIFIERS.get(word, word))
+        result.append((_value(match), found))
+    return result
+
+
+def _qualified_value_clash(claim, best):
+    """A description when the claim binds a number to a qualifier the passage sentence gives that number never, while it gives the qualifier to another number, or "". """
+    mine, theirs = _qualified_values(claim), _qualified_values(best)
+    for value, qualifiers in mine:
+        for qualifier in qualifiers:
+            there = [(v, q) for v, q in theirs if abs(v - value) <= abs(value) * 1e-9]
+            if not there or any(qualifier in q for _, q in there):
+                continue
+            if any(qualifier in q and abs(v - value) > abs(value) * 1e-9 for v, q in theirs) and any(q for _, q in there):
+                other = next(v for v, q in theirs if qualifier in q)
+                return f"{show_number(value)} is not the {qualifier} figure ({show_number(other)} is)"
+    return ""
+
+
+def _qualified_backed(claim, sentence):
+    """True when every qualified number of the claim ("47B ... in total") is a number of `sentence` with the same qualifier: the sentence states it, so its other, differently qualified figures are no conflict."""
+    mine, theirs = _qualified_values(claim), _qualified_values(sentence)
+    qualified = [(v, q) for v, q in mine if q]
+    return bool(qualified) and all(any(abs(v - w) <= abs(v) * 1e-9 and q & r for w, r in theirs) for v, q in qualified)
