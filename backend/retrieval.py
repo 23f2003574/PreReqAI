@@ -279,7 +279,8 @@ TABLE_WEIGHT = 3.0  # the table list is gated strictly (below), so a row that pa
 TABLE_MIN_TERMS, TABLE_MIN_COVERAGE = 2, 0.5  # a table row is offered only when question terms occur in BOTH its row label and its column headers (the caption alone never admits a row), at least this many distinct ones and this share of all of them
 
 
-_QUANTITY_CUE = re.compile(r"\b(?:scores?|accuracy|percent(?:age)?|values?|time|rates?|numbers?|results?|how (?:much|many)|perplexity|latency|f1|bleu|rouge|mean|average|size|length|dimension|count)\b", re.IGNORECASE)  # a question that asks for a figure
+_QUANTITY_CUE = re.compile(r"\b(?:scores?|accuracy|percent(?:age)?|values?|time|rates?|numbers?|results?|how (?:much|many)|perplexity|latency|f1|bleu|rouge|mean|average)\b", re.IGNORECASE)  # a question that asks for a figure
+_SETTING_CUE = re.compile(r"\b(?:size|length|dimension|count)\b", re.IGNORECASE)  # a settings-table row ("window_size 4096") is asked for by what it measures; the other table rows still need a quantity cue
 
 
 def _is_key_value_row(row):
@@ -292,7 +293,8 @@ def table_search(paper, question, limit=4):
     from backend.evidence import label_terms, table_row_passages, verify_table_row
 
     query = set(_tokens(question))
-    if len(query) < TABLE_MIN_TERMS or not getattr(paper, "tables", None) or not _QUANTITY_CUE.search(question):  # a question that asks for no figure is answered by prose, which a table row must not displace
+    asks_figure = bool(_QUANTITY_CUE.search(question))
+    if len(query) < TABLE_MIN_TERMS or not getattr(paper, "tables", None) or not (asks_figure or _SETTING_CUE.search(question)):  # a question that asks for no figure is answered by prose, which a table row must not displace
         return []
     scored = []
     for order, row in enumerate(table_row_passages(paper)):
@@ -303,6 +305,8 @@ def table_search(paper, question, limit=4):
             if core and core <= query and len(matched & core) >= min(TABLE_MIN_TERMS, len(core)) and len(matched) / len(query) >= TABLE_MIN_COVERAGE and verify_table_row(paper, row):
                 scored.append((-len(matched) / len(query) - 0.01, order, row))
             continue
+        if not asks_figure:
+            continue  # only a settings row ('window_size 4096') answers a question that asks for a size, a length or a count and for no other figure
         in_label, in_headers = query & set(_tokens(row["row_label"])), query & set(_tokens(" ".join(row["headers"])))
         matched = in_label | in_headers
         if in_label and in_headers and len(matched) >= TABLE_MIN_TERMS and len(matched) / len(query) >= TABLE_MIN_COVERAGE and verify_table_row(paper, row):
