@@ -567,12 +567,14 @@ def assess(answer, passages, known_text=""):
         if direction and _clause_explains(plain, plain_best, (_UP | _DOWN) & set(claim_list), (_DOWN if _UP & set(claim_list) else _UP) - set(claim_list)):
             direction = ""  # the opposite direction word belongs to another clause of the passage sentence, which the claim does not restate
         clash = clash or direction or None
+        if clash and _same_sides(plain, plain_best):
+            clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
-        reversal = _order_reversal(plain, plain_best) or _comparison_reversal(plain, plain_best)
+        reversal = _order_reversal(plain, plain_best) or _comparison_reversal(plain, plain_best) or _preference_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
             continue
@@ -1043,3 +1045,46 @@ def _proportion_clash(claim, best, held=None):
             if limited:
                 return INSUFFICIENT, f"says {said!r} where the passage sentence {best!r} speaks of {' '.join(limited.group(0).split())} only"
     return None
+
+
+# Preferences and scoped comparatives (18 Dec 2026): "annotators preferred A over B" against "annotators preferred B over A", "performance is lower on short inputs than on long inputs" against the same
+# sentence with the sides swapped. The sides are aligned by their words, as for _comparison; nothing is listed but the verbs and degree words that give the direction.
+_PREFER = re.compile(r"\b(?:(?P<active>prefer|prefers|preferred|favou?r|favou?rs|favou?red|chose|chooses|choose|selected|selects|picked|picks)\s+(?P<a>[^,;.]+?)\s+(?:over|to|instead\s+of|rather\s+than|above)\s+(?P<b>[^,;.]+?)|(?P<c>[^,;.]+?)\s+(?:is|are|was|were)\s+(?:preferred|favou?red|chosen|selected)\s+(?:over|to|above)\s+(?P<d>[^,;.]+?))(?=[,;.]|\s+(?:by|in|on|for|when|because|while|with|across)\b|$)", re.IGNORECASE)
+_SCOPED = re.compile(r"\b(?P<word>higher|lower|better|worse|larger|smaller|greater|bigger|weaker|stronger|faster|slower|more\s+\w+|less\s+\w+)\s+(?:\w+\s+)?(?:on|for|in|at|with|when\s+\w+)\s+(?P<a>[^,;.]+?)\s+than\s+(?:(?:on|for|in|at|with)\s+)?(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
+_HIGH_WORDS = frozenset("higher better larger greater bigger stronger faster".split())
+_LOW_WORDS = frozenset("lower worse smaller weaker slower".split())
+
+
+def _sides(sentence):
+    """(winner key, loser key, kind) of the first preference or scoped comparison of `sentence` (the favoured or higher side first), or None."""
+    text = " ".join(sentence.split())
+    found = _PREFER.search(text)
+    if found:
+        a, b = (found.group("a"), found.group("b")) if found.group("active") else (found.group("c"), found.group("d"))
+        a, b = _arg_key(a), _arg_key(b)
+        return (a, b, "preference") if a and b else None
+    found = _SCOPED.search(text)
+    if found:
+        word = found.group("word").lower().split()
+        sign = 1 if word[0] in _HIGH_WORDS or word[0] == "more" else -1 if word[0] in _LOW_WORDS or word[0] == "less" else 0
+        a, b = _arg_key(found.group("a")), _arg_key(found.group("b"))
+        if sign and a and b:
+            return (a, b, "degree") if sign > 0 else (b, a, "degree")
+    return None
+
+
+def _preference_reversal(claim, best):
+    """The description of a preference or scoped comparison the claim states with the two sides swapped from `best`, or ""."""
+    mine, theirs = _sides(claim), _sides(best)
+    if not mine or not theirs or mine[2] != theirs[2]:
+        return ""
+    (a, b, kind), (c, d, _) = mine, theirs
+    if _same_argument(a, d) and _same_argument(b, c) and not _same_argument(a, b):
+        return f"which side is {'preferred' if kind == 'preference' else 'higher'} ({' '.join(sorted(a))} against {' '.join(sorted(b))})"
+    return ""
+
+
+def _same_sides(claim, best):
+    """True when the claim and `best` give the same winner and loser (a mirrored wording of one preference or scoped comparison)."""
+    mine, theirs = _sides(claim), _sides(best)
+    return bool(mine and theirs and mine[2] == theirs[2] and _same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1]) and not _same_argument(mine[0], mine[1]))
