@@ -111,10 +111,21 @@ def _local_expansion(question, query, local):
 ALIAS_WEIGHT, FEEDBACK_WEIGHT, FEEDBACK_DOCS, FEEDBACK_TERMS = 0.5, 0.3, 3, 4  # an alias of a concept the question names counts half a query term; a term the best passages share, 0.3 (at most FEEDBACK_TERMS of them, from the top FEEDBACK_DOCS passages)
 PHRASE_WEIGHT = 2.0  # the weight, in terms, of a phrase of two question terms found next to each other
 NUMERIC_BOOST = 1.15  # a question asking "how many/much/often" or for a size, rate or share prefers a sentence that holds a number
-_NUMERIC_QUESTION = re.compile(r"\b(?:how (?:many|much|often|long|far|large|big)|(?:what|which) (?:\w+ )?(?:percentage|share|fraction|size|number|rate|value)|values? of|(?:what|which) (?:is|are) (?:the|our|their) [\w\- ]{1,40}? (?:used|chosen|set|employed|adopted|reported))\b", re.IGNORECASE)  # "what learning rate", "what value of beta", "what is the optimizer used in DPO"
+_NUMERIC_QUESTION = re.compile(r"\b(?:how (?:many|much|often|long|far|large|big)|(?:what|which) (?:\w+ )?(?:percentage|share|fraction|size|number|rate|value)|values? of|(?:what|which) (?:is|are) (?:the|our|their) [\w\- ]{1,40}? (?:used|chosen|set|employed|adopted|reported|size|length|dimension|count|number|rate))\b", re.IGNORECASE)  # "what learning rate", "what value of beta", "what is the optimizer used in DPO"
 _DIGIT = re.compile(r"\d")
+_LABEL = re.compile(r"\b(?:figure|fig\.|table|section|appendix|equation|eq\.|algorithm|theorem)\s*[a-z]?\d+(?:\.\d+)*|\[\d[\d,\s\-]*\]", re.IGNORECASE)
+_NUMBER_WORD = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|thousand|million|billion|half|double|twice)\b", re.IGNORECASE)
+_QUANTITY_QUESTION = re.compile(r"\bhow (?:many|much)\b|\b(?:percentage|share|fraction|size|number|count|length|dimension|rate|values?)\b", re.IGNORECASE)  # asks for an amount (not "how far" or "how long" in the sense of a duration of text)
+NO_VALUE_PENALTY = 0.6  # a "how many / what value" question is answered by a sentence that states a value: one with no number (a figure caption, a definition) ranks lower
+
+
+def states_a_value(sentence):
+    """Whether `sentence` holds a number or a number word, not counting "Figure 1", "Table 2" and "[11]" labels."""
+    bare = _LABEL.sub(" ", sentence)
+    return bool(_DIGIT.search(bare) or _NUMBER_WORD.search(bare))
 COUNT_BOOST = 3.0  # a "how many X" question is answered by a sentence that writes a number right before X ("8 groups")
 _COUNTED = re.compile(r"(?<![\w.])\d[\d,.]*\s+([a-z][a-z\-]+)", re.IGNORECASE)
+_COUNTED_UNIT = re.compile(r"(?<![\w.])\d[\d,.]*(?:[kmbt]|[kmbt]b)?\s+([a-z][a-z\-]+)", re.IGNORECASE)  # "8 groups", "47B parameters", "32k tokens": a number with a unit suffix, counted for amount questions
 _VALUED = re.compile(r"([A-Za-z]{3,}|[\u03b1-\u03c9\u03d5\u03f5])\s*(?:=|of|is|was|to)\s*[-+]?\d", re.IGNORECASE)  # "β = 0.1", "batch size of 64", "learning rate of 1e-6": a value given to the very thing asked
 
 
@@ -191,13 +202,14 @@ def bm25_search(paper, question, limit=5, expand=True):
     ordered = _terms(question)  # the question's terms in the order it says them: two that follow each other are a phrase
     pairs = {(a, b) for a, b in zip(ordered, ordered[1:]) if a != b} if expand else set()
     numeric = bool(_NUMERIC_QUESTION.search(question))
+    quantity = numeric and bool(_QUANTITY_QUESTION.search(question))
     definitional = bool(_DEFINITIONAL_QUESTION.search(question))
 
     def rank(extra):
         scored = []
         for position, (doc, terms, (_, _, _, section, sentence, number)) in enumerate(zip(docs, sets, candidates)):
             matched = [term for term in query if term in terms]
-            counted = expand and numeric and (any(_stem_word(word) in query for word in _COUNTED.findall(sentence))
+            counted = expand and numeric and (any(_stem_word(word) in query for word in (_COUNTED_UNIT if quantity else _COUNTED).findall(sentence))
                                                or any(_stem_word(_GREEK_NAMES.get(word, word)) in query or _stem_word(_GREEK_NAMES.get(word, word)) in weights for word in _VALUED.findall(sentence)))  # a value given to a word the question uses or a synonym of it ("KL coefficient" and "β = 0.1")
             if not matched and not counted:
                 continue
@@ -213,7 +225,7 @@ def bm25_search(paper, question, limit=5, expand=True):
                 adjacent = {(a, b) for a, b in zip(doc, doc[1:])}
                 for a, b in pairs & adjacent:
                     score += PHRASE_WEIGHT * (math.log(1 + (total - frequency.get(a, 0) + 0.5) / (frequency.get(a, 0) + 0.5)) + math.log(1 + (total - frequency.get(b, 0) + 0.5) / (frequency.get(b, 0) + 0.5))) / 2
-            boost = (NUMERIC_BOOST if expand and numeric and _DIGIT.search(sentence) else 1.0) * (DEFINITION_BOOST if expand and definitional and _DEFINITION.search(sentence) else 1.0)
+            boost = (((NUMERIC_BOOST if states_a_value(sentence) else NO_VALUE_PENALTY) if quantity else NUMERIC_BOOST if _DIGIT.search(sentence) else 1.0) if expand and numeric else 1.0) * (DEFINITION_BOOST if expand and definitional and _DEFINITION.search(sentence) else 1.0)
             if counted:
                 boost *= COUNT_BOOST  # "We selected 8 groups": a number stated next to the very thing the question counts
             scored.append((-(score * ROLE_WEIGHT[section_role(section)] * boost), position, section, sentence, number))
