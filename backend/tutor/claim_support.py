@@ -567,14 +567,14 @@ def assess(answer, passages, known_text=""):
         if direction and _clause_explains(plain, plain_best, (_UP | _DOWN) & set(claim_list), (_DOWN if _UP & set(claim_list) else _UP) - set(claim_list)):
             direction = ""  # the opposite direction word belongs to another clause of the passage sentence, which the claim does not restate
         clash = clash or direction or None
-        if clash and _same_sides(plain, plain_best):
+        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
-        reversal = _order_reversal(plain, plain_best) or _comparison_reversal(plain, plain_best) or _preference_reversal(plain, plain_best)
+        reversal = _order_reversal(plain, plain_best) or _comparison_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
             continue
@@ -1088,3 +1088,58 @@ def _same_sides(claim, best):
     """True when the claim and `best` give the same winner and loser (a mirrored wording of one preference or scoped comparison)."""
     mine, theirs = _sides(claim), _sides(best)
     return bool(mine and theirs and mine[2] == theirs[2] and _same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1]) and not _same_argument(mine[0], mine[1]))
+
+
+# Temporal and training-phase order (18 Dec 2026): "trained first with supervised learning and then with RL" against the same sentence with the two phases swapped, "A before B" against "B before A", "A
+# followed by B" against "B followed by A". The earlier and the later step are read from the connective and aligned by their words; the opposed-pair rule of _order_reversal needs known antonyms and
+# a two-clause sentence, so it never sees these.
+_THEN = re.compile(r"\bfirst\b[,\s]+(?:(?:with|using|on|by|via|through)\s+)?(?P<a>[^,;.]+?)[,\s]+(?:and\s+)?(?:then|afterwards?|next|later|subsequently)\b[,\s]+(?:(?:with|using|on|by|via|through)\s+)?(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
+_THEN_ONLY = re.compile(r"(?P<a>[^,;.]+?)[,\s]+(?:and\s+)?then\s+(?:(?:with|using|on|by|via|through)\s+)?(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
+_FOLLOWED = re.compile(r"(?P<a>[^,;.]+?)\s+(?:is|are|was|were)?\s*followed\s+by\s+(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
+_BEFORE_AFTER = re.compile(r"(?P<a>[^,;.]+?)\s+(?P<word>before|prior\s+to|after)\s+(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
+_STEP_DROP = re.compile(r"^(?:(?:is|are|was|were|be|been|being|has|have|had|first|then|also|initially|finally)\s+)+", re.IGNORECASE)
+
+
+def _steps(sentence):
+    """(earlier key, later key) of the first ordering a sentence states with "first ... then", "then", "followed by", "before" or "after", or None. The subject and verb before the first step are kept out of
+    its key by taking only the words the two steps do not share."""
+    text = " ".join(sentence.split()).rstrip(".")
+    for pattern in (_THEN, _FOLLOWED, _THEN_ONLY, _BEFORE_AFTER):
+        found = pattern.search(text)
+        if not found:
+            continue
+        a, b = found.group("a"), found.group("b")
+        if pattern is _BEFORE_AFTER:
+            if found.group("word").lower() == "after":
+                a, b = b, a
+            if re.match(r"\s*(?:the\s+)?(?:\d|\w+\s+(?:epoch|step|day|hour)s?\b)", b, re.IGNORECASE):
+                return None  # "after 3 epochs": a time, not a step
+        left, right = _arg_key(a), _arg_key(b)
+        if pattern is not _FOLLOWED and pattern is not _BEFORE_AFTER:
+            left = left - right
+            right = right
+        if left and right and not _same_argument(left, right):
+            return left, right
+    return None
+
+
+def _sequence_reversal(claim, best):
+    """The description of an ordering the claim states in the opposite direction from `best`, or ""."""
+    mine, theirs = _steps(claim), _steps(best)
+    if not mine or not theirs:
+        return ""
+    (a, b), (c, d) = mine, theirs
+    if _contained(a, d) and _contained(b, c) and not (_contained(a, c) and _contained(b, d)):
+        return f"which step comes first ({' '.join(sorted(a))} and {' '.join(sorted(b))})"
+    return ""
+
+
+def _contained(x, y):
+    """The key words of the shorter step are all in the longer one."""
+    return bool(x and y) and (x <= y or y <= x or len(x & y) >= max(1, min(len(x), len(y)) - 1) and len(x & y) / min(len(x), len(y)) >= 0.75)
+
+
+def _same_steps(claim, best):
+    """True when the claim and `best` order the same two steps the same way (\"B after A\" for \"A before B\"): the mirrored wording of one ordering, not a clash between before and after."""
+    mine, theirs = _steps(claim), _steps(best)
+    return bool(mine and theirs and _contained(mine[0], theirs[0]) and _contained(mine[1], theirs[1]) and not _contained(mine[0], mine[1]))
