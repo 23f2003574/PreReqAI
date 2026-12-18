@@ -132,9 +132,22 @@ _GRADE_FACTOR = {"hard": 0.6, "good": 1.0, "easy": 1.4}
 _EASE_CHANGE = {"again": -0.2, "hard": -0.15, "good": 0.0, "easy": 0.15}
 
 
+EARLY_GRACE_FRACTION, EARLY_GRACE_HOURS = 0.1, 6.0  # an answer within this much of the planned wait (the smaller: a tenth of it or 6 hours) before the due time still counts as on time: a heuristic, not fitted to learners
+
+
+def _early(entry, grade, moment):
+    """True when `grade` is a success given before the question was due (by more than the grace above): a review that happens early, or twice at once, cannot lengthen the wait. A miss is never early."""
+    if grade == "again" or not entry:
+        return False
+    due, planned = parse_time(entry.get("due")), entry.get("interval_hours")
+    if due is None or not isinstance(planned, (int, float)) or not entry.get("attempts"):
+        return False
+    return (due - moment) > timedelta(hours=min(EARLY_GRACE_HOURS, EARLY_GRACE_FRACTION * planned))
+
+
 def graded_update(entry, concept, grade, moment, difficulty="Medium", graded=None):
     """The entry of a question after a review answered with one of GRADES (again, hard, good, easy). Each question has its own `ease` (starting from its difficulty, then raised or lowered
-    by every grade, between MIN_EASE and MAX_EASE). `again` resets the streak and returns in MISSED_RETRY; the first two successes wait 1 and 3 days, later ones the previous wait times the
+    by every grade, between MIN_EASE and MAX_EASE). `again` resets the streak and returns in MISSED_RETRY; a success given EARLY (before the due time, beyond a small grace, see _early) is recorded in the counters and history but moves neither streak, ease, interval nor due, so reviewing early or repeatedly in one sitting cannot lengthen the wait; the first two successes wait 1 and 3 days, later ones the previous wait times the
     ease; `hard` waits 0.6 of that, `easy` 1.4 of it, never less than 12 hours or more than MAX_INTERVAL_DAYS. `last_outcome` stays knew/missed (again is missed) so older readers keep working."""
     if grade not in GRADES:
         raise ValueError(f"a grade is one of {', '.join(GRADES)}, not {grade!r}")
@@ -142,6 +155,10 @@ def graded_update(entry, concept, grade, moment, difficulty="Medium", graded=Non
     outcome = "missed" if grade == "again" else "knew"
     knew, missed = entry.get("knew", 0) + (outcome == "knew"), entry.get("missed", 0) + (outcome == "missed")
     streak = entry.get("streak", 0) + 1 if outcome == "knew" else 0
+    if _early(entry, grade, moment):  # a success before the item is due shows nothing the schedule has not already assumed: it is counted and recorded, but streak, ease, interval and due stay
+        held = {"streak": entry.get("streak", 0), "ease": entry.get("ease", EASE_START.get(difficulty, 2.5)), "interval_hours": entry["interval_hours"], "due": entry["due"]}
+        return {**_graded(entry, graded, moment), "concept": concept, "attempts": knew + missed, "knew": knew, "missed": missed, "last_outcome": outcome, "last_grade": grade,
+                "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), **held, **_graded_interval(entry, graded, held["interval_hours"])}
     ease = round(min(MAX_EASE, max(MIN_EASE, entry.get("ease", EASE_START.get(difficulty, 2.5)) + _EASE_CHANGE[grade])), 2)
     if grade == "again":
         wait = MISSED_RETRY
@@ -157,7 +174,7 @@ def schedule(items, today, cap=10, horizon_days=30, deadlines=None, rank=None):
     """Lay review items out over days without ever exceeding `cap` per day. `items` are queue entries ({question_id, concept, due}); `today` a date. Each day, from today, takes at most `cap` of the items that are due by then, the one with the
     EARLIEST DEADLINE first (`deadlines`: {question_id: date} by which the item must be reviewed, such as the day a mastered concept is forecast to lapse; an item with none has no deadline), then the most overdue, then the lowest `rank`
     ({concept: number}, so a concept that others build on comes first), then the question id. A long absence therefore becomes a few capped days, never one huge day, and an item with a deadline is placed on or before it whenever the cap allows.
-    Items that would fall after `horizon_days` days from today are returned as `deferred` (still due, not scheduled). Returns {"days": [{date, count, items}], "deferred": [...], "cap", "backlog_days"}: backlog_days is how many days the overdue
+    Items that would fall after `horizon_days` days from today are returned as `deferred`: not placed on a day, either because they are overdue beyond the cap or because they are not due until after the horizon (each carries its `due`). Returns {"days": [{date, count, items}], "deferred": [...], "cap", "backlog_days"}: backlog_days is how many days the overdue
     backlog takes to clear."""
     from datetime import date as _date
 

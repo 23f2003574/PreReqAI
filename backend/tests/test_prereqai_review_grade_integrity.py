@@ -1,11 +1,12 @@
 """A self-graded review moves a question's schedule, never its concept, and never creates a question (17 Dec audit task 3): the stored entry is the authority on the concept,
 a conflicting concept is refused with 422, an unknown question with 404, and nothing is written either way."""
 import json
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import learner_profile
+from backend import learner_profile, spaced_review
 from backend.main import app
 
 pytestmark = pytest.mark.prereqai
@@ -18,7 +19,7 @@ def path(tmp_path, monkeypatch):
     target = learner_profile.profile_path(str(tmp_path), "rv")
     learner_profile.save(target, [], [], {})
     for number in (1, 2):
-        learner_profile.record_quiz(target, f"Attention:{number}", "Attention", "knew", graded={"correct": True, "confidence": "high", "answer_format": "choice"})
+        learner_profile.record_quiz(target, f"Attention:{number}", "Attention", "knew", moment=spaced_review.now() - timedelta(days=3), graded={"correct": True, "confidence": "high", "answer_format": "choice"})  # answered three days ago, so both are due
     return target
 
 

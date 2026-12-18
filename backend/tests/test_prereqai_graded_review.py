@@ -93,7 +93,7 @@ def test_old_review_records_load_unchanged_and_gain_ease_when_graded_and_invalid
            "interval_hours": 72.0, "due": "2026-11-08T00:00:00Z"}
     path.write_text(json.dumps({"format": learner_profile.FORMAT, "schema_version": 2, "known": [], "studied": [], "quiz": {"Softmax:1": old}}), encoding="utf-8")
     assert learner_profile.load_full(path)[0]["quiz"]["Softmax:1"] == old
-    entry = learner_profile.record_review(path, "Softmax:1", "Softmax", "easy", moment=T0)
+    entry = learner_profile.record_review(path, "Softmax:1", "Softmax", "easy", moment=T0 + timedelta(days=7))  # on the day it falls due (an earlier success would leave ease and interval alone)
     saved = json.loads(path.read_text())["quiz"]["Softmax:1"]
     assert saved["attempts"] == 4 and saved["knew"] == 3 and saved["missed"] == 1 and saved["first_seen"] == old["first_seen"] and saved["last_grade"] == "easy" and 2.5 < saved["ease"] <= 2.65 and entry == saved
     bad = json.dumps({"format": learner_profile.FORMAT, "schema_version": 2, "known": [], "studied": [], "quiz": {"Softmax:1": {**old, "ease": 9, "last_grade": "good"}}}).encode()
