@@ -417,6 +417,7 @@ SUCCESS_MODELS = {
     ("delete", "/api/custom-concepts"): CustomConcepts,
     ("post", "/api/custom-concepts/prerequisites"): CustomConcepts,
     ("delete", "/api/custom-concepts/prerequisites"): CustomConcepts,
+    ("post", "/api/custom-concepts/prerequisites/verify"): CustomConcepts,
     ("get", "/api/me/export"): MyExport,
     ("delete", "/api/me/data"): MyErased,
     ("get", "/health"): Health,

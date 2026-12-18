@@ -59,6 +59,7 @@ PLATFORM_NAMES = ("filelock", "private_dir", "replace_file", "token_registry", "
 PLATFORM_METHODS = {"chmod", "symlink_to"}
 # Test files that touch files, processes or signals but are deliberately not run on Windows and macOS, each with the reason.
 PLATFORM_EXCLUSIONS = {
+    "test_prereqai_review_elapsed_time.py": "grades items on injected clock moments against a temporary profile folder; no platform behaviour beyond a temporary directory",
     "test_prereqai_ci_coverage.py": "reads the repository's own workflow text; no platform behaviour",
     "test_prereqai_runtime_image.py": "stages the Docker runtime image, which is built on Linux only",
     "test_prereqai_start_methods.py": "multiprocessing start-method test that already runs in the Linux matrix and is covered on the platforms by the lock stress job",

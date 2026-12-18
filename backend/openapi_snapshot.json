@@ -4683,7 +4683,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CustomConceptsResponse"
+                }
               }
             },
             "description": "Successful Response"
