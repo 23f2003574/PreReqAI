@@ -149,3 +149,32 @@ def glossary(links):
             entry = seen.setdefault(key, {**item, "equations": []})
             entry["equations"].append(equation_id)
     return list(seen.values())
+
+
+_ROLE = r"(?:parameters?|hyper-?parameters?|coefficients?|weights?|penalty|temperature)"
+_EXPLAINS = re.compile(rf"(?:\b(?:scaled|controlled|weighted|governed|determined|regulari[sz]ed|set|tuned)\s+by\s+|\b{_ROLE}\s+(?:called\s+|named\s+)?|\b(?:strength|weight)\s+of\s+[^,.;]{{0,30}}\bby\s+)(?P<symbol>[α-ωΑ-Ω])(?![\w])|(?<![\w])(?P<lead>[α-ωΑ-Ω])\s+(?:controls?|determines?|scales?|weights?|governs?|regulates?)\b", re.IGNORECASE)
+
+
+WORD_WINDOW, ACRONYM_WINDOW = 6, 20  # words after the symbol that explain it, and how far an acronym (KL, PPO) may be and still be said of it
+
+
+def symbol_glossary(sentences):
+    """{symbol: [text, ...]} of what the paper itself says each Greek-letter symbol is: the meaning of every definition it writes ("where β is a parameter controlling the deviation from the base reference policy", see
+    `definitions`), and, for every other sentence that explains the symbol by a role ("scaled by β", "the parameter β", "β controls"), the WORD_WINDOW words after the symbol
+    and the acronyms within ACRONYM_WINDOW of it ("scaled by β, i.e, ... accounting for the strength of the KL constraint" gives KL). Only this paper's own sentences are read; no meaning
+    comes from outside it, so a term the paper never puts beside a symbol is not linked to it."""
+    found: dict[str, Any] = {}
+    for sentence in sentences:
+        for symbol, meaning in definitions(sentence):
+            if re.fullmatch(r"[α-ωΑ-Ω]", symbol):
+                found.setdefault(symbol, []).append(meaning)
+        words = re.findall(r"[α-ωΑ-Ω]|[A-Za-z][A-Za-z\-]*", sentence)
+        for match in _EXPLAINS.finditer(sentence):
+            group = "symbol" if match.group("symbol") else "lead"
+            symbol = match.group(group)
+            before = len(re.findall(r"[α-ωΑ-Ω]|[A-Za-z][A-Za-z\-]*", sentence[:match.start(group)]))
+            at = min(before, len(words) - 1)
+            after = words[at + 1:at + 1 + WORD_WINDOW]
+            acronyms = [w for w in words[max(0, at - ACRONYM_WINDOW):at + 1 + ACRONYM_WINDOW] if re.fullmatch(r"[A-Z]{2,5}", w)]
+            found.setdefault(symbol, []).append(" ".join([*after, *acronyms]))
+    return found

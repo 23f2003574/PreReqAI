@@ -84,7 +84,7 @@ def _index(paper):
         if row.get("kind") == "table_row" and len(row.get("cells", [])) == 2:
             for term in set(_tokens(row_words(row["row_label"]))):
                 frequency.setdefault(term, 1)
-    built = {"marker": marker, "local": _local_terms([c[4] for c in candidates]), "candidates": candidates, "docs": docs, "sets": sets, "frequency": frequency, "average": (sum(len(d) for d in docs) / len(docs)) if docs else 1.0}
+    built = {"marker": marker, "local": _local_terms([c[4] for c in candidates]), "symbols": _symbol_terms([c[4] for c in candidates], frequency), "candidates": candidates, "docs": docs, "sets": sets, "frequency": frequency, "average": (sum(len(d) for d in docs) / len(docs)) if docs else 1.0}
     built["average"] = built["average"] or 1.0
     try:
         _INDEXES[id(paper)] = (weakref.ref(paper), built)
@@ -100,6 +100,32 @@ def _local_terms(sentences):
     from backend.abbreviations import find_definitions
 
     return {key: _tokens(item["phrase"]) for key, item in find_definitions(sentences).items()}
+
+
+SYMBOL_VALUE_BOOST = 3.0  # a sentence that gives a value to the symbol a question names or the paper's prose ties to it ("β = 0.1") outranks sentences that only share its words
+SYMBOL_SHARE = 0.1  # a word in more than this share of a paper's sentences ("model", "policy", "DPO") says nothing about which symbol is meant
+
+
+def _symbol_terms(sentences, frequency):
+    """{symbol name ("beta"): stemmed terms} that the paper's own glossary and explanatory prose attach to each Greek-letter symbol (equation_links.symbol_glossary), without the words that are everywhere in the paper and without
+    the symbol's own name. "where β is a parameter controlling the deviation from the base reference policy" and "scaled by β ... the strength of the KL constraint" make "kl" and "constraint" terms of beta; a word the paper never
+    puts beside the symbol is not."""
+    from backend.parsing.equation_links import symbol_glossary
+
+    limit = SYMBOL_SHARE * max(1, len(sentences))
+    found = {}
+    for symbol, texts in symbol_glossary(sentences).items():
+        name = _GREEK_NAMES.get(symbol.lower())
+        if name:
+            terms = {t for text in texts for t in {*_tokens(text), *(_stem_word(a.lower()) for a in re.findall(r"\b[A-Z]{2,5}\b", text))} if frequency.get(t, 0) <= limit and len(t) >= 2}
+            found[name] = terms - set(_tokens(name))
+    return found
+
+
+def _symbol_expansion(question, query, symbols):
+    """{symbol name: ALIAS_WEIGHT} for each symbol whose glossary terms (_symbol_terms) the question uses: "What is the KL coefficient used by DPO?" says "kl", which the paper's own prose ties to β, so "beta" joins the query and a
+    sentence that gives β a value ("β = 0.1") is counted as the value asked for. A symbol the question already names is left alone."""
+    return {name: ALIAS_WEIGHT for name, terms in symbols.items() if query & terms and name not in query and _stem_word(name) not in query}
 
 
 def _local_expansion(question, query, local):
@@ -147,7 +173,7 @@ SYNONYMS = (  # groups of words a paper and a reader use for the same thing; a q
     ("method", "approach", "technique", "procedure"), ("use", "employ", "utilize", "apply"), ("show", "demonstrate", "reveal", "indicate"), ("small", "fewer", "reduced", "lightweight"),
     ("refuse", "decline", "reject", "abstain"), ("harmful", "toxic", "unsafe", "offensive"), ("help", "assist", "support"), ("train", "pretrain", "fine-tune", "finetune"),
     ("dataset", "corpus", "benchmark"), ("measure", "metric", "evaluate", "score"), ("limit", "restrict", "bound", "cap"), ("reason", "reasoning", "inference", "deduce"),
-    ("step", "stage", "phase"), ("choose", "select", "pick", "prefer"), ("avoid", "prevent", "alleviate", "mitigate"), ("memory", "cache", "storage"), ("coefficient", "beta", "hyperparameter"),
+    ("step", "stage", "phase"), ("choose", "select", "pick", "prefer"), ("avoid", "prevent", "alleviate", "mitigate"), ("memory", "cache", "storage"),
 )
 DEFINITION_BOOST = 1.2  # "What is X?" prefers a sentence that defines something
 _DEFINITIONAL_QUESTION = re.compile(r"^\s*(?:what\s+(?:is|are|does)\b|define\b|how\s+is\b.{0,40}\bdefined)", re.IGNORECASE)
@@ -202,7 +228,7 @@ def bm25_search(paper, question, limit=5, expand=True):
     if not query or not candidates:
         return []
     docs, sets, frequency, total, average = index["docs"], index["sets"], index["frequency"], len(index["docs"]), index["average"]
-    weights = {**_local_expansion(question, query, index.get("local", {})), **_alias_terms(question, query)} if expand else {}
+    weights = {**_local_expansion(question, query, index.get("local", {})), **_alias_terms(question, query), **_symbol_expansion(question, query, index.get("symbols", {}))} if expand else {}
     from backend.session.context_retriever import _terms
 
     ordered = _terms(question)  # the question's terms in the order it says them: two that follow each other are a phrase
@@ -210,6 +236,8 @@ def bm25_search(paper, question, limit=5, expand=True):
     numeric = bool(_NUMERIC_QUESTION.search(question))
     quantity = numeric and bool(_QUANTITY_QUESTION.search(question))
     definitional = bool(_DEFINITIONAL_QUESTION.search(question))
+
+    linked = {name for name in index.get("symbols", {}) if name in weights or name in query or _stem_word(name) in query} if expand and numeric else set()
 
     def rank(extra):
         scored = []
@@ -234,6 +262,8 @@ def bm25_search(paper, question, limit=5, expand=True):
             boost = (((NUMERIC_BOOST if states_a_value(sentence) else NO_VALUE_PENALTY) if quantity else NUMERIC_BOOST if _DIGIT.search(sentence) else 1.0) if expand and numeric else 1.0) * (DEFINITION_BOOST if expand and definitional and _DEFINITION.search(sentence) else 1.0)
             if counted:
                 boost *= COUNT_BOOST  # "We selected 8 groups": a number stated next to the very thing the question counts
+                if linked & {_GREEK_NAMES.get(word, word).lower() for word in _VALUED.findall(sentence)}:
+                    boost *= SYMBOL_VALUE_BOOST  # "β = 0.1" for a question about beta, or about what the paper's own prose ties to beta (the KL coefficient): the value is the answer
             scored.append((-(score * ROLE_WEIGHT[section_role(section)] * boost), position, section, sentence, number))
         scored.sort(key=lambda item: item[:2])
         return scored
