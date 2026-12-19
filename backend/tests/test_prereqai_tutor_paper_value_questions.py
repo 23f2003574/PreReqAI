@@ -13,10 +13,11 @@ VALUES = [("What is the beta used in DPO experiments?", "β = 0.1"), ("What is t
 
 @pytest.fixture(scope="module")
 def dpo(tmp_path_factory):
-    import os
-    os.environ["PREREQAI_SESSION_DIR"] = str(tmp_path_factory.mktemp("sessions"))
+    patch = pytest.MonkeyPatch()
+    patch.setenv("PREREQAI_SESSION_DIR", str(tmp_path_factory.mktemp("sessions")))
     client = TestClient(app, base_url="http://localhost")
     sid = client.post("/api/prerequisites/analyze", files={"paper": ("dpo.pdf", open(DPO, "rb"), "application/pdf")}).json()["session_id"]
+    patch.undo()  # the session is built; later test files must not inherit the folder
     return client, sid
 
 
