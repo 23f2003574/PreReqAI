@@ -20,7 +20,7 @@ def test_a_concept_question_lists_its_prerequisites():
 
 def test_studied_prerequisites_are_marked():
     assert _ask("What are the prerequisites of Backpropagation?", "--studied", "Calculus") == \
-        "Backpropagation builds on Calculus (studied), Neural Networks."
+        "Backpropagation builds on Calculus (studied), Neural Networks, Gradient Descent."  # Gradient Descent since 19 Dec 2026 (task 11)
 
 
 def test_a_why_question_still_gets_the_definition():

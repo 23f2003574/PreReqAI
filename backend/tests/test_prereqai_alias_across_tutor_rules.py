@@ -31,4 +31,4 @@ def test_quiz_on_an_alias_quizzes_the_concept_it_names():
 
 def test_prerequisites_of_an_alias_are_those_of_the_concept():
     assert _ask("Which prerequisites does backprop need?") == _ask("Which prerequisites does Backpropagation need?")
-    assert _ask("Which prerequisites does backprop need?") == "Backpropagation builds on Calculus, Neural Networks."
+    assert _ask("Which prerequisites does backprop need?") == "Backpropagation builds on Calculus, Neural Networks, Gradient Descent."  # Gradient Descent since 19 Dec 2026 (task 11)

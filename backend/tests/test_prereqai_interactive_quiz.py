@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from backend.main import app
 from backend.platform import platform
 from backend.session import session_manager
+from backend.tutor import quiz_session
 from backend.tutor.quiz_bank import QUIZ_BANK
 
 pytestmark = pytest.mark.prereqai
@@ -66,10 +67,12 @@ def test_self_reported_outcomes_never_make_mastery(sid):  # mastery comes from a
 
 def test_without_a_concept_the_least_practised_paper_concept_comes_first(sid):
     paper_concepts = sorted(c.name for c in session_manager.get(sid).paper.concepts if c.name in QUIZ_BANK)
+    needs = quiz_session._needs_first(paper_concepts)  # a concept whose prerequisite is also a candidate waits for it (Backpropagation builds on Gradient Descent since 19 Dec 2026, task 11)
+    order = [name for name in paper_concepts if not needs[name]] + [name for name in paper_concepts if needs[name]]
     first = ask(sid).json()
-    assert first["concept"] == paper_concepts[0]  # nothing attempted yet: the first by name
+    assert first["concept"] == order[0]  # nothing attempted yet: the first by name among those that wait for no other
     answer_once(sid, "knew")
-    assert ask(sid).json()["concept"] == paper_concepts[1]  # another concept now has fewer attempts
+    assert ask(sid).json()["concept"] == order[1]  # another concept now has fewer attempts
 
 
 def test_the_same_concept_rotates_through_its_questions(sid):
