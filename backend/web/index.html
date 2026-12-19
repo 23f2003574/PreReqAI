@@ -103,7 +103,7 @@
     <section id="confidencebox"><h2>How far to trust this extraction</h2><div id="confidence"></div></section>
     <section id="candidatebox"><h2>Terms this paper uses that PreReqAI does not know</h2>
       <p class="meta">Suggestions only: nothing here is added to the analysis unless you confirm it. A confirmed term is detected the next time you analyse a paper (it has no prerequisite rules).</p>
-      <div id="candidates"></div><div id="customProposals"></div><div id="candidateMsg" role="status" aria-live="polite"></div></section>
+      <div id="candidates"></div><div id="customProposals"></div><div id="customEdges"></div><div id="candidateMsg" role="status" aria-live="polite"></div></section>
     <section><h2>Prerequisite gaps</h2><div id="gaps"></div></section>
     <section id="treebox"><h2>Prerequisite tree</h2>
       <p class="lead">Each concept of the paper with what it builds on; open a branch to see the prerequisites of its prerequisites.</p>
@@ -494,13 +494,37 @@ function renderCustomProposals(report) {  // prerequisites the paper states for 
     card.appendChild(el("p", (c.page_number ? "Page " + c.page_number + ", " : "") + (c.section || "") + ": " + c.sentence, "meta"));
     var ok = el("button", "Confirm that " + c.concept + " needs " + c.prerequisite, "small"); ok.type = "button";
     ok.addEventListener("click", async function () {
-      var r = await fetch("/api/custom-concepts/prerequisites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ concept: c.concept, prerequisite: c.prerequisite, quote: c.sentence, page_number: c.page_number, section: c.section }) }), b = await r.json();
+      var r = await fetch("/api/custom-concepts/prerequisites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ concept: c.concept, prerequisite: c.prerequisite, quote: c.sentence, page_number: c.page_number, section: c.section, session_id: state.sid }) }), b = await r.json();
       $("candidateMsg").textContent = r.ok ? c.concept + " now needs " + c.prerequisite + ". " + b.note : (b.detail || "It could not be confirmed.");
-      if (r.ok) ok.disabled = true;
+      if (r.ok) { ok.disabled = true; renderCustomEdges(); }
     });
     card.appendChild(ok); box.appendChild(card);
   });
   fill("customProposals", box);
+}
+
+async function renderCustomEdges() {  // every prerequisite the learner confirmed for a custom concept: verified ones enter plans, unverified ones can be verified against the paper that is open
+  var box = el("div"), r = await fetch("/api/custom-concepts"), b = r.ok ? await r.json() : { concepts: [] };
+  (b.concepts || []).forEach(function (concept) {
+    (concept.prerequisites || []).forEach(function (edge) {
+      var card = el("div", null, "card");
+      card.appendChild(el("h3", concept.name + " needs " + edge.name + " (" + (edge.verified ? "verified" : "not verified") + ")"));
+      card.appendChild(el("p", (edge.page_number ? "Page " + edge.page_number + ", " : "") + (edge.section ? edge.section + ": " : "") + (edge.quote || "no sentence was recorded"), "meta"));
+      if (edge.verified) card.appendChild(el("p", "It is part of the plan the next time a paper is analysed.", "meta"));
+      else {
+        card.appendChild(el("p", "Unverified: no plan uses it until its sentence is found in the paper and names both.", "meta"));
+        var check = el("button", "Verify " + concept.name + " needs " + edge.name + " against this paper", "small"); check.type = "button";
+        check.addEventListener("click", async function () {
+          var v = await fetch("/api/custom-concepts/prerequisites/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ concept: concept.name, prerequisite: edge.name, session_id: state.sid }) }), vb = await v.json();
+          $("candidateMsg").textContent = v.ok ? concept.name + " needs " + edge.name + " is verified. " + vb.note : (vb.detail || "It could not be verified.");
+          renderCustomEdges();
+        });
+        card.appendChild(check);
+      }
+      box.appendChild(card);
+    });
+  });
+  fill("customEdges", box);
 }
 
 function renderCandidates(report) {
@@ -591,7 +615,7 @@ function render(body) {
   state.planStart = (body && body.plan_start) || null; state.paper = paper; state.difficulty = report.paper_difficulty || null;
   state.paths = report.study_paths || null; renderPaths();
   pq.list = null; pq.card = null; pq.done = {}; renderPaperCard();
-  renderTree(report.prerequisite_tree); renderMath(report); renderConfidence(report); renderCandidates(report); renderCustomProposals(report); renderWhy(report); renderRoadmap(report);
+  renderTree(report.prerequisite_tree); renderMath(report); renderConfidence(report); renderCandidates(report); renderCustomProposals(report); renderCustomEdges(); renderWhy(report); renderRoadmap(report);
   state.mine = report.personalised_plan || null; renderMine();
   state.studyTime = report.study_time || null; state.readiness = report.readiness || null;
   state.studied = {}; (report.study_progress || []).forEach(function (p) { if (p.completed) state.studied[p.concept] = true; });

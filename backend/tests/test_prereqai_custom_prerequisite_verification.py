@@ -10,7 +10,8 @@ from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
 from backend.models import Paper
 from backend.models.concept import DetectedConcept
 from backend.session import session_manager
-from backend.sentences import split_sentences
+from backend.sentences import split_sentences  # noqa: F401
+from backend.tests import custom_paper_support
 
 pytestmark = pytest.mark.prereqai
 client = TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
@@ -23,10 +24,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv(custom_concepts.ENV, str(tmp_path / "custom.json"))
     session_manager.sessions.clear()
     client.post("/api/custom-concepts", json={"name": "Sliding Window Cache"})
-    session_id = platform.analyze("examples/prerequisites/sample-paper.pdf")["session_id"]
+    session_id = platform.analyze(str(custom_paper_support.build(tmp_path / "swc.pdf")))["session_id"]  # a paper whose sentence says that the custom concept builds on probability (since 19 Dec the quote must name both)
     paper = session_manager.get(session_id).paper
-    paragraph = next(p for p in paper.paragraphs if any(len(s) > 40 for s in split_sentences(" ".join(p.content.split()))))
-    sentence = next(s for s in split_sentences(" ".join(paragraph.content.split())) if len(s) > 40)
+    sentence = custom_paper_support.SENTENCE
+    paragraph = next(p for p in paper.paragraphs if sentence in " ".join(p.content.split()))
     yield {"session": session_id, "sentence": sentence, "page": paragraph.page_number, "section": paragraph.section_title}
     session_manager.sessions.clear()
 

@@ -176,9 +176,26 @@ def _norm(text):
     return " ".join(str(text).replace("\u00ad", "").split())
 
 
-def verify_quote(paper, quote, page_number=None):
+def _target_terms(target):
+    """The names a prerequisite goes by in a paper: its canonical name and, for a registry concept, its aliases."""
+    from backend.concepts.concept_registry import ConceptRegistry
+
+    concept = next((c for c in ConceptRegistry().all() if c.name == target), None)
+    return [target, *(concept.aliases if concept else ())]
+
+
+def _names_both(sentence, concept_terms, target_terms):
+    """True when `sentence` names the custom concept (its name or an alias) and the prerequisite (its name or an alias) as whole words, singular or plural, in any order: a sentence that says something about neither, or
+    only about one of them, does not support that one needs the other."""
+    from backend.concepts.custom_prerequisites import _mentions
+
+    return bool(_mentions(sentence, {t: t for t in concept_terms if t})) and bool(_mentions(sentence, {t: t for t in target_terms if t}))
+
+
+def verify_quote(paper, quote, page_number=None, concept_terms=None, target_terms=None):
     """(page_number, section) of the paper sentence `quote` is, word for word (whitespace aside); CustomConceptError when it is empty, is not a whole sentence of a body paragraph, or is not on the page given. The
-    sentence must also occur in the text of the page it is attributed to, so the attribution is checked, not trusted."""
+    sentence must also occur in the text of the page it is attributed to, so the attribution is checked, not trusted. With `concept_terms` and `target_terms` (the names of the custom concept and of its prerequisite) the sentence must
+    also name both: a sentence that merely occurs somewhere in the paper does not show that the one needs the other."""
     from backend.sentences import split_sentences
 
     wanted = _norm(quote)
@@ -190,6 +207,8 @@ def verify_quote(paper, quote, page_number=None):
             continue
         for sentence in split_sentences(_norm(paragraph.content or "")):
             if _norm(sentence) == wanted and (not pages or wanted in pages.get(paragraph.page_number, "")):
+                if concept_terms is not None and not _names_both(wanted, concept_terms, target_terms or []):
+                    raise CustomConceptError(f"the sentence does not support the relationship: it must name both {concept_terms[0]!r} and {(target_terms or ['the prerequisite'])[0]!r} (or one of their aliases)")
                 return paragraph.page_number, paragraph.section_title or ""
     raise CustomConceptError("the quote is not a sentence of that paper" + (f" on page {page_number}" if page_number is not None else ""))
 
@@ -205,9 +224,6 @@ def add_prerequisite(concept, prerequisite, quote="", page_number=None, section=
     if problem:
         raise CustomConceptError(problem)
     verified = paper is not None
-    if verified:
-        page_number, found_section = verify_quote(paper, quote, page_number)
-        section = section or found_section
     with locked(path):
         concepts, stored_problem = load(path)
         if stored_problem:
@@ -215,6 +231,9 @@ def add_prerequisite(concept, prerequisite, quote="", page_number=None, section=
         item = next((c for c in concepts if c["name"].lower() == str(concept).strip().lower()), None)
         if item is None:
             raise CustomConceptError(f"{concept!r} is not a confirmed custom concept")
+        if verified:
+            page_number, found_section = verify_quote(paper, quote, page_number, [item["name"], *item["aliases"]], _target_terms(target))
+            section = section or found_section
         if target.lower() == item["name"].lower():
             raise CustomConceptError(f"{item['name']} cannot be its own prerequisite")
         if any(n["name"] == target for n in item["prerequisites"]):
@@ -243,7 +262,7 @@ def verify_prerequisite(concept, prerequisite, paper, session_id=""):
         edge = next((n for n in (item["prerequisites"] if item else []) if n["name"].lower() == str(prerequisite).strip().lower()), None)
         if item is None or edge is None:
             raise CustomConceptError(f"{prerequisite!r} is not a confirmed prerequisite of {concept!r}")
-        edge["page_number"], found_section = verify_quote(paper, edge["quote"], edge["page_number"])
+        edge["page_number"], found_section = verify_quote(paper, edge["quote"], edge["page_number"], [item["name"], *item["aliases"]], _target_terms(_target(edge["name"])[0] or edge["name"]))
         edge["section"] = edge["section"] or found_section
         edge["verified"], edge["verified_session"] = True, str(session_id)[:80]
         _write(path, concepts)
