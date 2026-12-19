@@ -20,7 +20,10 @@ def build_paths(paper, rules=None, hours=None):
     from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
 
     rules = PrerequisiteDetector.PREREQUISITE_RULES if rules is None else rules
-    hours = PrerequisiteLearningPlanner.STUDY_TIME if hours is None else hours
+    if hours is None:  # the plan's own hours: the curated STUDY_TIME, else the hours of the concept's curated study link (a concept-level prerequisite such as Gradient Descent)
+        from backend.resources.learning_resource_recommender import LearningResourceRecommender
+
+        hours = {**{name: link[3] for name, link in LearningResourceRecommender.CONCEPT_RESOURCES.items()}, **PrerequisiteLearningPlanner.STUDY_TIME}
     studied = {item.concept for item in getattr(paper, "study_progress", []) if item.completed}
     known = {item.concept for item in getattr(paper, "missing_prerequisites", []) if item.reason == KNOWN_REASON}
     resources = {item.concept: {"title": item.title, "provider": item.provider, "url": item.url, "estimated_hours": item.estimated_hours}

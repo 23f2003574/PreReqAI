@@ -777,6 +777,143 @@
       "kind": "curated",
       "source": "curated by maintainers",
       "rationale": "PPO is a policy-gradient algorithm of reinforcement learning."
+    },
+    {
+      "concept": "Multi-Head Attention",
+      "needs": [
+        "Self-Attention"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "Multi-head attention runs several self-attention heads in parallel: self-attention is the unit it repeats."
+    },
+    {
+      "concept": "Graph Attention Network",
+      "needs": [
+        "Graph Neural Network",
+        "Message Passing"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "A graph attention network is a graph neural network whose messages are attention-weighted."
+    },
+    {
+      "concept": "Graph Convolution",
+      "needs": [
+        "Graph Neural Network",
+        "Message Passing"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "Graph convolution is the message-passing layer of a graph neural network."
+    },
+    {
+      "concept": "Backpropagation",
+      "needs": [
+        "Gradient Descent"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "Backpropagation computes the gradients that gradient descent uses: the update rule is the reason it exists."
+    },
+    {
+      "concept": "Bellman Equation",
+      "needs": [
+        "Value Function"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "The Bellman equation is a recursion on the value function."
+    },
+    {
+      "concept": "Q-Learning",
+      "needs": [
+        "Bellman Equation",
+        "Value Function"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "Q-learning applies the Bellman recursion to an action-value function."
+    },
+    {
+      "concept": "Actor-Critic",
+      "needs": [
+        "Policy Gradient",
+        "Value Function"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "An actor-critic method combines a policy gradient (the actor) with a learned value function (the critic)."
+    },
+    {
+      "concept": "Diffusion Model",
+      "needs": [
+        "Forward Process",
+        "Reverse Process",
+        "Noise Schedule"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "A diffusion model is defined by a forward noising process, a learned reverse process and the schedule that sets the noise."
+    },
+    {
+      "concept": "Reverse Process",
+      "needs": [
+        "Forward Process"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "The reverse process undoes the forward process, so it is defined in terms of it."
+    },
+    {
+      "concept": "Vision Transformer",
+      "needs": [
+        "Self-Attention"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "A vision Transformer applies self-attention to image patches (its Transformer prerequisite is already in the table)."
+    },
+    {
+      "concept": "LoRA",
+      "needs": [
+        "Parameter-Efficient Fine-Tuning",
+        "Fine-Tuning"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "LoRA is a parameter-efficient method of fine-tuning."
+    },
+    {
+      "concept": "Parameter-Efficient Fine-Tuning",
+      "needs": [
+        "Fine-Tuning"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "Parameter-efficient fine-tuning is fine-tuning that updates few parameters."
+    },
+    {
+      "concept": "Proximal Policy Optimization",
+      "needs": [
+        "Policy Gradient"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
+      "rationale": "PPO is a policy-gradient method with a clipped objective."
     }
   ],
   "presupposed_edges": [
@@ -795,5 +932,55 @@
       "rationale": "Grouped-query attention is defined as a variation of multi-head attention."
     }
   ],
-  "presupposed_note": "Weaker than concept_edges: used only by backend/prerequisites/concept_roles.presupposed, which recommends the presupposed concept only when the paper itself mentions it, never from the table alone, and never one that is the paper's own contribution."
+  "presupposed_note": "Weaker than concept_edges: used only by backend/prerequisites/concept_roles.presupposed, which recommends the presupposed concept only when the paper itself mentions it, never from the table alone, and never one that is the paper's own contribution.",
+  "relationship_edge_review": {
+    "note": "The 29 edges of the former ConceptRelationshipBuilder.RELATIONSHIPS that the prerequisite table lacked were reviewed one by one on 19 Dec 2026: 20 are retained above (status provisional: maintainers' review only, no domain expert) and the 9 below were rejected with the reason given. ConceptRelationshipBuilder now derives its edges from this graph, so the plan, the tree, study_paths and learning_paths use one set of edges.",
+    "rejected": [
+      {
+        "concept": "Transformer",
+        "needs": "Positional Encoding",
+        "rationale": "A part of the architecture, not background to it: it is explained when the Transformer is studied, and listing it would add a study step to every paper that names a Transformer."
+      },
+      {
+        "concept": "Transformer",
+        "needs": "Layer Normalization",
+        "rationale": "A part of the architecture, not background to it (see Positional Encoding)."
+      },
+      {
+        "concept": "Transformer",
+        "needs": "Residual Connection",
+        "rationale": "A part of the architecture, not background to it (see Positional Encoding)."
+      },
+      {
+        "concept": "Transformer",
+        "needs": "Feed Forward Network",
+        "rationale": "A part of the architecture, not background to it (see Positional Encoding); the table already requires Neural Networks, which covers feed-forward layers."
+      },
+      {
+        "concept": "Vision Transformer",
+        "needs": "Positional Encoding",
+        "rationale": "A part of the architecture, not background to it; the Transformer it builds on is already required."
+      },
+      {
+        "concept": "Reinforcement Learning from Human Feedback",
+        "needs": "Proximal Policy Optimization",
+        "rationale": "PPO is one optimiser used in RLHF, not a requirement of the idea (the DPO paper's point is that RLHF can be done without PPO); the table already requires Reinforcement Learning."
+      },
+      {
+        "concept": "Attention",
+        "needs": "Softmax",
+        "rationale": "Softmax is a part of how attention is computed, not background to it, and it is already planned for the papers whose subject it is (Mixture of Experts). Merging the edge raised a Softmax step on every paper that names attention and cut the six-paper prerequisite precision from 0.717 to 0.59 (below its floor); rejected on the same part-of criterion as Positional Encoding, a reviewer's decision, not a tuned threshold."
+      },
+      {
+        "concept": "Transformer",
+        "needs": "Multi-Head Attention",
+        "rationale": "A part of the architecture, not background to it (see Positional Encoding): merging it planned Multi-Head Attention and Self-Attention for every paper that names a Transformer."
+      },
+      {
+        "concept": "Graph Neural Network",
+        "needs": "Message Passing",
+        "rationale": "Message passing is what a graph neural network is made of, not background to it (the same part-of criterion as Positional Encoding for the Transformer): merging it made a paper that introduces message passing in its own method section list it as a missing prerequisite and as covered, which the synthetic pdf coverage fixture (ieee-2col, coverage F1 0.833 under its 0.88 floor) shows. Graph Attention Network and Graph Convolution keep their edge to it: they build on the layer, not on the idea of the family."
+      }
+    ]
+  }
 }

@@ -28,8 +28,6 @@ class PrerequisiteLearningPlanner:
         "Stochastic Processes": 4.5,
         "Neural Networks": 5,
         "Attention": 7,
-        "Self-Attention": 8,
-        "Multi-Head Attention": 9,
         "Transformer": 10,
         "Markov Decision Process": 11,
     }
@@ -46,8 +44,6 @@ class PrerequisiteLearningPlanner:
         "Stochastic Processes": 10,
         "Neural Networks": 15,
         "Attention": 8,
-        "Self-Attention": 6,
-        "Multi-Head Attention": 6,
         "Transformer": 10,
         "Markov Decision Process": 8,
     }

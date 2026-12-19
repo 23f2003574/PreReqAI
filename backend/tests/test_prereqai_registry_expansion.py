@@ -27,7 +27,7 @@ def test_registry_has_no_duplicate_names_or_aliases():
 
 
 def test_relationships_only_join_registry_concepts():
-    for source, targets in ConceptRelationshipBuilder.RELATIONSHIPS.items():
+    for source, targets in ConceptRelationshipBuilder().relationships().items():
         assert {source, *targets} <= NAMES
 
 

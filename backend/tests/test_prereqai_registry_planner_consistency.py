@@ -13,8 +13,6 @@ RULES = PrerequisiteDetector.PREREQUISITE_RULES
 RESOURCES = LearningResourceRecommender.RESOURCE_LIBRARY
 REGISTRY_NAMES = {c.name for c in ConceptRegistry().get_concepts()} if hasattr(ConceptRegistry, "get_concepts") else {c.name for c in ConceptRegistry()._concepts}
 RULE_TARGETS = {p for targets in RULES.values() for p in targets}
-# Planner concepts that legitimately have no curated resource link (none is invented for them).
-NO_RESOURCE_YET = {"Self-Attention", "Multi-Head Attention"}
 
 
 def test_planner_tables_cover_the_same_concepts():
@@ -28,9 +26,8 @@ def test_every_planner_concept_is_reachable_as_a_prerequisite_or_registry_concep
 
 
 def test_every_planner_concept_has_a_resource_unless_listed_as_exception():
-    missing = sorted(set(PLANNER.STUDY_ORDER) - set(RESOURCES) - NO_RESOURCE_YET)
+    missing = sorted(set(PLANNER.STUDY_ORDER) - set(RESOURCES))
     assert not missing, f"no resource for: {missing}"
-    assert not (NO_RESOURCE_YET & set(RESOURCES)), "stale exception: a resource now exists"
 
 
 def test_rule_keys_are_registry_concepts():
@@ -77,6 +74,8 @@ def test_every_prerequisite_subject_has_every_definition_and_learning_metadata(s
 @pytest.mark.parametrize("subject", SUBJECTS)
 def test_a_subject_is_planned_after_every_subject_it_builds_on(subject):
     for needed in RULES.get(subject, ()):
+        if needed not in PLANNER.STUDY_ORDER:
+            continue  # a concept-level prerequisite (Softmax): the plan places it by the graph, not by the curated order (19 Dec 2026, task 11)
         assert PLANNER.STUDY_ORDER[needed] < PLANNER.STUDY_ORDER[subject], f"{needed} must be studied before {subject}"
 
 

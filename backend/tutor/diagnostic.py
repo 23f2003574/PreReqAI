@@ -113,7 +113,8 @@ def _foreign_ranked(concept, item, texts):
     """[(text, related)] for the misconception records of OTHER concepts, best wrong option first. A record of another concept is only as good a distractor as it is on the question's topic, so they are ranked by:
     1. tier: a direct prerequisite or dependent of the concept that shares a content term with the question (its stem, the answer or the concept's name); then a concept sharing a prerequisite with it and a term;
        then a direct prerequisite or dependent without a shared term; everything else after (a concept that merely shares a prerequisite, the 72 'siblings' of Transformer among them, is not close by that alone);
-    2. whether the text names a concept the question does not (an option about Dropout under a question about attention is ruled out by its subject alone);
+    2. whether the text names a concept the question does not (an option about Dropout under a question about attention is ruled out by its subject alone); within the related tiers it counts as one tier further (19 Dec 2026), so
+       the reviewed concept edges, which make more concepts neighbours, do not fill the options with ones that name another concept;
     3. how many content terms it shares with the question; 4. the usual length closeness and hash, so the order is fixed.
     `related` is True for the first three tiers: they count as related distractors (see weak_distractors)."""
     from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
@@ -130,7 +131,7 @@ def _foreign_ranked(concept, item, texts):
         origin, shared = source.get(_norm(text)), len(topic & _topic(text))
         tier = (0 if origin in direct and shared else 1 if origin in siblings and shared else 2 if origin in direct else 3)
         off_topic = bool(_mentions(text) - named)
-        scored.append(((tier, off_topic, -shared, abs(len(text) - len(item["answer"])) // 12, _rank(question_id(concept, 0) + "|foreign", text)), text, tier < 3))
+        scored.append(((tier == 3, tier + off_topic, off_topic, -shared, abs(len(text) - len(item["answer"])) // 12, _rank(question_id(concept, 0) + "|foreign", text)), text, tier < 3))
     return [(text, close) for _, text, close in sorted(scored)]
 
 

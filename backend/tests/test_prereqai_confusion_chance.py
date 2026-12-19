@@ -61,7 +61,7 @@ def test_seeded_guessers_are_flagged_at_most_five_percent_of_the_time_on_every_c
     assert rates[worst] <= confusion_stats.ALPHA, (worst, rates[worst])
     # what the two-pick rule did to the same guessers. Since 14 Dec 2026 an unrelated concept's misconception record is no longer traced as a confusion (diagnostic.option_origin), so fewer
     # concepts offer traced options at all and the old rule over-flags 47 of 125 concepts rather than over half; the point stands: it is far above ALPHA on a large share of them.
-    assert old_rates["Stochastic Processes"] > 0.9 and sum(r > confusion_stats.ALPHA for r in old_rates.values()) > len(old_rates) / 4
+    assert old_rates["Optimization"] > 0.9 and sum(r > confusion_stats.ALPHA for r in old_rates.values()) > len(old_rates) / 4
 
 
 def test_a_learner_who_really_confuses_two_concepts_is_flagged():
@@ -88,23 +88,23 @@ def test_the_exact_tail_is_a_binomial_tail():
 
 
 def test_two_picks_out_of_two_wrong_answers_on_a_question_whose_options_are_mostly_that_concepts_is_only_possible():
-    question = "Stochastic Processes:1"
+    question = "Optimization:1"
     origins = confusion_stats._wrong_origins(question)
     other = max(set(o for o in origins if o), key=origins.count)
-    rows = learner_profile.confusion_rows({"Stochastic Processes": {question: 2}}, {("Stochastic Processes", other): {question: 2}})
+    rows = learner_profile.confusion_rows({"Optimization": {question: 2}}, {("Optimization", other): {question: 2}})
     assert rows[0]["status"] == "possible" and rows[0]["p_value"] > rows[0]["threshold"] and rows[0]["expected"] >= 1.0
 
 
 def test_a_pick_of_a_concept_the_question_no_longer_shows_is_judged_conservatively():
-    assert confusion_stats.share("Backpropagation:1", "Gradient Descent") == 0.0
-    assert confusion_stats.share("Backpropagation:1", "Gradient Descent", picked=True) == pytest.approx(1 / 3)
+    assert confusion_stats.share("Backpropagation:1", "Dropout") == 0.0  # was Gradient Descent until 19 Dec 2026 (task 11): Backpropagation now builds on it, so its question may show it
+    assert confusion_stats.share("Backpropagation:1", "Dropout", picked=True) == pytest.approx(1 / 3)
 
 
 def test_the_adaptive_plan_words_a_possible_confusion_differently_from_a_recurring_one():
     report = {"learning_plan": [], "math_plan": [], "missing_prerequisites": []}
-    question = "Stochastic Processes:1"
+    question = "Optimization:1"
     other = max((o for o in confusion_stats._wrong_origins(question) if o), key=confusion_stats._wrong_origins(question).count)
-    attempt = {"graded": True, "correct": False, "concept": "Stochastic Processes", "confused_with": other, "question_id": question, "confidence": "medium"}
+    attempt = {"graded": True, "correct": False, "concept": "Optimization", "confused_with": other, "question_id": question, "confidence": "medium"}
     possible = adaptive_plan.propose(report, [attempt] * 2)["confusions"][0]
     assert possible["status"] == "possible" and "guessing could also explain" in possible["advice"]
     rare = next(q for q in ("Graphs:1", "Graphs:2", "Graphs:3") if confusion_stats.share(q, "Node Embedding") > 0)
