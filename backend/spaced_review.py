@@ -145,6 +145,14 @@ def _early(entry, grade, moment):
     return (due - moment) > timedelta(hours=min(EARLY_GRACE_HOURS, EARLY_GRACE_FRACTION * planned))
 
 
+def _early_answers(entry, early=False):
+    """`early_answers`: how many successes were given before the question was due (see _early) and so moved neither streak nor schedule. It is what makes a held state readable: after a miss
+    and an early success the last outcome is `knew` while the streak is still 0, and an importer (learner_profile.validate_imported) accepts that pairing only from an entry that records one."""
+    count = entry.get("early_answers", 0) if isinstance(entry.get("early_answers"), int) and not isinstance(entry.get("early_answers"), bool) else 0
+    count += bool(early)
+    return {"early_answers": count} if count else {}
+
+
 def graded_update(entry, concept, grade, moment, difficulty="Medium", graded=None):
     """The entry of a question after a review answered with one of GRADES (again, hard, good, easy). Each question has its own `ease` (starting from its difficulty, then raised or lowered
     by every grade, between MIN_EASE and MAX_EASE). `again` resets the streak and returns in MISSED_RETRY; a success given EARLY (before the due time, beyond a small grace, see _early) is recorded in the counters and history but moves neither streak, ease, interval nor due, so reviewing early or repeatedly in one sitting cannot lengthen the wait; the first two successes wait 1 and 3 days, later ones the previous wait times the
@@ -158,7 +166,7 @@ def graded_update(entry, concept, grade, moment, difficulty="Medium", graded=Non
     if _early(entry, grade, moment):  # a success before the item is due shows nothing the schedule has not already assumed: it is counted and recorded, but streak, ease, interval and due stay
         held = {"streak": entry.get("streak", 0), "ease": entry.get("ease", EASE_START.get(difficulty, 2.5)), "interval_hours": entry["interval_hours"], "due": entry["due"]}
         return {**_graded(entry, graded, moment), "concept": concept, "attempts": knew + missed, "knew": knew, "missed": missed, "last_outcome": outcome, "last_grade": grade,
-                "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), **held, **_graded_interval(entry, graded, held["interval_hours"])}
+                "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), **held, **_graded_interval(entry, graded, held["interval_hours"]), **_early_answers(entry, True)}
     ease = round(min(MAX_EASE, max(MIN_EASE, entry.get("ease", EASE_START.get(difficulty, 2.5)) + _EASE_CHANGE[grade])), 2)
     if grade == "again":
         wait = MISSED_RETRY
@@ -167,7 +175,7 @@ def graded_update(entry, concept, grade, moment, difficulty="Medium", graded=Non
         wait = timedelta(hours=min(MAX_INTERVAL_DAYS * 24, max(12.0, base_hours * _GRADE_FACTOR[grade])))
     return {**_graded(entry, graded, moment), "concept": concept, "attempts": knew + missed, "knew": knew, "missed": missed, "streak": streak, "last_outcome": outcome, "last_grade": grade, "ease": ease,
             "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), "interval_hours": round(wait.total_seconds() / 3600, 2), "due": stamp(moment + wait),
-            **_graded_interval(entry, graded, round(wait.total_seconds() / 3600, 2))}
+            **_graded_interval(entry, graded, round(wait.total_seconds() / 3600, 2)), **_early_answers(entry)}
 
 
 def schedule(items, today, cap=10, horizon_days=30, deadlines=None, rank=None):

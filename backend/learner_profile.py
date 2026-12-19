@@ -173,6 +173,11 @@ def _quiz_entries(value):
             if (isinstance(entry.get("ease"), bool) or not isinstance(entry.get("ease"), (int, float)) or not 1.3 <= entry["ease"] <= 3.5 or entry.get("last_grade") not in spaced_review.GRADES):
                 raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
             graded = {**graded, "ease": entry["ease"], "last_grade": entry["last_grade"]}
+        if "early_answers" in entry:  # successes given before the question was due, which moved neither streak nor schedule (spaced_review._early_answers); an optional field, no version bump
+            early = entry["early_answers"]
+            if isinstance(early, bool) or not isinstance(early, int) or not 0 < early <= entry["knew"]:
+                raise ProfileError(f"'quiz' has an invalid entry for {identifier!r}")
+            graded = {**graded, "early_answers": early}
         if "paper_item" in entry:  # what a paper question needs to be served again in review (see paper_item); an optional field, no version bump
             item = _paper_item(entry["paper_item"])
             if item is None:
@@ -218,7 +223,9 @@ def validate_imported(quiz, moment=None):
             refuse("it was last seen before it was first seen")
         if due < first:
             refuse("it is due before it was first seen")
-        if entry["streak"] > entry["knew"] or (entry["last_outcome"] == "missed") != (entry["streak"] == 0) or (entry["attempts"] == 0 and entry["streak"]):
+        held_after_miss = entry["last_outcome"] == "knew" and entry["streak"] == 0 and entry.get("early_answers", 0) >= 1 and entry["missed"] >= 1  # a success given early after a miss: recorded, schedule held (spaced_review._early)
+        if (entry["streak"] > entry["knew"] or (entry["last_outcome"] == "missed" and entry["streak"]) or (entry["last_outcome"] == "knew" and not entry["streak"] and not held_after_miss)
+                or (entry["attempts"] == 0 and entry["streak"])):
             refuse("its streak does not follow from its answers")
 
 
