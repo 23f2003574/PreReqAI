@@ -31,8 +31,8 @@ def test_a_correct_answer_is_not_due_again_at_once_and_climbs_the_ladder():
     entry = spaced_review.update(None, "Softmax", "knew", T0)
     assert spaced_review.parse_time(entry["due"]) == T0 + timedelta(days=1)  # the first rung of the ladder, never zero
     waits = []
-    for _ in range(5):
-        entry = spaced_review.update(entry, "Softmax", "knew", T0)
+    for _ in range(5):  # each answer given when the question is due: an answer before then holds the schedule (19 Dec task 3)
+        entry = spaced_review.update(entry, "Softmax", "knew", spaced_review.parse_time(entry["due"]))
         waits.append(entry["interval_hours"] / 24)
     assert waits == sorted(waits) and waits[-1] >= 30 and all(w > 0 for w in waits)
 
@@ -45,7 +45,7 @@ def test_a_missed_answer_is_due_in_hours_and_resets_the_streak():
 
 
 def test_a_weak_question_comes_back_sooner_than_a_strong_one():
-    strong = spaced_review.update(spaced_review.update(None, "Softmax", "knew", T0), "Softmax", "knew", T0)
+    strong = spaced_review.update(spaced_review.update(None, "Softmax", "knew", T0), "Softmax", "knew", T0 + timedelta(days=1))  # the second answer on time
     weak = {"concept": "Softmax", "attempts": 3, "knew": 1, "missed": 2, "streak": 1, "last_outcome": "knew", "first_seen": spaced_review.stamp(T0),
             "last_seen": spaced_review.stamp(T0), "interval_hours": 4, "due": spaced_review.stamp(T0)}
     weak = spaced_review.update(weak, "Softmax", "knew", T0)  # streak 2 but more misses than hits

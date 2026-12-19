@@ -214,15 +214,21 @@ def schedule(items, today, cap=10, horizon_days=30, deadlines=None, rank=None):
 
 
 def update(entry, concept, outcome, moment, graded=None):
-    """The entry of a question after one more answer (`knew` or `missed`) at `moment`; `entry` (or None for a first answer) is not changed."""
+    """The entry of a question after one more answer (`knew` or `missed`) at `moment`; `entry` (or None for a first answer) is not changed. The session-quiz path follows the same elapsed-time
+    rule as a graded review (_early): a correct answer given before the question is due, beyond the grace, is recorded (counters, history, early_answers) but moves neither streak, interval nor
+    due, so answering the same question again and again in quick sessions cannot climb the ladder. The ladder itself stays a heuristic, not a schedule validated on learners."""
     entry = dict(entry or {})
     knew, missed = entry.get("knew", 0) + (outcome == "knew"), entry.get("missed", 0) + (outcome != "knew")
+    if outcome == "knew" and _early(entry, "good", moment):
+        held = {"streak": entry.get("streak", 0), "interval_hours": entry["interval_hours"], "due": entry["due"]}
+        return {**_graded(entry, graded, moment), "concept": concept, "attempts": knew + missed, "knew": knew, "missed": missed, "last_outcome": outcome,
+                "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), **held, **_graded_interval(entry, graded, held["interval_hours"]), **_early_answers(entry, True)}
     streak = entry.get("streak", 0) + 1 if outcome == "knew" else 0
     wait = interval(streak, knew, missed)
     extra = _graded(entry, graded, moment)
     return {**extra, "concept": concept, "attempts": knew + missed, "knew": knew, "missed": missed, "streak": streak, "last_outcome": outcome,
             "first_seen": entry.get("first_seen") or stamp(moment), "last_seen": stamp(moment), "interval_hours": round(wait.total_seconds() / 3600, 2),
-            "due": stamp(moment + wait), **_graded_interval(entry, graded, round(wait.total_seconds() / 3600, 2))}
+            "due": stamp(moment + wait), **_graded_interval(entry, graded, round(wait.total_seconds() / 3600, 2)), **_early_answers(entry)}
 
 
 def queue(questions, moment, upcoming_limit=10):
