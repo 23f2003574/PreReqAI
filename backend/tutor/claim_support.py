@@ -117,7 +117,7 @@ def claims_of(answer):
     """The sentences of an answer that make a claim: not a question, and with at least MIN_TERMS content terms, or at least MIN_QUANTITY_TERMS when the sentence counts something (a short quantitative claim is
     specific enough to check; a short sentence without a number stays too vague to judge)."""
     return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?")
-            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and quantity_phrases(sentence)))]
+            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence))))]
 
 
 _IGNORED = frozenset({"ones", "one", "ones", "thing", "things", "something", "moving", "move", "moves"})  # stand-ins for a noun the sentence already named
@@ -245,6 +245,12 @@ def _phrase_spans(sentence):
         if raw.isdigit() and len(raw) == 4 and 1900 <= value <= 2100:
             continue
         head, modifiers = _phrase(text, match.start(), match.end())
+        if not head:  # "2 of the 8 experts": the part counts what the whole counts (19 Dec 2026)
+            whole = re.match(r"\s+(?:out\s+)?of\s+(?:the\s+|these\s+|those\s+)?", text[match.end():], re.IGNORECASE)
+            following = _NUMBER.match(text, match.end() + whole.end()) if whole else None
+            value_of_whole = _value(following) if following else None
+            if following and value_of_whole is not None and value_of_whole > value:
+                head, modifiers = _phrase(text, following.start(), following.end())
         if head:
             before = text[:match.start()]
             rel = next((name for pattern, name in ((_LESS_EQ, "le"), (_MORE_EQ, "ge"), (_LESS, "lt"), (_MORE, "gt")) if pattern.search(before)), "eq")
@@ -518,8 +524,11 @@ def assess(answer, passages, known_text=""):
     synonyms = _synonym_map()
     registry = _registry_names()
     aliases = [(c.name, c.aliases) for c in _registry()]
+    every = [s for passage in passages for s in split_sentences(" ".join(passage.split()))]
     for claim in claims_of(answer):
         terms = _terms(claim)
+        if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
+            terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
         in_passages = {t for t in terms if _present(t, support_terms, synonyms)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
@@ -547,6 +556,8 @@ def assess(answer, passages, known_text=""):
             continue
         stated = _stated_values(support + " " + known_text)
         restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(abs(_value(m) - v) <= abs(v) * 1e-9 for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
+        known_scientific = _scientific(support + " " + known_text)
+        restated += [m.span() for m in _SCIENTIFIC.finditer(claim) if _scientific(m.group(0)) <= known_scientific]  # 3e-4 is not a name when the passage states 3e-4 or 3 x 10^-4 (19 Dec 2026)
         restated += [span for span, _ in _phrase_spans(claim)] + held  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
         missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
@@ -556,7 +567,7 @@ def assess(answer, passages, known_text=""):
         sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
         best = max(sentences, key=lambda s: len(terms & _terms(s)))
         plain, plain_best = without_comparators(claim), without_comparators(best)  # 'no more than 8', 'at least 8': ranges for the quantity rules, not a negation or a direction
-        if bool(_NEGATION.search(plain)) != bool(_NEGATION.search(plain_best)) and not _NEGATION.search(known_text[:0]):
+        if bool(_NEGATION.search(plain)) != bool(_NEGATION.search(plain_best)) and not _NEGATION.search(known_text[:0]) and not _frozen_restated(plain, plain_best):
             fail("contradicted", f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
             continue
         claim_list, best_list = re.findall(r"[a-z]+", plain.lower()), re.findall(r"[a-z]+", plain_best.lower())
@@ -568,7 +579,7 @@ def assess(answer, passages, known_text=""):
         if direction and _clause_explains(plain, plain_best, (_UP | _DOWN) & set(claim_list), (_DOWN if _UP & set(claim_list) else _UP) - set(claim_list)):
             direction = ""  # the opposite direction word belongs to another clause of the passage sentence, which the claim does not restate
         clash = clash or direction or _relation_clash(plain, plain_best) or None
-        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best)):
+        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
@@ -609,7 +620,10 @@ def assess(answer, passages, known_text=""):
             continue
         negated_opposite = {t for t in terms if _PREVENTS.search(claim) and any(t == a[:len(t)] or a.startswith(t) for a, b in ANTONYMS for w in (a, b) if w.startswith(t) and _present(b if w == a else a, support_terms, synonyms))}
         novel = [t for t in terms if t not in covered and t not in negated_opposite]
-        if _same_steps(plain, plain_best):  # "comes before", "follows": the ordering words of a restated order are not new content (19 Dec 2026)
+        novel = [t for t in novel if t not in _NUMBER_WORDS]  # a count written as a word ("eight of the 64") was bound to its noun by quantity_binding above: the word is no new content (19 Dec 2026)
+        if _frozen_restated(plain, plain_best):
+            novel = [t for t in novel if not t.startswith(("updat", "train", "tune", "chang", "modif", "learn"))]  # "not updated" restates "frozen"
+        if _same_steps(plain, plain_best):  # "comes before, "follows": the ordering words of a restated order are not new content (19 Dec 2026)
             novel = [t for t in novel if not t.startswith(("follow", "preced", "succe", "come", "befor", "after", "prior"))]
         if len(novel) / len(terms) > MAX_NOVEL:
             fail("insufficient_evidence", f"{claim!r} adds terms the passages do not have ({', '.join(sorted(novel))})")
@@ -629,6 +643,15 @@ def assess(answer, passages, known_text=""):
         if item["verdict"] == INSUFFICIENT and _opposes(item["claim"], sentences):
             item["verdict"] = CONTRADICTED  # the claim was first stopped for want of coverage, but the passage sentence it overlaps most says the opposite: that is a contradiction, not a gap
     return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
+
+
+_FIXED_WORDS = re.compile(r"\b(?:frozen|fixed|held\s+fixed|kept\s+fixed|static|untrained)\b", re.IGNORECASE)
+_NOT_UPDATED = re.compile(r"\b(?:not|never|isn't|aren't|wasn't|weren't)\s+(?:being\s+)?(?:updated|trained|tuned|changed|modified|learned|fine-tuned|optimi[sz]ed)\b", re.IGNORECASE)
+
+
+def _frozen_restated(claim, best):
+    """True when the claim says a thing is 'not updated' (or trained, changed...) and the passage sentence says it is frozen or fixed: the same fact, so the negation is no polarity clash (19 Dec 2026)."""
+    return bool(_NOT_UPDATED.search(claim) and _FIXED_WORDS.search(best) and not _NEGATION.search(_NOT_UPDATED.sub("", best)))
 
 
 EDGE_ANCHOR = 2  # a slot at the start or end of the sentence counts only when at least this many shared content terms, in the same order, restate the rest of it (17 Dec 2026)
@@ -1164,6 +1187,10 @@ def _sequence_reversal(claim, best):
 def _contained(x, y):
     """The key words of the shorter step are all in the longer one."""
     return bool(x and y) and (x <= y or y <= x or len(x & y) >= max(1, min(len(x), len(y)) - 1) and len(x & y) / min(len(x), len(y)) >= 0.75)
+
+
+def _without_order_words(terms):
+    return {t for t in terms if not t.startswith(("follow", "preced", "succe", "come", "befor", "after", "prior"))}
 
 
 def _same_steps(claim, best):
