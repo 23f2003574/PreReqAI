@@ -280,7 +280,30 @@ TABLE_MIN_TERMS, TABLE_MIN_COVERAGE = 2, 0.5  # a table row is offered only when
 
 
 _QUANTITY_CUE = re.compile(r"\b(?:scores?|accuracy|percent(?:age)?|values?|time|rates?|numbers?|results?|how (?:much|many)|perplexity|latency|f1|bleu|rouge|mean|average)\b", re.IGNORECASE)  # a question that asks for a figure
-_SETTING_CUE = re.compile(r"\b(?:size|length|dimension|count)\b", re.IGNORECASE)  # a settings-table row ("window_size 4096") is asked for by what it measures; the other table rows still need a quantity cue
+_SETTING_CUE = re.compile(r"\b(?:size|length|dimension|count|how (?:large|big|wide|deep|long|tall))\b", re.IGNORECASE)  # a settings-table row ("window_size 4096") is asked for by what it measures; the other table rows still need a quantity cue
+
+
+_MEASURE_WORDS = re.compile(r"\bhow (?:large|big|wide|deep|long|tall)\b|\bhow many\b.*\b(?:dimensions?|dims?)\b", re.IGNORECASE)  # "how large is the vocabulary" asks for its size, "how long is the context" for its length
+_ABBREVIATED = {"kv": "key value", "attn": "attention", "ctx": "context", "emb": "embedding", "vocab": "vocabulary", "dim": "dimension", "dims": "dimension", "lr": "learning rate", "bs": "batch size"}
+_FRAME_TERMS = frozenset(_tokens("many much have has had use uses used using does do did large big wide deep long tall number count"))
+
+
+def _wording_terms(question):
+    """The terms a question's wording adds for a settings row ("n_layers" is "number layers", "vocab_size" is "vocabulary size"): "how large / big / wide / long" asks for a size, a length or a dimension, "how many" for a
+    number, and an abbreviation a paper's labels also use (kv, attn, ctx, vocab) is spelled out. They only complete a row label the question already names in part; they never admit a row on their own."""
+    lowered = question.lower()
+    extra = list(_tokens("number")) if re.search(r"\bhow many\b|\bnumber of\b|\bcount\b", lowered) else []
+    if _MEASURE_WORDS.search(question):
+        extra += _tokens("size length dimension")
+    for short, full in _ABBREVIATED.items():
+        if re.search(rf"(?<![a-z0-9]){short}(?![a-z0-9])", lowered):
+            extra += _tokens(full)
+    return set(extra)
+
+
+def _named_terms(question):
+    """Terms of the question that name an entity (a capitalised word after the first, or one with a digit: "Mistral 7B", "GPT-4"): they say whose value is asked, not which value, so they do not count against the share of the question a row label covers."""
+    return {t for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]*", question)[1:] if word[0].isupper() or any(c.isdigit() for c in word) for t in _tokens(word)}
 
 
 def _is_key_value_row(row):
@@ -294,16 +317,19 @@ def table_search(paper, question, limit=4):
 
     query = set(_tokens(question))
     asks_figure = bool(_QUANTITY_CUE.search(question))
-    if len(query) < TABLE_MIN_TERMS or not getattr(paper, "tables", None) or not (asks_figure or _SETTING_CUE.search(question)):  # a question that asks for no figure is answered by prose, which a table row must not displace
+    if len(query | _wording_terms(question)) < TABLE_MIN_TERMS or not getattr(paper, "tables", None) or not (asks_figure or _SETTING_CUE.search(question)):  # a question that asks for no figure is answered by prose, which a table row must not displace
         return []
     scored = []
+    wording = _wording_terms(question)
+    covered = (query - _named_terms(question) - _FRAME_TERMS) or query  # the question's own content terms: what a settings label has to cover
     for order, row in enumerate(table_row_passages(paper)):
         if _is_key_value_row(row):  # "window_size 4096": the whole label is named by the question (abbreviations spelled out), the generic headers "Parameter" / "Value" need not be
             label = set(_tokens(label_terms(row["row_label"])))
-            matched = query & label
+            asked = query | wording
+            matched = asked & label
             core = label - {"number"}  # "n_layers" is "number layers": a question that says "layers" names it
-            if core and core <= query and len(matched & core) >= min(TABLE_MIN_TERMS, len(core)) and len(matched) / len(query) >= TABLE_MIN_COVERAGE and verify_table_row(paper, row):
-                scored.append((-len(matched) / len(query) - 0.01, order, row))
+            if core and core <= asked and len(matched & core) >= min(TABLE_MIN_TERMS, len(core)) and len(matched & query) / len(covered) >= TABLE_MIN_COVERAGE and verify_table_row(paper, row):
+                scored.append((-len(matched) / len(covered) - 0.01, order, row))
             continue
         if not asks_figure:
             continue  # only a settings row ('window_size 4096') answers a question that asks for a size, a length or a count and for no other figure
