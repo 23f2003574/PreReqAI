@@ -609,6 +609,8 @@ def assess(answer, passages, known_text=""):
             continue
         negated_opposite = {t for t in terms if _PREVENTS.search(claim) and any(t == a[:len(t)] or a.startswith(t) for a, b in ANTONYMS for w in (a, b) if w.startswith(t) and _present(b if w == a else a, support_terms, synonyms))}
         novel = [t for t in terms if t not in covered and t not in negated_opposite]
+        if _same_steps(plain, plain_best):  # "comes before", "follows": the ordering words of a restated order are not new content (19 Dec 2026)
+            novel = [t for t in novel if not t.startswith(("follow", "preced", "succe", "come", "befor", "after", "prior"))]
         if len(novel) / len(terms) > MAX_NOVEL:
             fail("insufficient_evidence", f"{claim!r} adds terms the passages do not have ({', '.join(sorted(novel))})")
             continue
@@ -872,7 +874,7 @@ def _registry_names():
 # Comparisons (17 Dec 2026): "A is simpler than B", "A outperforms B", "A is closer to B than to C". A claim that names the same pair as the passage sentence, with the same comparison, but in the
 # opposite roles says the opposite. Structural: the two arguments are aligned by their words (model names with digits included); no list of particular comparisons is involved.
 _COMPARATIVE = re.compile(r"\b(?:(?P<be>is|are|was|were|be|being|remains?)\s+)?(?:(?P<degree>more|less)\s+(?P<base>[a-z]+)|(?P<er>[a-z]{2,}er)|(?P<irr>better|worse))(?P<mid>(?:\s+(?!than\b)[\w-]+){0,7}?)\s+than\b(?P<to>\s+to\b)?", re.IGNORECASE)
-_BEATS = re.compile(r"\b(?P<verb>outperform|outperforms|outperformed|outperforming|beat|beats|exceed|exceeds|exceeded|surpass|surpasses|surpassed|underperform|underperforms|underperformed)\b", re.IGNORECASE)
+_BEATS = re.compile(r"\b(?P<verb>outperform|outperforms|outperformed|outperforming|beat|beats|beaten|exceed|exceeds|exceeded|surpass|surpasses|surpassed|underperform|underperforms|underperformed)\b", re.IGNORECASE)
 _NOT_ER = frozenset("other either neither whether rather after over under number layer paper together however never ever per inner outer upper lower order water matter later".split())
 _IRREGULAR = {"better": ("good", 1), "worse": ("good", -1)}
 _ARG_STOP = frozenset("a an the its their our this that these those of in on at for by with and or than to as".split())
@@ -880,7 +882,8 @@ _ARG_END = re.compile(r"[,;:()]|\s(?:at|on|in|for|by|while|when|because|across|o
 
 
 def _arg_key(text):
-    return frozenset(w for w in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower()) if w not in _ARG_STOP)
+    text = re.sub(r"(?<=\S )A\b", "A_label", text)  # "summary A" names a side; the article "a" is not kept (19 Dec 2026)
+    return frozenset(w for w in re.findall(r"[a-z0-9_]+(?:\.[0-9]+)?", text.lower()) if w not in _ARG_STOP)
 
 
 def _comparison(sentence):
@@ -918,8 +921,15 @@ def _comparison(sentence):
     verb = _BEATS.search(text)
     if verb:
         left = re.split(r"[,;:]|\b(?:that|which|because|while|when|whereas)\b", text[:verb.start()])[-1]
-        right = _ARG_END.split(" " + text[verb.end():].strip() + " ", maxsplit=1)[0]
+        after_verb = text[verb.end():].strip()
+        passive = re.search(r"\b(?:is|are|was|were|been|being)\s*$", left, re.IGNORECASE) and re.match(r"by\s", after_verb, re.IGNORECASE)
+        if passive:  # "A is outperformed by B" says what "B outperforms A" says (19 Dec 2026)
+            after_verb = after_verb[3:]
+            left = re.sub(r"\s*\b(?:is|are|was|were|been|being)\s*$", "", left, flags=re.IGNORECASE)
+        right = _ARG_END.split(" " + after_verb + " ", maxsplit=1)[0]
         a, b = _arg_key(left), _arg_key(right)
+        if passive:
+            a, b = b, a
         return (a, b, "outperform", -1 if verb.group("verb").lower().startswith("under") else 1) if a and b else None
     return None
 
@@ -1056,6 +1066,7 @@ def _proportion_clash(claim, best, held=None):
 # sentence with the sides swapped. The sides are aligned by their words, as for _comparison; nothing is listed but the verbs and degree words that give the direction.
 _PREFER = re.compile(r"\b(?:(?P<active>prefer|prefers|preferred|favou?r|favou?rs|favou?red|chose|chooses|choose|selected|selects|picked|picks)\s+(?P<a>[^,;.]+?)\s+(?:over|to|instead\s+of|rather\s+than|above)\s+(?P<b>[^,;.]+?)|(?P<c>[^,;.]+?)\s+(?:is|are|was|were)\s+(?:preferred|favou?red|chosen|selected)\s+(?:over|to|above)\s+(?P<d>[^,;.]+?))(?=[,;.]|\s+(?:by|in|on|for|when|because|while|with|across)\b|$)", re.IGNORECASE)
 _SCOPED = re.compile(r"\b(?P<word>higher|lower|better|worse|larger|smaller|greater|bigger|weaker|stronger|faster|slower|more\s+\w+|less\s+\w+)\s+(?:\w+\s+)?(?:on|for|in|at|with|when\s+\w+)\s+(?P<a>[^,;.]+?)\s+than\s+(?:(?:on|for|in|at|with)\s+)?(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
+_OFTEN = re.compile(r"\b(?:prefer|prefers|preferred|favou?r|favou?rs|favou?red|chose|chooses|choose|selected|selects|picked|picks)\s+(?P<a>[^,;.]+?)\s+(?P<deg>more|less)\s+(?:often|frequently)\s+than\s+(?P<b>[^,;.]+?)(?=[,;.]|\s+(?:by|in|on|for|when|because|while|with|across)\b|$)", re.IGNORECASE)
 _HIGH_WORDS = frozenset("higher better larger greater bigger stronger faster".split())
 _LOW_WORDS = frozenset("lower worse smaller weaker slower".split())
 
@@ -1068,6 +1079,11 @@ def _sides(sentence):
         a, b = (found.group("a"), found.group("b")) if found.group("active") else (found.group("c"), found.group("d"))
         a, b = _arg_key(a), _arg_key(b)
         return (a, b, "preference") if a and b else None
+    found = _OFTEN.search(text)
+    if found:  # "raters chose A more often than B" prefers A (19 Dec 2026)
+        a, b = _arg_key(found.group("a")), _arg_key(found.group("b"))
+        if a and b:
+            return (a, b, "preference") if found.group("deg").lower() == "more" else (b, a, "preference")
     found = _SCOPED.search(text)
     if found:
         word = found.group("word").lower().split()
@@ -1102,6 +1118,8 @@ _THEN = re.compile(r"\bfirst\b[,\s]+(?:(?:with|using|on|by|via|through)\s+)?(?P<
 _THEN_ONLY = re.compile(r"(?P<a>[^,;.]+?)[,\s]+(?:and\s+)?then\s+(?:(?:with|using|on|by|via|through)\s+)?(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
 _FOLLOWED = re.compile(r"(?P<a>[^,;.]+?)\s+(?:is|are|was|were)?\s*followed\s+by\s+(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
 _BEFORE_AFTER = re.compile(r"(?P<a>[^,;.]+?)\s+(?P<word>before|prior\s+to|after)\s+(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
+_PRECEDES = re.compile(r"(?P<a>[^,;.]+?)\s+(?P<word>precedes|preceded|follows|followed|succeeds|succeeded)\s+(?!by\b)(?P<b>[^,;.]+?)(?=[,;.]|$)", re.IGNORECASE)
+_STEP_VERB = re.compile(r"\s+(?:comes?|occurs?|happens?|is|are|was|were|runs?|goes|takes\s+place|is\s+(?:done|performed|applied|run))\s*$", re.IGNORECASE)
 _STEP_DROP = re.compile(r"^(?:(?:is|are|was|were|be|been|being|has|have|had|first|then|also|initially|finally)\s+)+", re.IGNORECASE)
 
 
@@ -1109,18 +1127,22 @@ def _steps(sentence):
     """(earlier key, later key) of the first ordering a sentence states with "first ... then", "then", "followed by", "before" or "after", or None. The subject and verb before the first step are kept out of
     its key by taking only the words the two steps do not share."""
     text = " ".join(sentence.split()).rstrip(".")
-    for pattern in (_THEN, _FOLLOWED, _THEN_ONLY, _BEFORE_AFTER):
+    for pattern in (_THEN, _FOLLOWED, _THEN_ONLY, _PRECEDES, _BEFORE_AFTER):
         found = pattern.search(text)
         if not found:
             continue
         a, b = found.group("a"), found.group("b")
+        if pattern in (_BEFORE_AFTER, _PRECEDES):
+            a = _STEP_VERB.sub("", a)  # "supervised learning comes before RL": the step is supervised learning
+        if pattern is _PRECEDES and found.group("word").lower().startswith(("follow", "succeed")):
+            a, b = b, a  # "A follows B": B is earlier
         if pattern is _BEFORE_AFTER:
             if found.group("word").lower() == "after":
                 a, b = b, a
             if re.match(r"\s*(?:the\s+)?(?:\d|\w+\s+(?:epoch|step|day|hour)s?\b)", b, re.IGNORECASE):
                 return None  # "after 3 epochs": a time, not a step
         left, right = _arg_key(a), _arg_key(b)
-        if pattern is not _FOLLOWED and pattern is not _BEFORE_AFTER:
+        if pattern not in (_FOLLOWED, _BEFORE_AFTER, _PRECEDES):
             left = left - right
             right = right
         if left and right and not _same_argument(left, right):
