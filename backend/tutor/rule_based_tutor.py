@@ -1,3 +1,4 @@
+from typing import Any
 import functools
 import re
 import threading
@@ -139,6 +140,7 @@ class RuleBasedTutor(BaseTutor):
             ("time", lambda: self._concept_time_answer(paper, question)),
             ("resources", lambda: self._resources_answer(paper, question)),
             ("prerequisites", lambda: self._concept_prerequisites_answer(paper, question)),
+            ("equation", lambda: self._equation_answer(paper, question)),
             ("built_in", lambda: self._built_in_answer(paper, context, question)),
             ("overview", lambda: self._overview_answer(paper, question)),
             ("plan", lambda: self._study_plan_answer(paper, question)),
@@ -152,7 +154,7 @@ class RuleBasedTutor(BaseTutor):
         from .grounding import asks_for_paper_value, binds_entities, verified_passages
 
         why: list[str] = []
-        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites") else []  # the paper's own sentences that match the question, each verified against its page
+        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation") else []  # the paper's own sentences that match the question, each verified against its page
         if source in ("built_in", "overview") and ("entity" in why or (not grounded and binds_entities(asked))):  # a value asked of a model the paper does not speak about ("How many experts does GPT-4 use?"): the concept's generic definition is not an answer to it
             answer = ""
         # A built-in definition or overview is the tutor's own text: when the paper also has sentences that match a question that is not just "what is X", they are quoted after it (a plan, time, resource,
@@ -493,6 +495,81 @@ class RuleBasedTutor(BaseTutor):
                 "Concepts in this paper: " + ", ".join(names) + ".")
 
     @staticmethod
+    def _equation_answer(paper, question):
+        """'What does equation 7 say?', 'Eq. (7)', 'Show me Eq. 7' -> the paper's equation with that number; 'What is the DPO loss?' -> the equation whose left-hand side (or introducing sentence) names the method.
+        The answer gives the rendered expression, its page and section, the sentence that introduces it (one that cites it by number, else the one that leads into it) and the paper's own meaning of its
+        symbols, all from the paper's equation links; an equation whose extraction looks garbled carries the warning the analysis gives. A question that names neither a number nor a method's loss or objective, and every
+        "What is X?" definition, is left to the other answers ('' here)."""
+        equations = [item for item in getattr(paper, "equations", None) or [] if str(getattr(item, "expression", "")).strip()]
+        if not equations:
+            return ""
+        number = _EQUATION_NUMBER.search(question)
+        if number:
+            wanted = number.group(1)
+            found = [item for item in equations if str(getattr(item, "tag", "") or "") == wanted]
+            if not found:
+                tags = sorted({str(getattr(item, "tag", "")) for item in equations if getattr(item, "tag", "")}, key=lambda t: (len(t), t))
+                known = f" Numbered equations I extracted: {', '.join(tags)}." if tags else ""
+                return f"I did not extract an equation numbered {wanted} from this paper.{known}"
+            return RuleBasedTutor._describe_equation(paper, found[0], also=found[1:])
+        asked = _OBJECTIVE_QUESTION.match(question)
+        if not asked:
+            return ""
+        question = asked.group("named") or asked.group("method") or ""
+        names: list[str] = []
+        run: list[str] = []
+        for word in [*re.findall(r"[A-Za-z][A-Za-z0-9\-]+", question), ""]:  # the method's name: a run of words that are not question words ("Direct Preference Optimization", "DPO", "Mixtral")
+            if word and word.lower() not in _OBJECTIVE_STOP and (len(word) >= 3 or word.isupper()):
+                run.append(word)
+                continue
+            if run:
+                names += [" ".join(run), *(["".join(w[0] for w in run).upper()] if len(run) > 1 else [])]  # the spelled-out name and its initials ("DPO"), which is what the paper's own left-hand side uses
+            run = []
+        if not names:
+            return ""
+        from backend.parsing import equation_links
+
+        links = equation_links.link(paper)
+        scored: list[Any] = []
+        for item in equations:
+            raw = str(getattr(item, "lhs", "") or item.expression.split("=")[0])
+            lhs = re.sub(r"[^a-z0-9]", "", raw.lower())
+            lead = " ".join(part["sentence"] for part in [*(links.get(item.equation_id, {}).get("references") or []), links.get(item.equation_id, {}).get("introduction") or {}] if part).lower()
+            squashed = [re.sub(r"[^a-z0-9]", "", n.lower()) for n in names]
+            named_by_lhs = any(n and n in lhs for n in squashed)
+            is_loss = any(lhs.startswith("l" + n) for n in squashed) and "∇" not in raw  # "LDPO(πθ; πref)" is the loss; "∇θLDPO" is its gradient
+            mentioned = any(re.search(rf"(?<![a-z0-9]){re.escape(n.lower())}(?![a-z0-9])", lead) for n in names) and bool(_OBJECTIVE_WORD.search(lead))
+            score = 4 * is_loss + 2 * named_by_lhs + mentioned
+            if score:
+                scored.append((-score, 0 if getattr(item, "tag", "") else 1, item.page_number or 10**6, item.equation_id, item))
+        scored.sort(key=lambda row: row[:4])
+        best = [row[4] for row in scored if row[0] == scored[0][0]] if scored else []
+        return RuleBasedTutor._describe_equation(paper, best[0], also=best[1:]) if best else ""
+
+    @staticmethod
+    def _describe_equation(paper, equation, also=()):
+        from backend.parsing import equation_links
+        from backend.parsing.equation_structure import is_reliable
+
+        link = equation_links.link(paper).get(equation.equation_id, {})
+        label = f"Equation {equation.tag}" if getattr(equation, "tag", "") else f"Equation (unnumbered, id {equation.equation_id})"
+        where = ", ".join(part for part in (f"page {equation.page_number}" if equation.page_number else "", f"section {equation.section}" if equation.section else "") if part)
+        text = f"{label}{f' ({where})' if where else ''}: {' '.join((getattr(equation, 'rendered', '') or equation.expression).split())}"
+        references = sorted(link.get("references") or [], key=lambda item: abs((item.get("page_number") or equation.page_number or 0) - (equation.page_number or 0)))
+        lead = link.get("introduction") or (references[0] if references else None)
+        if lead:
+            text += f"\nThe paper introduces it: “{lead['sentence']}” (page {lead['page_number']})." if lead.get("page_number") else f"\nThe paper introduces it: “{lead['sentence']}”."
+        meanings = [f"{item['symbol']}: {item['meaning']}" for item in (link.get("symbols") or [])[:4]]
+        if meanings:
+            text += "\nThe paper says of its symbols: " + "; ".join(meanings) + "."
+        if not is_reliable(equation):
+            notes = ", ".join(getattr(equation, "quality_notes", []) or []) or "the text layer reading is unreliable"
+            text += f"\nWarning: the extraction of this equation looks garbled ({notes}); check the PDF before relying on it."
+        if also:
+            text += "\nOther equations that also match: " + ", ".join(f"Equation {item.tag}" if getattr(item, "tag", "") else f"id {item.equation_id}" for item in also[:3]) + "."
+        return text
+
+    @staticmethod
     def _study_plan_answer(paper, question):
         """Answer paper-level study questions (what to learn first, how long,
         how hard) from the learning plan, study time and difficulty already computed.
@@ -614,6 +691,12 @@ def _asks_about_paper_content(text, paper):
     for name in sorted(planned, key=len, reverse=True):
         rest = re.sub(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", " ", rest)
     return any(word not in _STUDY_FRAME for word in re.findall(r"[a-z0-9][a-z0-9\-]*", rest))
+
+
+_EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)
+_OBJECTIVE_QUESTION = re.compile(r"^\s*(?:(?:what|which)\s+(?:is|are)\s+|(?:show|give|state|explain|write|tell)\s+(?:me\s+)?)(?:the\s+)?(?:(?P<named>.+?)\s+(?:loss|objective)(?:\s+function)?|(?:loss|objective)(?:\s+function)?\s+(?:of|for|in|used\s+by)\s+(?P<method>.+?))\s*[?.!]?\s*$", re.IGNORECASE)  # "What is the DPO loss?", "What is the objective of DPO?"; not "How does X relate to the DPO loss?"
+_OBJECTIVE_WORD = re.compile(r"\b(?:loss|objective)\b")
+_OBJECTIVE_STOP = frozenset("what which who how why when where does did the this that these those paper papers model models method methods loss objective function functions training train trained used use uses using show tell give explain describe equation equations formula formulas for with and are was were has have its their our from about into than then work works".split())
 
 
 # Study, time and readiness questions about a paper in which no known concept was found: say so instead of a verdict or a placeholder.
