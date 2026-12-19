@@ -12,10 +12,12 @@ from backend.tutor.grounding import verified_passages
 
 @pytest.fixture(scope="module")
 def papers(tmp_path_factory):
-    os.environ["PREREQAI_SESSION_DIR"] = str(tmp_path_factory.mktemp("sessions"))
+    patch = pytest.MonkeyPatch()
+    patch.setenv("PREREQAI_SESSION_DIR", str(tmp_path_factory.mktemp("sessions")))  # restored below: a module fixture must not leave the folder set for other test files
     out = {}
     for name, folder in (("mixtral", "benchmark"), ("mistral-7b", "heldout"), ("gqa", "heldout")):
         out[name] = session_manager.get(platform.analyze(f"backend/prereqai_eval/{folder}/pdfs/{name}.pdf")["session_id"]).paper
+    patch.undo()
     return out
 
 

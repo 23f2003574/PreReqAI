@@ -37,9 +37,11 @@ def test_mistral_table_1_reads_row_by_row_in_the_page_text():
 
 @pytest.fixture(scope="module")
 def mistral(tmp_path_factory):
-    os.environ["PREREQAI_SESSION_DIR"] = str(tmp_path_factory.mktemp("sessions"))
+    patch = pytest.MonkeyPatch()
+    patch.setenv("PREREQAI_SESSION_DIR", str(tmp_path_factory.mktemp("sessions")))  # restored below: a module fixture must not leave the folder set for other test files
     session = session_manager.get(platform.analyze(MISTRAL)["session_id"])
     session.paper.session_for_tests = session
+    patch.undo()
     return session.paper
 
 

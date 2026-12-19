@@ -42,10 +42,13 @@ def test_the_parser_repairs_authors_and_titles_but_not_the_identifiers():
 
 @pytest.fixture(scope="module")
 def papers(tmp_path_factory):
-    os.environ["PREREQAI_SESSION_DIR"] = str(tmp_path_factory.mktemp("sessions"))
+    patch = pytest.MonkeyPatch()
+    patch.setenv("PREREQAI_SESSION_DIR", str(tmp_path_factory.mktemp("sessions")))  # restored below: a module fixture must not leave the folder set for other test files
     root = os.path.join(os.path.dirname(__file__), "..", "prereqai_eval")
-    return {name: session_manager.get(platform.analyze(os.path.join(root, path))["session_id"]).paper
-            for name, path in (("mixtral", "benchmark/pdfs/mixtral.pdf"), ("gqa", "heldout/pdfs/gqa.pdf"))}
+    found = {name: session_manager.get(platform.analyze(os.path.join(root, path))["session_id"]).paper
+             for name, path in (("mixtral", "benchmark/pdfs/mixtral.pdf"), ("gqa", "heldout/pdfs/gqa.pdf"))}
+    patch.undo()
+    return found
 
 
 def test_real_bibliographies_lose_their_wrap_hyphens_and_regain_their_capitals(papers):
