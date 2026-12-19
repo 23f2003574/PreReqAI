@@ -287,6 +287,59 @@ def _speaks_to(passages, question, frequency):
     return False
 
 
+_MODEL_FAMILY = r"(?:GPT|ChatGPT|InstructGPT|Llama|LLaMA|PaLM|Claude|Gemini|Gemma|BERT|RoBERTa|T5|FLAN|Mistral|Mixtral|Falcon|Pythia|Vicuna|Alpaca|OPT|BLOOM|Chinchilla|Gopher|Codex|Qwen|Phi|DeepSeek|Yi)"
+_ENTITY = re.compile(rf"(?<![A-Za-z0-9])(?i:{_MODEL_FAMILY})(?![A-Za-z0-9])(?:[\s\-]+(?:\d+(?:\.\d+)?(?:x\d+)?[A-Za-z]?|[A-Z]{{1,3}}|XL|Base|Large|Chat|Instruct)(?![A-Za-z0-9]))*")
+_ENTITY_SKIP = re.compile(r"^(?:opt|phi|yi|t5)$", re.IGNORECASE)  # words that are also ordinary text unless they are followed by a number or a size ("opt", "phi")
+_ENTITY_TOKEN = re.compile(r"[a-z0-9]+(?:\.\d+)?")
+
+
+SUBJECT_SHARE = 0.3  # a model named in more than this share of a paper's sentences is what the paper is about ("Mixtral" in the Mixtral paper); a comparison model such as "Llama 2 70B" in it is not
+
+
+_VALUE_WORD = re.compile(r"\b(?:sizes?|values?|numbers?|counts?|rates?|lengths?|dimensions?|parameters|layers|heads|experts|window|vocabulary|context|accuracy|scores?|percent(?:age)?)\b", re.IGNORECASE)  # what is asked of a model that makes it a request for a figure
+
+
+def named_entities(question):
+    """The models and systems a question names as token sequences ("Llama 2 70B" -> ["llama", "2", "70b"], "GPT-3.5" -> ["gpt", "3.5"]), found by the families papers compare ("GPT", "Llama", "Mistral", ...) followed by
+    their version and size. A family word alone ("Mixtral") is an entity too; one that is also an ordinary word ("opt", "phi") counts only with a number after it."""
+    found = []
+    for match in _ENTITY.finditer(question or ""):
+        tokens = _ENTITY_TOKEN.findall(match.group(0).lower())
+        if tokens and not (len(tokens) == 1 and _ENTITY_SKIP.match(tokens[0])) and tokens not in found:
+            found.append(tokens)
+    return found
+
+
+def _mentions(text, entity):
+    """True when `text` names the entity exactly: its tokens in order, nothing between them, and no further version or size continuing it as a different model ("GPT-3.5" is not "GPT-3", "Llama 2 7B" is not "Llama 2 70B")."""
+    tokens = _ENTITY_TOKEN.findall(text.lower())
+    size = len(entity)
+    return any(tokens[i:i + size] == entity for i in range(len(tokens) - size + 1))
+
+
+def binds_entities(question):
+    """True when `question` names a model or system and asks for a figure about it, so its answer must come from sentences about that model."""
+    return bool(named_entities(question)) and bool(asks_for_paper_value(question) or _VALUE_WORD.search(question))
+
+
+def bind_to_entities(paper, question, passages, frequency=None):
+    """The passages that say something about the entity a value question names. For each model or system the question names (named_entities): when the paper never names it, nothing answers (None); otherwise
+    only passages that name it are kept, so "How many parameters does Llama 2 70B have?" is not answered with Mixtral's 47B and a DPO learning rate is not an answer about GPT-4. An entity the paper is about
+    (named in more than SUBJECT_SHARE of its sentences: "Mixtral" in the Mixtral paper) needs no mention in each quotation. Only a question that asks for a value is bound (asks_for_paper_value): returns
+    `passages` unchanged otherwise."""
+    if not binds_entities(question):
+        return passages
+    sentences = [item[4] for item in quotable_sentences(paper)]
+    for entity in named_entities(question):
+        mentions = sum(_mentions(sentence, entity) for sentence in sentences)
+        if mentions == 0:
+            return None  # the paper never names it: whatever it says about other models is not an answer
+        if mentions > SUBJECT_SHARE * len(sentences):
+            continue
+        passages = [p for p in passages if _mentions(p["sentence"], entity) or _mentions(p.get("row_label", ""), entity)]
+    return passages
+
+
 def verified_passages(paper, question, limit=4, why=None):
     """The passages of the hybrid search for `question` whose quotation is verified against the paper: the sentence is an exact part of the text of the page it cites (a passage without a page, from a
     session saved before pages were recorded, is kept). [] when the search finds nothing: the caller then abstains instead of guessing."""
@@ -319,6 +372,12 @@ def verified_passages(paper, question, limit=4, why=None):
                 checked.append(passage)
         if not skipped or len(checked) >= limit:
             break
+    bound = bind_to_entities(paper, question, checked)
+    if bound is None or (not bound and binds_entities(question)):  # the question names a model the paper does not name, or no retrieved passage speaks about it: abstain rather than quote another model's figure
+        if why is not None:
+            why.extend(["subject", "entity"])
+        return []
+    checked = bound
     if checked and not _speaks_to(checked, question, frequency):
         if why is not None:
             why.append("subject")  # `why` tells the caller the paper does not speak to the question's subject, so no fallback search should quote it either

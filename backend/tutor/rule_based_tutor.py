@@ -149,10 +149,12 @@ class RuleBasedTutor(BaseTutor):
                 break
         else:
             source = ""
-        from .grounding import asks_for_paper_value, verified_passages
+        from .grounding import asks_for_paper_value, binds_entities, verified_passages
 
         why: list[str] = []
         grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites") else []  # the paper's own sentences that match the question, each verified against its page
+        if source in ("built_in", "overview") and ("entity" in why or (not grounded and binds_entities(asked))):  # a value asked of a model the paper does not speak about ("How many experts does GPT-4 use?"): the concept's generic definition is not an answer to it
+            answer = ""
         # A built-in definition or overview is the tutor's own text: when the paper also has sentences that match a question that is not just "what is X", they are quoted after it (a plan, time, resource,
         # prerequisite or quiz answer is never mixed with quotations). With no built-in answer the matching sentences are the answer; the paragraph-level retrieval is the fallback, and with neither the tutor abstains.
         if answer and source == "built_in" and grounded and asks_for_paper_value(asked):  # "What is the learning rate used in DPO?": the paper's own value is the answer, not the concept's generic definition
