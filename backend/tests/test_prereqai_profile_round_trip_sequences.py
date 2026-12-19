@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from backend import learner_profile, spaced_review
 from backend.main import app
 
+pytestmark = pytest.mark.prereqai
 HEADERS = {"Content-Type": "application/json"}
 START = spaced_review.parse_time("2026-12-01T09:00:00Z")
 STEPS = ("again", "hard", "good", "easy", "knew", "missed")

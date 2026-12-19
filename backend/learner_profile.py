@@ -192,6 +192,47 @@ IMPORTED_PREFIXES = ("paper~", "claim~", "equation~", "order~")  # the question 
 FUTURE_SLACK = timedelta(minutes=10)  # clock skew allowed between the exporting and the importing machine
 
 
+_PAPER_PREFIX_KIND = {"paper~": "cloze", "claim~": "claim"}  # the stored paper_item kind each recorded paper-question prefix holds (paper_quiz.build / _claims)
+
+
+def _evidence_concepts():
+    """{comparison key: (name, aliases)} of the concepts a paper question may be filed under: registry concepts and prerequisite subjects (vocabulary) and the learner's confirmed custom concepts."""
+    from backend import custom_concepts
+    from backend.concepts import ConceptRegistry
+
+    found = {k: (name, ()) for k, name in vocabulary().items()}
+    found.update({key(c.name): (c.name, tuple(c.aliases)) for c in ConceptRegistry().all()})
+    found.update({key(c["name"]): (c["name"], tuple(c.get("aliases", ()))) for c in custom_concepts.load()[0]})
+    return found
+
+
+def _check_paper_entry(identifier, entry, refuse, known):
+    """Refuse an imported paper, claim or ordering question filed under a concept this installation could not have recorded it for: an ordering item belongs to reading practice; a cloze or claim
+    item to a registry, prerequisite-subject or confirmed custom concept; a stored paper_item must be of the kind its id says, and a cloze item's answer must name its concept (or an alias or
+    initialism of it), because the blanked term IS the concept the answer is evidence about. Equation items stay accepted as they are: they are never mastery evidence (NON_CONCEPT_PREFIXES)."""
+    from backend.tutor import paper_quiz
+
+    if identifier.startswith("order~"):
+        if entry["concept"] != paper_quiz.READING_PRACTICE:
+            refuse(f"an ordering question belongs to {paper_quiz.READING_PRACTICE!r}, not {entry['concept']!r}")
+        return
+    prefix = next((p for p in _PAPER_PREFIX_KIND if identifier.startswith(p)), None)
+    if prefix is None:
+        return
+    found = known.get(key(entry["concept"]))
+    if found is None:
+        refuse(f"{entry['concept']!r} is not a concept PreReqAI knows or a confirmed custom concept")
+    item = entry.get("paper_item")
+    if item is None:
+        return
+    if item["kind"] != _PAPER_PREFIX_KIND[prefix]:
+        refuse(f"a {prefix} question holds a {_PAPER_PREFIX_KIND[prefix]} item, not a {item['kind']} item")
+    if item["kind"] == "cloze":
+        forms = {key(f) for f in paper_quiz.answer_forms(found[0], found[0], (*found[1], *item.get("aliases", ())))}
+        if key(item["answer"]) not in forms:
+            refuse(f"its question's answer {item['answer']!r} does not name {found[0]!r}")
+
+
 def validate_imported(quiz, moment=None):
     """Raise ProfileError naming the first entry of an imported quiz history that cannot be evidence this installation could hold: a concept question that does not exist or belongs to another
     concept, a question of an unsupported kind, a time in the future, a due date before the question was first seen, or a streak its answers cannot have produced. Loading a profile file from disk
@@ -200,6 +241,7 @@ def validate_imported(quiz, moment=None):
     from backend.tutor import quiz_session
 
     limit = (moment or spaced_review.now()) + FUTURE_SLACK
+    known = _evidence_concepts() if any("~" in identifier for identifier in quiz) else {}
     for identifier, entry in quiz.items():
         def refuse(why):
             raise ProfileError(f"'quiz' entry {identifier!r} is not acceptable evidence: {why}")
@@ -207,6 +249,7 @@ def validate_imported(quiz, moment=None):
         if "~" in identifier:
             if not identifier.startswith(IMPORTED_PREFIXES):
                 refuse("its question format is not supported")
+            _check_paper_entry(identifier, entry, refuse, known)
         else:
             try:
                 concept, _number, _item = quiz_session._lookup(identifier)
@@ -223,6 +266,8 @@ def validate_imported(quiz, moment=None):
             refuse("it was last seen before it was first seen")
         if due < first:
             refuse("it is due before it was first seen")
+        if not 0 < entry["interval_hours"] <= spaced_review.MAX_INTERVAL_DAYS * 24:
+            refuse(f"its interval of {entry['interval_hours']} hours is outside what the schedule sets (at most {spaced_review.MAX_INTERVAL_DAYS} days)")
         held_after_miss = entry["last_outcome"] == "knew" and entry["streak"] == 0 and entry.get("early_answers", 0) >= 1 and entry["missed"] >= 1  # a success given early after a miss: recorded, schedule held (spaced_review._early)
         if (entry["streak"] > entry["knew"] or (entry["last_outcome"] == "missed" and entry["streak"]) or (entry["last_outcome"] == "knew" and not entry["streak"] and not held_after_miss)
                 or (entry["attempts"] == 0 and entry["streak"])):
