@@ -141,6 +141,7 @@ class RuleBasedTutor(BaseTutor):
             ("resources", lambda: self._resources_answer(paper, question)),
             ("prerequisites", lambda: self._concept_prerequisites_answer(paper, question)),
             ("equation", lambda: self._equation_answer(paper, question)),
+            ("citation", lambda: self._citation_answer(paper, question)),
             ("built_in", lambda: self._built_in_answer(paper, context, question)),
             ("overview", lambda: self._overview_answer(paper, question)),
             ("plan", lambda: self._study_plan_answer(paper, question)),
@@ -154,20 +155,20 @@ class RuleBasedTutor(BaseTutor):
         from .grounding import asks_for_paper_value, binds_entities, verified_passages
 
         why: list[str] = []
-        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation") else []  # the paper's own sentences that match the question, each verified against its page
+        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation") else []  # the paper's own sentences that match the question, each verified against its page
         if source in ("built_in", "overview") and ("entity" in why or (not grounded and binds_entities(asked))):  # a value asked of a model the paper does not speak about ("How many experts does GPT-4 use?"): the concept's generic definition is not an answer to it
             answer = ""
         # A built-in definition or overview is the tutor's own text: when the paper also has sentences that match a question that is not just "what is X", they are quoted after it (a plan, time, resource,
         # prerequisite or quiz answer is never mixed with quotations). With no built-in answer the matching sentences are the answer; the paragraph-level retrieval is the fallback, and with neither the tutor abstains.
         if answer and source == "built_in" and grounded and asks_for_paper_value(asked):  # "What is the learning rate used in DPO?": the paper's own value is the answer, not the concept's generic definition
-            answer, passages, extractive = "", grounded, self._grounded_quotations(grounded)
+            answer, passages, extractive = "", grounded, self._quoted(paper, grounded)
         elif answer and source in ("built_in", "overview") and grounded and not _PURE_DEFINITION.match(_normalise(question)):
-            answer = answer + "\n\n" + self._grounded_quotations(grounded)
+            answer = answer + "\n\n" + self._quoted(paper, grounded)
             passages, extractive = grounded, answer
         elif answer:
             passages, extractive = [], ""
         elif grounded:
-            passages, extractive = grounded, self._grounded_quotations(grounded)
+            passages, extractive = grounded, self._quoted(paper, grounded)
         else:
             passages = [] if "subject" in why else list(getattr(context, "passages", None) or [])  # the paper never speaks to what the question asks about: the paragraph search must not quote it either
             extractive = self._extractive_answer(passages) if passages else ""
@@ -193,6 +194,14 @@ class RuleBasedTutor(BaseTutor):
                 "Summarize this paper",
             ],
         )
+
+    @staticmethod
+    def _quoted(paper, passages):
+        """The quotations, followed by what their citation markers refer to in the paper's parsed bibliography (reading_list.resolve_markers; a number the bibliography lacks is said to be unresolved)."""
+        from backend import reading_list
+
+        resolved = reading_list.resolve_markers(paper, [passage["sentence"] for passage in passages])
+        return RuleBasedTutor._grounded_quotations(passages) + (f"\nCitations in these quotations: {resolved}." if resolved else "")
 
     @staticmethod
     def _grounded_quotations(passages):
@@ -495,6 +504,38 @@ class RuleBasedTutor(BaseTutor):
                 "Concepts in this paper: " + ", ".join(names) + ".")
 
     @staticmethod
+    def _citation_answer(paper, question):
+        """Questions the bibliography and the paper's metadata answer: 'Which paper introduced PPO?' / 'Who proposed the Bradley-Terry model?' (the work cited beside the name in the paper's own sentence, resolved to its
+        parsed reference), 'What is reference 46?' and 'Who are the authors of this paper?' (the PDF's metadata). A marker whose number the bibliography lacks is reported as unresolved; nothing is invented."""
+        from backend import reading_list
+
+        text = question.strip()
+        number = _REFERENCE_NUMBER.search(text)
+        if number:
+            n = int(number.group(1))
+            described = reading_list.describe_reference(paper, n)
+            return f"Reference [{n}] is {described}." if described else f"This paper's parsed bibliography has no reference [{n}]."
+        if _AUTHORS_QUESTION.search(text):
+            metadata = getattr(paper, "metadata", None)
+            authors = (getattr(metadata, "author", "") or "").strip()
+            title = (getattr(metadata, "title", "") or "").strip()
+            if not authors:
+                return "The PDF's metadata lists no authors, and I do not guess them from the text."
+            return f"{'“' + title + '” is by ' if title else 'The paper is by '}{authors} (as listed in the PDF's metadata)."
+        match = _INTRODUCED_QUESTION.match(text)
+        if not match:
+            return ""
+        subject = re.sub(r"^(?:the|a|an)\s+", "", match.group("subject").strip(" ?.!\"'"), flags=re.IGNORECASE)
+        if not subject or len(subject) > 60:
+            return ""
+        found = reading_list.who_introduced(paper, subject)
+        if found is None:
+            return ""
+        sentence, page, numbers = found
+        listed = reading_list.resolve_markers(paper, [" ".join(f"[{n}]" for n in numbers)])
+        return f"The paper cites {listed} for {subject}: “{' '.join(sentence.split())}”" + (f" (page {page})." if page else ".")
+
+    @staticmethod
     def _equation_answer(paper, question):
         """'What does equation 7 say?', 'Eq. (7)', 'Show me Eq. 7' -> the paper's equation with that number; 'What is the DPO loss?' -> the equation whose left-hand side (or introducing sentence) names the method.
         The answer gives the rendered expression, its page and section, the sentence that introduces it (one that cites it by number, else the one that leads into it) and the paper's own meaning of its
@@ -693,6 +734,9 @@ def _asks_about_paper_content(text, paper):
     return any(word not in _STUDY_FRAME for word in re.findall(r"[a-z0-9][a-z0-9\-]*", rest))
 
 
+_REFERENCE_NUMBER = re.compile(r"\b(?:reference|ref\.?|citation|bibliography entry)\s*(?:number\s*|no\.?\s*|#\s*|\[)?\s*(\d{1,3})\b(?!\s*(?:policy|model))", re.IGNORECASE)
+_AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
+_INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
 _EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)
 _OBJECTIVE_QUESTION = re.compile(r"^\s*(?:(?:what|which)\s+(?:is|are)\s+|(?:show|give|state|explain|write|tell)\s+(?:me\s+)?)(?:the\s+)?(?:(?P<named>.+?)\s+(?:loss|objective)(?:\s+function)?|(?:loss|objective)(?:\s+function)?\s+(?:of|for|in|used\s+by)\s+(?P<method>.+?))\s*[?.!]?\s*$", re.IGNORECASE)  # "What is the DPO loss?", "What is the objective of DPO?"; not "How does X relate to the DPO loss?"
 _OBJECTIVE_WORD = re.compile(r"\b(?:loss|objective)\b")

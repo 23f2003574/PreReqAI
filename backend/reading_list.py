@@ -77,3 +77,65 @@ def build_reading_list(paper, limit=MAX_ITEMS):
                       + ("" if arxiv_id or doi else " No arXiv id or DOI is written in the reference, so it cannot be opened from here."),
         })
     return result
+
+
+def describe_reference(paper, number):
+    """The bibliography entry `number` as one line from what the paper's parser found: authors (the first three, then "et al."), the title in quotation marks and the year, or the reference as written when
+    no title was parsed; None when the paper's bibliography has no such number. Nothing is looked up or guessed."""
+    entry = next((item for item in getattr(paper, "references", []) or [] if item.reference_number == number), None)
+    if entry is None:
+        return None
+    info = next((item for item in getattr(paper, "related_papers", []) or [] if item.reference_number == number), None)
+    raw = " ".join(entry.raw_text.split())
+    title = info.title if info and info.title and info.title != entry.raw_text else None
+    if not title or info is None:
+        return raw[:260]
+    authors = list(info.authors)
+    names = ", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")
+    return f"{names + ', ' if names else ''}“{title}”" + (f" ({info.year})" if info.year else "")
+
+
+def marker_numbers(sentence):
+    """The reference numbers a sentence cites with bracketed markers ("[5]", "[32, 23]", "[1-3]"), in order, none repeated."""
+    found: list[int] = []
+    for match in CITATION_PATTERN.finditer(sentence):
+        found += [n for n in reference_numbers(match.group(1)) if n not in found]
+    return found
+
+
+def resolve_markers(paper, sentences):
+    """One line that says what the citation markers of `sentences` refer to, from the paper's parsed bibliography: "[5] R. A. Bradley, M. E. Terry, “Rank analysis ...” (1952); [47] ...". A number the bibliography does not hold is
+    reported as unresolved instead of being given a reference; "" when the sentences cite nothing."""
+    numbers: list[int] = []
+    for sentence in sentences:
+        numbers += [n for n in marker_numbers(sentence) if n not in numbers]
+    if not numbers:
+        return ""
+    parts = []
+    for number in numbers[:8]:
+        described = describe_reference(paper, number)
+        parts.append(f"[{number}] {described}" if described else f"[{number}] is not in this paper's parsed bibliography, so I cannot say what it refers to")
+    return "; ".join(parts) + (f"; and {len(numbers) - 8} more" if len(numbers) > 8 else "")
+
+
+_CALLED_BY = r"(?:\s+(?:model|models|algorithm|algorithms|method|approach|loss|objective|framework))?"
+
+
+def who_introduced(paper, subject):
+    """(sentence, page, numbers) of the paper's own sentence that cites a work right beside `subject` ("the Bradley-Terry (BT) [5] model", "proximal policy optimization (PPO; [39])", "PPO [39]"): the mention with the
+    fewest characters between the name and its marker, earliest in the paper on a tie; None when no sentence has one. The bibliography then says which work the marker is."""
+    from backend.evidence import quotable_sentences
+
+    words = subject.split()
+    names = [" ".join(words), *(["".join(w[0] for w in words).upper()] if len(words) > 1 else [])]  # "Proximal Policy Optimization" is also written "PPO"
+    pattern = re.compile("|".join(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9\-]){_CALLED_BY}(?:\s*\([A-Za-z0-9 \-]{{1,12}})?\s*[;,)]?\s*(\[[\d,\s\-\u2013]+\])" for name in names), re.IGNORECASE)
+    best = None
+    for order, (_, _, _, _, sentence, page) in enumerate(quotable_sentences(paper)):
+        for match in pattern.finditer(sentence):
+            group = next(i for i in range(1, pattern.groups + 1) if match.group(i))
+            numbers = marker_numbers(match.group(group))
+            if numbers:
+                key = (match.start(group) - match.start(), order)
+                if best is None or key < best[0]:
+                    best = (key, sentence, page, numbers)
+    return None if best is None else (best[1], best[2], best[3])
