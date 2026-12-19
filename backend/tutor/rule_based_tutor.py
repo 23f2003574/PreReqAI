@@ -493,11 +493,15 @@ class RuleBasedTutor(BaseTutor):
     @staticmethod
     def _study_plan_answer(paper, question):
         """Answer paper-level study questions (what to learn first, how long,
-        how hard) from the learning plan, study time and difficulty already computed."""
+        how hard) from the learning plan, study time and difficulty already computed.
+        The time, difficulty, learning-order and readiness branches answer only a study question: one about the learner, the paper as reading
+        material, or a planned concept (_asks_about_paper_content); "How long is the context window?" asks about the paper's content and is
+        left to paper retrieval."""
 
         text = _normalise(question)
+        content = _asks_about_paper_content(text, paper)
 
-        if re.search(r"\b(how (long|many hours|many days|much time)|time (to|will|does))\b", text):
+        if not content and re.search(r"\b(how (long|many hours|many days|much time)|time (to|will|does))\b", text):
             estimate = getattr(paper, "study_time", None)
             if estimate is None:
                 return ""
@@ -516,13 +520,13 @@ class RuleBasedTutor(BaseTutor):
                 f"{int(days)} {'day' if int(days) == 1 else 'days'} at {estimate.average_hours_per_day:g} hours a day."
             )
 
-        if re.search(r"\b(how (hard|difficult)|difficulty)\b", text):
+        if not content and re.search(r"\b(how (hard|difficult)|difficulty)\b", text):
             difficulty = getattr(paper, "difficulty", None)
             if difficulty is None:
                 return ""
             return f"Difficulty: {difficulty.level}. {difficulty.explanation}".strip()
 
-        if re.search(
+        if not content and re.search(
             r"\b(prerequisites?|prereqs?|background|study|learn|know|read first|start with|before reading)\b", text
         ):
             steps = sorted(getattr(paper, "learning_plan", []), key=lambda step: step.order)
@@ -571,7 +575,7 @@ class RuleBasedTutor(BaseTutor):
             title = getattr(getattr(paper, "metadata", None), "title", "") or "This paper"
             return f"{title} is mostly about: {', '.join(item.name for item in concepts)} (the concepts it mentions most)."
 
-        if re.search(r"\b(ready|readiness)\b", text):
+        if not content and re.search(r"\b(ready|readiness)\b", text):
             readiness = getattr(paper, "readiness", None)
             if readiness is None:
                 return ""
@@ -581,6 +585,33 @@ class RuleBasedTutor(BaseTutor):
             return f"{verdict} {readiness.status}: {readiness.completed_concepts} of {readiness.total_concepts} planned concepts ready ({readiness.progress_percent}%)."
 
         return ""
+
+
+# The words a study question is made of: who studies (the learner), what is read (the paper as reading material), and the question's own frame. Whatever a time,
+# difficulty, order or readiness question names beyond these is its subject; when that subject is not a concept of the learner's plan, the question is about
+# something in the paper ("How long is the context window?", "Is the model ready to be deployed?") and goes to paper retrieval, not to the study plan.
+_LEARNER = re.compile(r"\b(i|me|my|myself|we|us|our|you|your)\b")
+_STUDY_FRAME = frozenset("""
+how long many much hours hour days day weeks week minutes time times take takes taking took will would does do did is are am was were be been being it this that these those
+to the a an of for in on at with by and or before after first next then hard difficult difficulty easy tough challenging ready readiness prepared prepare preparation
+what which should shall can could need needs needed must i me my we us our you your get finish finished complete completed done start begin learn learning learned study
+studying studied read reading know knowing understand understanding paper papers article articles everything all prerequisites prerequisite prereqs prereq background
+plan planned concepts concept topics topic material enough left remaining still roughly approximately about overall total estimate estimated so far yet now really
+""".split())
+
+
+def _asks_about_paper_content(text, paper):
+    """True when a time, difficulty, order or readiness question is about something in the paper rather than about studying it: no learner pronoun, and it names a
+    subject other than the paper and its planned concepts (in the normalised text). "How long will it take me?", "How hard is this paper?", "Am I ready?" and "How
+    long will attention take?" stay study questions; "How long did training take?" and "How difficult are the GSM8K problems?" do not."""
+    if _LEARNER.search(text):
+        return False
+    planned = {_normalise(name) for name in [*(step.concept for step in getattr(paper, "learning_plan", []) or []),
+                                             *(getattr(item, "name", "") for item in getattr(paper, "concepts", []) or [])] if name}
+    rest = text
+    for name in sorted(planned, key=len, reverse=True):
+        rest = re.sub(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", " ", rest)
+    return any(word not in _STUDY_FRAME for word in re.findall(r"[a-z0-9][a-z0-9\-]*", rest))
 
 
 # Study, time and readiness questions about a paper in which no known concept was found: say so instead of a verdict or a placeholder.
