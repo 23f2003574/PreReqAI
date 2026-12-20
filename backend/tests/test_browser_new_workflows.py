@@ -578,3 +578,14 @@ def test_a_due_paper_question_is_answered_in_the_review_list_by_typing_the_term(
     entry = learner_profile.load_full(tmp / "profiles" / "default.json")[0]["quiz"]["paper~p-0123456789:1"]
     assert entry["graded_attempts"] == 1 and entry["paper_item"]["answer"] == "Softmax"
     context.close()
+
+
+def test_a_quoting_answer_lists_the_passages_it_quotes_as_citations(browser, plain):
+    context, page = open_page(browser, plain)
+    analyse(page, DPO)
+    page.fill("#question", "What learning rate does DPO use?")
+    page.click("#askBtn")
+    page.wait_for_selector("#answers .card blockquote")
+    card = page.locator("#answers .card").first
+    assert "Quoted from the paper" in card.inner_text() and "(page 20, B DPO Implementation" in card.locator("blockquote").first.inner_text()
+    context.close()

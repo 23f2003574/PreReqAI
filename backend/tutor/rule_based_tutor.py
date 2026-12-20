@@ -178,7 +178,10 @@ class RuleBasedTutor(BaseTutor):
         if extractive:  # the sections the quoted passages come from, after any the retriever already named
             sections += [p["section"] for p in passages if p["section"] and p["section"] not in sections]
 
+        quoted = self._citations(passages) if extractive else []
         return TutorResponse(
+            citations=quoted,
+            grounding="extractive" if quoted else "",
             answer=answer or extractive or unsupported or NO_EVIDENCE_ANSWER,
             confidence=0.5 if answer else (round(min(0.6, 0.3 + 0.3 * passages[0].get("coverage", 0.5)), 2) if extractive else 0.0),
             supporting_concepts=context.concepts,
@@ -194,6 +197,20 @@ class RuleBasedTutor(BaseTutor):
                 "Summarize this paper",
             ],
         )
+
+    @staticmethod
+    def _citations(passages):
+        """The passages an answer quotes as structured citations, [{passage_id, quote, sentence, page_number, section}], copied from the stored passages and never composed: a paragraph-level passage is cited by its
+        paragraph id with its own text. A passage without text or without an identifier is not cited, so nothing is invented (20 Dec 2026)."""
+        cited, seen = [], set()
+        for passage in passages:
+            text = " ".join(str(passage.get("sentence") or passage.get("text") or "").split())
+            identifier = passage.get("passage_id") or passage.get("paragraph_id")
+            if not text or identifier in (None, "") or (identifier, text) in seen:
+                continue
+            seen.add((identifier, text))
+            cited.append({"passage_id": str(identifier), "quote": text, "sentence": text, "page_number": passage.get("page_number"), "section": passage.get("section") or ""})
+        return cited
 
     @staticmethod
     def _quoted(paper, passages):
