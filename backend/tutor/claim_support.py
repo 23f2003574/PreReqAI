@@ -195,6 +195,7 @@ _LESS = re.compile(r"(?:fewer than|less than|under|below|smaller than|lower than
 _LESS_EQ = re.compile(r"(?:at most|no more than|up to|not more than|a maximum of)\s*$", re.IGNORECASE)
 _MORE = re.compile(r"(?:more than|greater than|over|above|larger than|higher than|exceed(?:s|ing)?)\s*(?:about\s+)?$", re.IGNORECASE)
 _MORE_EQ = re.compile(r"(?:at least|no fewer than|no less than|a minimum of)\s*$", re.IGNORECASE)
+_OVER_SPAN = re.compile(r"\b(?:averag|repeat|run|ran|train|trained|evaluat|aggregat|report|spread|tuned|measur|comput|calculat|compar)\w*\s+(?:\w+\s+)?over\s*(?:about\s+)?$", re.IGNORECASE)  # "averaged over three seeds": over names the span of the repetition, it does not mean more than
 _FUNCTION_WORDS = frozenset("of on in for with and to at by is are was were a an the as from or over than".split())
 _APPROX = re.compile(r"(?:about|approximately|around|roughly|nearly|almost|some)\s*$", re.IGNORECASE)
 
@@ -301,6 +302,8 @@ def _quantities(sentence):
     text, found, taken = " ".join(str(sentence).split()), [], []
 
     def relation(before):
+        if _OVER_SPAN.search(before):
+            return "eq"
         for pattern, name in ((_LESS_EQ, "le"), (_MORE_EQ, "ge"), (_LESS, "lt"), (_MORE, "gt")):
             if pattern.search(before):
                 return name
