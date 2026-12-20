@@ -63,6 +63,42 @@ def _dependence_clash(claim, best):
     return False
 
 
+_MEASURE_QUALIFIERS = {"peak": "max", "maximum": "max", "max": "max", "highest": "max", "minimum": "min", "min": "min", "lowest": "min", "average": "avg", "mean": "avg", "median": "med", "total": "total", "overall": "total", "active": "active", "activated": "active"}
+_MEASURE_WORD = re.compile(r"\b(" + "|".join(_MEASURE_QUALIFIERS) + r")\b", re.IGNORECASE)
+_KL = re.compile(r"\bKL\b|kullback", re.IGNORECASE)
+_ENTROPY = re.compile(r"(?<!cross-)(?<!cross )\bentropy\b", re.IGNORECASE)
+
+
+def _measure_values(sentence):
+    """[(qualifiers, value)] one per number a clause states: 'the average memory is 10 GB and the peak memory is 16 GB' -> [({avg}, 10), ({max}, 16)]. A qualifier binds to the numbers of its own clause only."""
+    found = []
+    for clause in _CLAUSE_SPLIT.split(str(sentence)):
+        qualifiers = {_MEASURE_QUALIFIERS[w.lower()] for w in _MEASURE_WORD.findall(clause)}
+        for (kind, value, _relation, _approx, _noun), _written in _quantities(clause):
+            found.append((qualifiers, value))
+    return found
+
+
+def _qualifier_clash(claim, sentences):
+    """True when every passage clause that states a claimed value qualifies it differently from the claim (the claim's 'peak 10 GB' against 'average 10 GB, peak 16 GB'): a value belongs to the measurement it was stated for, and
+    another measurement that happens to share the number does not support it (20 Dec 2026)."""
+    stated = [pair for s in sentences for pair in _measure_values(s)]
+    for qualifiers, value in _measure_values(claim):
+        if not qualifiers:
+            continue
+        same = [q for q, v in stated if abs(v - value) <= 1e-9 * max(1.0, abs(value))]
+        if same and not any(qualifiers & q for q in same) and all(q for q in same):
+            return True
+    return False
+
+
+def _constraint_clash(claim, sentence):
+    """True when the claim names a KL term where the sentence names an entropy term (or the reverse) and neither names both: two different regularisers are not one (20 Dec 2026)."""
+    kinds = lambda text: {name for name, pattern in (("kl", _KL), ("entropy", _ENTROPY)) if pattern.search(text)}
+    mine, theirs = kinds(claim), kinds(sentence)
+    return bool(mine) and bool(theirs) and not (mine & theirs)
+
+
 def _direction_clash(claim_list, best_list):
     """"up/down" (or "down/up") when the words that only the claim uses are of one direction group and the words that only the passage sentence uses are of the other; words both share are ignored ("a larger batch
     increases" against "a larger batch reduces" differs in increases/reduces, not in larger). "" otherwise."""
@@ -559,6 +595,10 @@ def assess(answer, passages, known_text=""):
         terms = _terms(claim)
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
             terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
+        related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) else 2)]
+        if related and (_qualifier_clash(claim, related) or any(_constraint_clash(claim, s) for s in related)):
+            fail("contradicted", f"{claim!r} gives a value or a regulariser that the passage states for a different measurement or term")
+            continue
         in_passages = {t for t in terms if _present(t, support_terms, synonyms)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
