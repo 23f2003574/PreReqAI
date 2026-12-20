@@ -14,7 +14,7 @@ from backend.sentences import split_sentences
 MIN_TERMS, MIN_COVERAGE, MAX_NOVEL = 3, 0.6, 0.25  # a claim may use words the passages do not (a paraphrase does), but not more than MAX_NOVEL of its content terms: an added claim is new words
 PREFIX = 5  # two terms that share their first 5 letters are one term (generalize, generalizes; evaluate, evaluated)
 EQUIVALENTS = (("help", "benefit", "assist"), ("learn", "train", "fit", "match"), ("prevent", "keep", "retain", "preserve"), ("send", "route", "direct"), ("little", "modest", "small", "slight"), ("one", "single", "same"),
-               ("frozen", "freez", "fixed"), ("close", "closely", "near"), ("normal", "normalis", "normaliz"), ("add", "added", "adds", "extra"), ("through", "along", "via"), ("each", "every", "all"), ("highest", "best", "top"), ("inject", "add", "insert"))
+               ("frozen", "freez", "fixed"), ("close", "closely", "near"), ("normal", "normalis", "normaliz"), ("add", "added", "adds", "extra"), ("through", "along", "via"), ("each", "every", "all"), ("highest", "best", "top"), ("inject", "add", "insert"), ("length", "size"), ("last", "lasts", "lasting", "train", "trains", "trained", "training"))
 _NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|fails?\s+to|unable|lack(?:s|ing)?|poorly|worse|unable|fails?|rather\s+than|instead\s+of)\b|n't\b", re.IGNORECASE)
 _SCOPE = re.compile(r"\b(?:always|everything|none|nothing|guarantee[sd]?|impossible|proves?|entirely|completely|solely|best|(?<!not )(?<!not just )only(?!\s+(?:\d|one\b|two\b|a\s+(?:few|little|bit|handful)|slightly|marginally|modestly\b)))\b", re.IGNORECASE)
 _ENTITY = re.compile(r"\b[A-Z]{2,}[A-Za-z]*\b|\b[A-Za-z]*\d[A-Za-z0-9]*\b")
@@ -593,6 +593,8 @@ def assess(answer, passages, known_text=""):
     every = [s for passage in passages for s in split_sentences(" ".join(passage.split()))]
     for claim in claims_of(answer):
         terms = _terms(claim)
+        if len(terms) > 2:
+            terms = {t for t in terms if not (t in _NUMBER_WORDS and t not in support_terms)} or terms  # "eight experts" for "8 experts": the number is the quantity rules' to compare, not a term the passage must spell the same way
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
             terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
         related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) else 2)]
