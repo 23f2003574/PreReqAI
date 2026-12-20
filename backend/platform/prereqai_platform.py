@@ -111,6 +111,18 @@ def _repair_warning(file_path) -> list:
 OCR_TIME_SHARE = 0.5
 
 
+def _unreadable_hint(pages) -> str:
+    """Why a PDF with no readable text could not be read, in the learner's terms: OCR stopped at its time limit, OCR could not run (no engine or language data on this server; the reason is the engine's own), or
+    the file has no text layer and no scanned page was recognised. A scan is never reported as merely 'image-only' when the server could have read it with OCR (20 Dec 2026)."""
+    if any(getattr(page, "ocr_stopped", False) for page in pages):
+        return "OCR stopped at the time limit before any page was read: raise the time limit or analyse a smaller scan."
+    reasons = list(dict.fromkeys(str(getattr(page, "ocr_error", "") or "") for page in pages if getattr(page, "ocr_error", "")))
+    if reasons:
+        return (f"The PDF is scanned or image-only, and this server could not run OCR on it ({'; '.join(reasons)[:300]}). Ask the operator to install Tesseract with its language data "
+                "(see PREREQAI_OCR_LANGS), or upload a text-based PDF.")
+    return "The PDF looks scanned, image-only or font-encoded without a text layer. Upload a text-based PDF, or run OCR on it first and upload the result."
+
+
 def _has_readable_text(paper) -> bool:
     """Whether at least one page holds readable text (letters left after the font-encoding placeholders such as (cid:12) are removed)."""
     for page in paper.pages or []:
@@ -497,12 +509,10 @@ class PreReqAIPlatform:
         also_known = [name for name in not_studied if _concept_key(name) in in_plan]
         not_studied = [name for name in not_studied if name not in also_known]
         if not _has_readable_text(result.paper):  # nothing to analyse: a failure with a hint, never a session whose empty plan reads as a finished analysis
-            stopped = any(getattr(page, "ocr_stopped", False) for page in (result.paper.pages or []))
             return with_diagnostics(failure_body(
                 "analysis", "No readable text could be extracted from this PDF, so there is nothing to analyse.",
                 error=ValueError("no readable text on any page"),
-                hint=("OCR stopped at the time limit before any page was read: raise the time limit or analyse a smaller scan." if stopped else
-                      "The PDF looks scanned, image-only or font-encoded without a text layer. Upload a text-based PDF, or run OCR on it first and upload the result."),
+                hint=_unreadable_hint(result.paper.pages or []),
             ), result.timings)
         # The session keeps its own copy of the report: the caller owns the one returned below, and
         # changing it must not change what later session requests (tutoring, lookups) read.
