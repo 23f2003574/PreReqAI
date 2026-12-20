@@ -36,6 +36,15 @@ _UP = frozenset("increase increases increased increasing raise raises raised hig
 _DOWN = frozenset("decrease decreases decreased decreasing reduce reduces reduced reducing lower lowest smaller smallest less least below fall falls fell drop drops dropped shrink shrinks fewer minimal minimum lessen lessens".split())
 
 
+_NEGATING_VERBS = re.compile(r"\b(?:avoid(?:s|ed|ing)?|bypass(?:es|ed|ing)?|forgo(?:es)?|forgoing|dispens(?:e|es|ed|ing)\s+with|do(?:es)?\s+away\s+with|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|obviat(?:e|es|ed|ing))\b", re.IGNORECASE)  # verbs that state an absence: "avoids fitting X" says what "does not require fitting X" says
+
+
+def _negated(text):
+    """Whether `text` negates what it states. A negating verb (avoids, bypasses, omits...) is a negation, and it cancels an explicit one: "does not avoid X" affirms X (20 Dec 2026)."""
+    verbs = len(_NEGATING_VERBS.findall(text))
+    return bool(_NEGATION.search(text)) != bool(verbs % 2)
+
+
 def _direction_clash(claim_list, best_list):
     """"up/down" (or "down/up") when the words that only the claim uses are of one direction group and the words that only the passage sentence uses are of the other; words both share are ignored ("a larger batch
     increases" against "a larger batch reduces" differs in increases/reduces, not in larger). "" otherwise."""
@@ -570,7 +579,7 @@ def assess(answer, passages, known_text=""):
         sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
         best = max(sentences, key=lambda s: len(terms & _terms(s)))
         plain, plain_best = without_comparators(claim), without_comparators(best)  # 'no more than 8', 'at least 8': ranges for the quantity rules, not a negation or a direction
-        if bool(_NEGATION.search(plain)) != bool(_NEGATION.search(plain_best)) and not _NEGATION.search(known_text[:0]) and not _frozen_restated(plain, plain_best):
+        if _negated(plain) != _negated(plain_best) and not _NEGATION.search(known_text[:0]) and not _frozen_restated(plain, plain_best):
             fail("contradicted", f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
             continue
         claim_list, best_list = re.findall(r"[a-z]+", plain.lower()), re.findall(r"[a-z]+", plain_best.lower())
