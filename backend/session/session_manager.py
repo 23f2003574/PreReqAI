@@ -7,7 +7,7 @@ import copy
 import dataclasses
 import threading
 
-from backend.filelock import locked, replace_file
+from backend.filelock import locked
 import time
 from pathlib import Path
 from uuid import UUID
@@ -99,6 +99,21 @@ def _fill_new_fields(root) -> bool:
         elif isinstance(item, dict):
             pending.extend(item.values())
     return True
+
+
+_RETRY_SWAP = os.name == "nt"  # Windows refuses the swap while a scanner or indexer has the old file open
+
+
+def _swap(temp: Path, path: Path, attempts: int = 60) -> None:
+    """`temp.replace(path)`, retried for about two seconds on a PermissionError where the platform raises it transiently (Windows): a refused swap must not silently leave the earlier save on disk (20 Dec 2026)."""
+    for number in range(attempts):
+        try:
+            temp.replace(path)
+            return
+        except PermissionError:
+            if not _RETRY_SWAP or number == attempts - 1:
+                raise
+            time.sleep(0.01 + 0.002 * number)
 
 
 class SessionManager:
@@ -404,7 +419,7 @@ class SessionManager:
 
                     os.fsync(written.fileno())
 
-                replace_file(temp, path)  # Windows refuses the swap while a scanner or indexer has the old file open: retried, never a silently lost save
+                _swap(temp, path)
 
                 self._sync_directory(path.parent)
 
