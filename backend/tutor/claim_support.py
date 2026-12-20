@@ -36,13 +36,31 @@ _UP = frozenset("increase increases increased increasing raise raises raised hig
 _DOWN = frozenset("decrease decreases decreased decreasing reduce reduces reduced reducing lower lowest smaller smallest less least below fall falls fell drop drops dropped shrink shrinks fewer minimal minimum lessen lessens".split())
 
 
-_NEGATING_VERBS = re.compile(r"\b(?:avoid(?:s|ed|ing)?|bypass(?:es|ed|ing)?|forgo(?:es)?|forgoing|dispens(?:e|es|ed|ing)\s+with|do(?:es)?\s+away\s+with|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|obviat(?:e|es|ed|ing))\b", re.IGNORECASE)  # verbs that state an absence: "avoids fitting X" says what "does not require fitting X" says
+_NEGATING_VERBS = re.compile(r"\b(?:avoid(?:s|ed|ing)?|bypass(?:es|ed|ing)?|forgo(?:es)?|forgoing|dispens(?:e|es|ed|ing)\s+with|do(?:es)?\s+away\s+with|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|obviat(?:e|es|ed|ing)|unaffected\s+by|independent\s+of|invariant\s+(?:to|under)|insensitive\s+to|regardless\s+of)\b", re.IGNORECASE)  # verbs that state an absence: "avoids fitting X" says what "does not require fitting X" says
 
 
 def _negated(text):
     """Whether `text` negates what it states. A negating verb (avoids, bypasses, omits...) is a negation, and it cancels an explicit one: "does not avoid X" affirms X (20 Dec 2026)."""
     verbs = len(_NEGATING_VERBS.findall(text))
     return bool(_NEGATION.search(text)) != bool(verbs % 2)
+
+
+_FREE_OF = re.compile(r"\b(?:(?:is|are|was|were|remains?|stays?)\s+)?(?:unaffected\s+by|independent\s+of|invariant\s+(?:to|under)|insensitive\s+to|(?:does|do|did)\s+not\s+(?:depend\s+on|vary\s+with|change\s+with|scale\s+with|improve\s+with)|(?:has|have)\s+no\s+(?:relationship|relation|dependence)\s+(?:with|on|to)|regardless\s+of)\s+(?P<o>[^,.;]+)", re.IGNORECASE)
+_TIED_TO = re.compile(r"(?<!not )(?<!n't )(?<!no )\b(?:improv(?:es|ed)|increas(?:es|ed)|grow(?:s|n)?|scal(?:es|ed)|depend(?:s|ed)|vary|varies|varied|change[sd]?|rise[sn]?|gets?\s+better|degrad(?:es|ed)|decreas(?:es|ed)|decline[sd]?)\s+(?:strongly\s+|steadily\s+|monotonically\s+|predictably\s+)?(?:with|on|as|according\s+to|by)\s+(?P<o>[^,.;]+)", re.IGNORECASE)
+
+
+def _dependence_clash(claim, best):
+    """True when one side says a quantity does not depend on X (unaffected by, independent of, regardless of) and the other says it moves with the same X (improves with, scales with, depends on): the subject and the X must both be shared, so
+    the pair is a relation they disagree on and not two unrelated statements. A structural rule over two relation classes, not a list of word pairs (20 Dec 2026)."""
+    for free, tied in ((claim, best), (best, claim)):
+        f, t = _FREE_OF.search(free), _TIED_TO.search(tied)
+        if not (f and t):
+            continue
+        shared = _terms(f.group("o")) & _terms(t.group("o"))
+        subject = _terms(free[:f.start()]) & _terms(tied[:t.start()])
+        if shared and subject:
+            return True
+    return False
 
 
 def _direction_clash(claim_list, best_list):
@@ -581,6 +599,9 @@ def assess(answer, passages, known_text=""):
         plain, plain_best = without_comparators(claim), without_comparators(best)  # 'no more than 8', 'at least 8': ranges for the quantity rules, not a negation or a direction
         if _negated(plain) != _negated(plain_best) and not _NEGATION.search(known_text[:0]) and not _frozen_restated(plain, plain_best):
             fail("contradicted", f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
+            continue
+        if _dependence_clash(claim, best):
+            fail("contradicted", f"{claim!r} says the quantity does not depend on what the passage sentence {best!r} ties it to, or the reverse")
             continue
         claim_list, best_list = re.findall(r"[a-z]+", plain.lower()), re.findall(r"[a-z]+", plain_best.lower())
         clash = next((f"{a}/{b}" for a, b in ANTONYMS if not _coordinated(plain_best, a, b) and (a in claim_list or b in claim_list) and (a in best_list or b in best_list)
