@@ -7,7 +7,7 @@ import copy
 import dataclasses
 import threading
 
-from backend.filelock import locked
+from backend.filelock import locked, replace_file
 import time
 from pathlib import Path
 from uuid import UUID
@@ -404,7 +404,7 @@ class SessionManager:
 
                     os.fsync(written.fileno())
 
-                temp.replace(path)
+                replace_file(temp, path)  # Windows refuses the swap while a scanner or indexer has the old file open: retried, never a silently lost save
 
                 self._sync_directory(path.parent)
 
