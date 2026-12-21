@@ -145,6 +145,7 @@ class RuleBasedTutor(BaseTutor):
             ("prerequisites", lambda: self._concept_prerequisites_answer(paper, question)),
             ("equation", lambda: self._equation_answer(paper, question)),
             ("citation", lambda: self._citation_answer(paper, question)),
+            ("section", lambda: self._section_answer(paper, question)),
             ("built_in", lambda: self._built_in_answer(paper, context, question)),
             ("overview", lambda: self._overview_answer(paper, question)),
             ("plan", lambda: self._study_plan_answer(paper, question)),
@@ -158,7 +159,7 @@ class RuleBasedTutor(BaseTutor):
         from .grounding import asks_for_paper_value, binds_entities, verified_passages
 
         why: list[str] = []
-        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation") else []  # the paper's own sentences that match the question, each verified against its page
+        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation", "section") else []  # the paper's own sentences that match the question, each verified against its page
         if source in ("built_in", "overview") and ("entity" in why or (not grounded and binds_entities(asked))):  # a value asked of a model the paper does not speak about ("How many experts does GPT-4 use?"): the concept's generic definition is not an answer to it
             answer = ""
         # A built-in definition or overview is the tutor's own text: when the paper also has sentences that match a question that is not just "what is X", they are quoted after it (a plan, time, resource,
@@ -181,7 +182,7 @@ class RuleBasedTutor(BaseTutor):
         if extractive:  # the sections the quoted passages come from, after any the retriever already named
             sections += [p["section"] for p in passages if p["section"] and p["section"] not in sections]
 
-        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation") else [])
+        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation", "section") else [])
         return TutorResponse(
             citations=quoted,
             grounding="extractive" if extractive and quoted else ("evidence" if quoted else ""),
@@ -566,6 +567,66 @@ class RuleBasedTutor(BaseTutor):
         return f"The paper cites {listed} for {subject}: “{' '.join(sentence.split())}”" + (f" (page {page})." if page else ".")
 
     @staticmethod
+    def _is_the_papers_subject(paper, name):
+        """Whether `name` is the paper itself or its own method: the paper/work/approach/method, a word of its title, or the initials of its title ('DPO' for 'Direct Preference Optimization')."""
+        name = name.strip().lower()
+        if name in {"paper", "work", "approach", "method", "model", "study", "it", "this paper", "the paper"}:
+            return True
+        title = str(getattr(getattr(paper, "metadata", None), "title", "") or "")
+        head = re.split(r"[:\u2014-]\s", title)[0]
+        initials = "".join(w[0] for w in re.findall(r"[A-Za-z]+", head) if w.lower() not in {"of", "the", "a", "for", "and"}).lower()
+        return bool(name) and (name in title.lower() or name == initials)
+
+    @staticmethod
+    def _section_answer(paper, question):
+        """A question about a named section ('Summarize the discussion section', 'What does the conclusion say?') or about what the paper admits it cannot do ('What are the limitations of DPO?'): the paper's own sentences of that section, or of
+        the paragraph that opens with the limitations, quoted with section and page and recorded as evidence. A named section the paper does not have, or a limitations question the paper never answers, says so instead of falling back to a
+        concept definition (21 Dec 2026)."""
+        from backend.sentences import split_sentences
+
+        paragraphs = [p for p in getattr(paper, "paragraphs", None) or [] if str(getattr(p, "content", "")).strip()]
+        text = " ".join(question.lower().split())
+        if not paragraphs:
+            return ""
+
+        def quoted(rows):
+            from backend.evidence import passage_id as _passage_id
+
+            passages = []
+            for paragraph, sentences in rows:
+                for sentence in sentences:
+                    sentence = " ".join(sentence.split())
+                    passages.append({"section": paragraph.section_title, "page_number": paragraph.page_number, "sentence": sentence})
+                    _cite(_passage_id(paragraph.section_title, sentence), sentence, paragraph.page_number, paragraph.section_title)
+            return RuleBasedTutor._grounded_quotations(passages) if passages else ""
+
+        named = _SECTION_QUESTION.search(text)
+        if named:
+            called = re.sub(r"\s+", " ", named.group("name") or named.group("name_b"))
+            wanted = _SECTION_ALIASES.get(called, called)
+            titles = list(dict.fromkeys(p.section_title for p in paragraphs))
+            matching = [t for t in titles if wanted in re.sub(r"^[\d.\sA-Z]{1,4}(?=\s)", "", t).lower() or wanted in t.lower()]
+            if not matching:
+                main = [t for t in titles if not re.match(r"^\d+\.\d", t) and t != "Front Matter"][:12]
+                return f"This paper has no section I can match to \u201c{called}\u201d, so I will not guess. Its main sections are: {'; '.join(main)}."
+            rows: list[Any] = []
+            for paragraph in paragraphs:
+                if paragraph.section_title == matching[0] and len(rows) < 3:
+                    rows.append((paragraph, split_sentences(" ".join(paragraph.content.split()))[:2]))
+            return quoted(rows)
+        if _LIMITATIONS_QUESTION.search(text):
+            subject = re.search(r"\b(?:limitations?|weaknesses|shortcomings|drawbacks)\s+(?:of|in|with)\s+(?:the\s+|this\s+|our\s+)?(?P<x>[a-z0-9\- ]+?)\s*\??$", text)
+            if subject and not RuleBasedTutor._is_the_papers_subject(paper, subject.group("x")):
+                return ""  # the limitations of another method ("of RLHF") are not what this paper says about itself
+            for paragraph in paragraphs:
+                body = " ".join(paragraph.content.split())
+                opening = _LIMITATIONS_OPENING.match(body)
+                if opening or re.search(r"\blimitations?\b", paragraph.section_title, re.IGNORECASE):
+                    return quoted([(paragraph, split_sentences(body)[:3])])
+            return "I could not find a limitations passage in this paper, so I will not guess."
+        return ""
+
+    @staticmethod
     def _equation_answer(paper, question):
         """'What does equation 7 say?', 'Eq. (7)', 'Show me Eq. 7' -> the paper's equation with that number; 'What is the DPO loss?' -> the equation whose left-hand side (or introducing sentence) names the method.
         The answer gives the rendered expression, its page and section, the sentence that introduces it (one that cites it by number, else the one that leads into it) and the paper's own meaning of its
@@ -768,6 +829,11 @@ def _asks_about_paper_content(text, paper):
     return any(word not in _STUDY_FRAME for word in re.findall(r"[a-z0-9][a-z0-9\-]*", rest))
 
 
+_SECTION_ALIASES = {"methods": "method", "methodology": "method", "conclusions": "conclusion", "experiment": "experiments", "limitation": "limitations"}
+_SECTION_NAMES = r"abstract|introduction|related\s+work|background|preliminaries|methodology|methods?|experiments?|results|discussion|conclusions?"
+_SECTION_QUESTION = re.compile(rf"^(?:please\s+)?(?:summari[sz]e|explain|describe|what(?:'s|\s+is|\s+does|\s+do)|tell\s+me\s+about|show(?:\s+me)?|give\s+me)\b.*?\b(?:the\s+)?(?P<name>{_SECTION_NAMES})\s+(?:section|part|chapter)\b|^(?:summari[sz]e|what\s+does)\s+the\s+(?P<name_b>{_SECTION_NAMES})\b(?:\s+say)?\s*\??$")
+_LIMITATIONS_QUESTION = re.compile(r"\b(?:limitations?|weaknesses|shortcomings|drawbacks|future\s+work)\b")
+_LIMITATIONS_OPENING = re.compile(r"^(?:limitations?|future\s+work)\b", re.IGNORECASE)
 _REFERENCE_NUMBER = re.compile(r"\b(?:reference|ref\.?|citation|bibliography entry)\s*(?:number\s*|no\.?\s*|#\s*|\[)?\s*(\d{1,3})\b(?!\s*(?:policy|model))", re.IGNORECASE)
 _AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
