@@ -107,6 +107,9 @@ _FAMILIES = {  # sets of alternatives that one model setting takes one of at a t
     "optimizer": ("optimi[sz]er", {"Adam": r"Adam", "AdamW": r"AdamW", "SGD": r"SGD|stochastic gradient descent", "RMSprop": r"RMSprop", "Adagrad": r"Adagrad", "Adafactor": r"Adafactor", "Lion": r"Lion"}),
     "normalisation": ("normali[sz]ation|norm", {"layer": r"layer", "batch": r"batch", "RMS": r"RMS", "group": r"group"}),
     "activation": ("activation|nonlinearity", {"ReLU": r"ReLU", "GELU": r"GELU", "SwiGLU": r"SwiGLU", "tanh": r"tanh", "sigmoid": r"sigmoid"}),
+    "shot setting": ("shot", {"zero": r"(?:zero|0)[- ]shot", "one": r"(?:one|1|single)[- ]shot", "few": r"(?:few|two|three|four|five|[2-9]|\d\d+)[- ]shot"}),
+    "policy regime": ("policy", {"on-policy": r"on[- ]policy", "off-policy": r"off[- ]policy"}),
+    "granularity": ("per", {"token": r"per[- ]token", "sequence": r"per[- ]sequence", "layer": r"per[- ]layer", "example": r"per[- ](?:example|sample)", "batch": r"per[- ]batch", "head": r"per[- ]head"}),
 }
 _NEAR_PAIRS = (frozenset({"Adam", "AdamW"}),)  # variants of one another, not alternatives
 
