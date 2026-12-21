@@ -199,11 +199,17 @@ def _wh_mismatch(claim, support_terms, synonyms):
 MIN_QUANTITY_TERMS = 2  # "GQA uses 6 heads" has two content terms but states a checkable number
 
 
+def _names_a_value(sentence):
+    """Whether a short sentence names a checkable value: a member of a closed family (an optimizer, an activation). A bare acronym is not enough ("GQA helps." stays out), only a value another member of the family could replace."""
+    named = any(re.search(rf"(?<![A-Za-z])(?:{pattern})(?![A-Za-z])", sentence) for _noun, members in _FAMILIES.values() for pattern in members.values())
+    return named
+
+
 def claims_of(answer):
     """The sentences of an answer that make a claim: not a question, and with at least MIN_TERMS content terms, or at least MIN_QUANTITY_TERMS when the sentence counts something (a short quantitative claim is
-    specific enough to check; a short sentence without a number stays too vague to judge)."""
+    specific enough to check) or names a value (a member of a closed family such as an optimizer, or an activation: "The optimizer is RMSprop." is a claim); a short sentence naming nothing stays too vague to judge."""
     return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?")
-            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence))))]
+            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence) or _names_a_value(sentence))))]
 
 
 _IGNORED = frozenset({"ones", "one", "ones", "thing", "things", "something", "moving", "move", "moves"})  # stand-ins for a noun the sentence already named
@@ -638,7 +644,7 @@ def assess(answer, passages, known_text=""):
             terms = {t for t in terms if not (t in _NUMBER_WORDS and t not in support_terms)} or terms  # "eight experts" for "8 experts": the number is the quantity rules' to compare, not a term the passage must spell the same way
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
             terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
-        related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) else 2)]
+        related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) or _names_a_value(claim) else 2)]
         family = next((clash for clash in (_family_clash(claim, s) for s in related) if clash), None)
         if family:
             fail("contradicted", f"{claim!r} names {family[1]} as the {family[0]} where the passage names {family[2]}")
