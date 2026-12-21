@@ -76,6 +76,7 @@ def _measure_values(sentence):
         qualifiers = {_MEASURE_QUALIFIERS[w.lower()] for w in _MEASURE_WORD.findall(clause)}
         for (kind, value, _relation, _approx, _noun), _written in _quantities(clause):
             found.append((qualifiers, value))
+        found.extend((qualifiers, value) for value in _scientific(clause))  # 1e-4 and 3 x 10^-5 are measured values too (21 Dec 2026)
     return found
 
 
@@ -490,9 +491,18 @@ def _scientific(text):
     return values
 
 
+def _decimals(text):
+    """The decimal fractions a text writes (0.0003, .5): values that a scientific notation can state in another form."""
+    return {float(m.group(0)) for m in re.finditer(r"(?<![\w.])\d*\.\d+(?![\w.]*\d*e)", _SCIENTIFIC.sub(" ", text))}
+
+
 def _scientific_conflict(claim, sentence):
     """The reason a claim's scientific-notation value is none of those the passage sentence states, else ''."""
     claimed, stated = _scientific(claim), _scientific(sentence)
+    if stated and not claimed:  # "0.1" against "1e-2": a plain decimal is compared with the scientific values the sentence states
+        claimed = _decimals(claim)
+    elif claimed and not stated:
+        stated = _decimals(sentence)
     missing = sorted(v for v in claimed if stated and not any(abs(v - w) <= abs(w) * 1e-9 for w in stated))
     return f"the claim says {missing[0]:g} where the passage sentence states {', '.join(f'{w:g}' for w in sorted(stated))}" if missing else ""
 
@@ -609,7 +619,8 @@ def assess(answer, passages, known_text=""):
         overlapping = [sentence for sentence in (s for passage in passages for s in split_sentences(" ".join(passage.split()))) if len(terms & _terms(sentence)) >= 3]
         conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping if not _qualified_backed(claim, sentence)) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
         if not conflict:
-            conflict = next((reason for reason in (_scientific_conflict(claim, sentence) for sentence in overlapping) if reason), "")
+            close = [sentence for sentence in every if len(terms & _terms(sentence)) >= min(2, len(terms))]  # "The learning rate is 3e-4." names two terms: enough to say which value the sentence states
+            conflict = next((reason for reason in (_scientific_conflict(claim, sentence) for sentence in (overlapping or close)) if reason), "")
         if conflict:
             fail("contradicted", f"{claim!r}: {conflict}")
             continue
