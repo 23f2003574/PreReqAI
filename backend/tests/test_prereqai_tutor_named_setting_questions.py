@@ -35,14 +35,14 @@ def ask(session, question):
     return TestClient(app, base_url="http://localhost").post(f"/api/session/{session}/question", json={"question": question}).json()["responses"][0]
 
 
-def test_the_beta_of_the_papers_method_is_answered_from_the_paper():
-    import os as _os
-    import tempfile
-
-    _os.environ["PREREQAI_SESSION_DIR"] = tempfile.mkdtemp()
+def test_the_beta_of_the_papers_method_is_answered_from_the_paper(tmp_path, monkeypatch):
+    monkeypatch.setenv("PREREQAI_SESSION_DIR", str(tmp_path))
     session_manager.sessions.clear()
-    session = platform.analyze("backend/prereqai_eval/benchmark/pdfs/dpo.pdf")["session_id"]
-    answer = ask(session, "What is the beta of DPO?")
+    try:
+        session = platform.analyze("backend/prereqai_eval/benchmark/pdfs/dpo.pdf")["session_id"]
+        answer = ask(session, "What is the beta of DPO?")
+    finally:
+        session_manager.sessions.clear()
     assert answer["citations"] and ("beta" in answer["answer"].lower() or "\u03b2" in answer["answer"])
 
 
