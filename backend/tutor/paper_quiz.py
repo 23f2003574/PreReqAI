@@ -67,12 +67,28 @@ def _cloze(passage, concept=None, aliases=()):
     pattern = re.compile(rf"(?<![A-Za-z0-9]){re.escape(' '.join(term.split()))}(?![A-Za-z0-9])", re.IGNORECASE)
     if not 1 <= len(pattern.findall(sentence)) <= 3 or _HYPHEN_RESIDUE.search(sentence):  # every copy of the term is blanked, or the answer would stay in the question
         return None
+    compound = re.compile(rf"(?<![A-Za-z0-9])(?:[A-Za-z0-9]+-)*{re.escape(' '.join(term.split()))}(?:-[A-Za-z0-9]+)*(?![A-Za-z0-9])", re.IGNORECASE)
+    tokens = {m.group(0).lower() for m in compound.finditer(sentence)}
+    if len(tokens) != 1:  # the term sits in two different hyphenated tokens ("GPT-3", "GPT-4"): no single answer
+        return None
+    term = next(m.group(0) for m in compound.finditer(sentence))  # the whole token ("GPT-3"), so no fragment such as "_____-3" is ever left in the prompt (21 Dec 2026)
+    pattern = re.compile(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", re.IGNORECASE)
     prompt = pattern.sub(BLANK, sentence)
     if len(prompt.replace(BLANK, "").split()) < MIN_OTHER_WORDS or sum(c.isdigit() for c in sentence) > 0.15 * len(sentence):
         return None
     if concept is not None and (_GLOSS.search(prompt) or shows_answer(prompt, answer_forms(term, concept, aliases))):
         return None
     return prompt, " ".join(term.split())
+
+
+SPARSE = 6  # fewer paper questions than this and the quiz says it covers only part of the paper
+
+
+def coverage_note(count):
+    """What the learner must know when the paper yielded few usable questions: the quiz is a partial sample, not a test of the whole paper (21 Dec 2026). Empty when there are enough."""
+    if not 0 < count < SPARSE:
+        return ""
+    return f" Only {count} question{'s' if count != 1 else ''} could be made from this paper's text, so this quiz covers only part of it."
 
 
 def build(session):

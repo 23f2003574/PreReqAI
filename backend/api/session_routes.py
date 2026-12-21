@@ -546,7 +546,7 @@ def paper_quiz(session_id: str, kinds: str = "cloze"):
         questions = paper_quiz_module.build(session) if kinds == "cloze" else paper_quiz_module.build_comprehension(session)
         return {"questions": [paper_quiz_module.public(q, n, len(questions)) for n, q in enumerate(questions, start=1)],
                 "note": ("Each question comes from a sentence (or equation) the paper really contains; revealing shows it, its page and its section." if kinds == "comprehension" else
-                         "Each blank is a term from a sentence the paper really contains; revealing shows the sentence, its page and its section.") if questions else
+                         "Each blank is a term from a sentence the paper really contains; revealing shows the sentence, its page and its section." + paper_quiz_module.coverage_note(len(questions))) if questions else
                         "This paper has no passage that makes a good question of this kind."}
 
     return _quiz(session_id, act, saves=False)

@@ -229,7 +229,8 @@ def _check_paper_entry(identifier, entry, refuse, known):
         refuse(f"a {prefix} question holds a {_PAPER_PREFIX_KIND[prefix]} item, not a {item['kind']} item")
     if item["kind"] == "cloze":
         forms = {key(f) for f in paper_quiz.answer_forms(found[0], found[0], (*found[1], *item.get("aliases", ())))}
-        if key(item["answer"]) not in forms:
+        answer = key(item["answer"])
+        if answer not in forms and not any(re.search(rf"(?<![a-z0-9]){re.escape(form)}(?![a-z0-9])", answer) and "-" in str(item["answer"]) for form in forms if form):  # "GPT-4" names the concept its alias "GPT" belongs to: a hyphenated token is that term plus a version or a suffix (21 Dec 2026)
             refuse(f"its question's answer {item['answer']!r} does not name {found[0]!r}")
 
 
