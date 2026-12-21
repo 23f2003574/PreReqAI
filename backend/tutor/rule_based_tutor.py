@@ -143,6 +143,7 @@ class RuleBasedTutor(BaseTutor):
             ("time", lambda: self._concept_time_answer(paper, question)),
             ("resources", lambda: self._resources_answer(paper, question)),
             ("prerequisites", lambda: self._concept_prerequisites_answer(paper, question)),
+            ("symbol", lambda: self._symbol_answer(paper, question)),
             ("equation", lambda: self._equation_answer(paper, question)),
             ("citation", lambda: self._citation_answer(paper, question)),
             ("section", lambda: self._section_answer(paper, question)),
@@ -159,7 +160,7 @@ class RuleBasedTutor(BaseTutor):
         from .grounding import asks_for_paper_value, binds_entities, verified_passages
 
         why: list[str] = []
-        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation", "section") else []  # the paper's own sentences that match the question, each verified against its page
+        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation", "section", "symbol") else []  # the paper's own sentences that match the question, each verified against its page
         if source in ("built_in", "overview") and ("entity" in why or (not grounded and binds_entities(asked))):  # a value asked of a model the paper does not speak about ("How many experts does GPT-4 use?"): the concept's generic definition is not an answer to it
             answer = ""
         # A built-in definition or overview is the tutor's own text: when the paper also has sentences that match a question that is not just "what is X", they are quoted after it (a plan, time, resource,
@@ -182,7 +183,7 @@ class RuleBasedTutor(BaseTutor):
         if extractive:  # the sections the quoted passages come from, after any the retriever already named
             sections += [p["section"] for p in passages if p["section"] and p["section"] not in sections]
 
-        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation", "section") else [])
+        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation", "section", "symbol") else [])
         return TutorResponse(
             citations=quoted,
             grounding="extractive" if extractive and quoted else ("evidence" if quoted else ""),
@@ -531,7 +532,7 @@ class RuleBasedTutor(BaseTutor):
         from backend import reading_list
 
         text = question.strip()
-        number = _REFERENCE_NUMBER.search(text)
+        number = _REFERENCE_NUMBER.search(text) or _BRACKET_QUESTION.match(text)
         if number:
             n = int(number.group(1))
             described = reading_list.describe_reference(paper, n)
@@ -625,6 +626,41 @@ class RuleBasedTutor(BaseTutor):
                     return quoted([(paragraph, split_sentences(body)[:3])])
             return "I could not find a limitations passage in this paper, so I will not guess."
         return ""
+
+    @staticmethod
+    def _symbol_answer(paper, question):
+        """'What does pi_ref stand for?', 'What does sigma denote?', 'What is \u03b2?': the sentence in which the paper itself introduces the symbol (its symbol glossary first, else the first sentence that names the symbol with a defining cue such as
+        'where', 'denotes', 'namely'), quoted with its section and page. Only a Greek letter (or its spelled name), a subscripted form (pi_ref) or the word 'symbol' makes a question a symbol question; an ordinary word never does. A symbol the
+        paper never introduces is said to be unresolved (21 Dec 2026)."""
+        from backend.evidence import passage_id as _passage_id
+        from backend.sentences import split_sentences
+
+        match = _SYMBOL_QUESTION.match(question.strip())
+        raw = (match.group("sym") or match.group("sym2")) if match else ""
+        if not raw:
+            return ""
+        raw = raw.strip("`$\\\"'(),.")
+        base, _, sub = raw.partition("_")
+        letter = _GREEK.get(base.lower())
+        spelled = bool(re.search(r"\bsymbol\b", question, re.IGNORECASE))
+        if not (letter or (spelled and raw.isascii() and len(raw) <= 12) or any(ord(c) > 127 for c in raw)):
+            return ""
+        symbol = (letter or base) + sub.replace("_", "")
+        shown = f"{symbol}"
+        for entry in getattr(paper, "symbol_glossary", None) or []:
+            if entry.get("symbol") == symbol:
+                _cite(_passage_id(entry.get("section") or "", entry["sentence"]), entry["sentence"], entry.get("page_number"), entry.get("section") or "")
+                return f"In this paper {shown} is {entry['meaning']} (section {entry.get('section') or 'unknown'}, page {entry.get('page_number') or 'unknown'}): \u201c{' '.join(entry['sentence'].split())}\u201d"
+        pattern = re.compile(rf"(?<![A-Za-z\u0370-\u03ff]){re.escape(symbol)}(?![A-Za-z0-9\u0370-\u03ff]|\()" if not sub else rf"(?<![A-Za-z\u0370-\u03ff]){re.escape(symbol)}(?![A-Za-z])")
+        for paragraph in getattr(paper, "paragraphs", None) or []:
+            if str(paragraph.section_title).lower() in ("front matter", "references"):
+                continue
+            for sentence in split_sentences(" ".join(str(paragraph.content).split())):
+                if pattern.search(sentence) and _DEFINING_CUE.search(sentence):
+                    _cite(_passage_id(paragraph.section_title, sentence), sentence, paragraph.page_number, paragraph.section_title)
+                    page = f", page {paragraph.page_number}" if paragraph.page_number else ""
+                    return f"The paper introduces {shown} in section {paragraph.section_title}{page}: \u201c{sentence}\u201d"
+        return f"I could not find where this paper introduces {shown}, so I will not guess its meaning."
 
     @staticmethod
     def _equation_answer(paper, question):
@@ -834,6 +870,10 @@ _SECTION_NAMES = r"abstract|introduction|related\s+work|background|preliminaries
 _SECTION_QUESTION = re.compile(rf"^(?:please\s+)?(?:summari[sz]e|explain|describe|what(?:'s|\s+is|\s+does|\s+do)|tell\s+me\s+about|show(?:\s+me)?|give\s+me)\b.*?\b(?:the\s+)?(?P<name>{_SECTION_NAMES})\s+(?:section|part|chapter)\b|^(?:summari[sz]e|what\s+does)\s+the\s+(?P<name_b>{_SECTION_NAMES})\b(?:\s+say)?\s*\??$")
 _LIMITATIONS_QUESTION = re.compile(r"\b(?:limitations?|weaknesses|shortcomings|drawbacks|future\s+work)\b")
 _LIMITATIONS_OPENING = re.compile(r"^(?:limitations?|future\s+work)\b", re.IGNORECASE)
+_GREEK = {name: letter for name, letter in zip("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega".split(), "αβγδεζηθικλμνξοπρστυφχψω")}
+_SYMBOL_QUESTION = re.compile(r"^\s*(?:what|which)\s+(?:does|do|is|are)\s+(?:the\s+)?(?:symbol\s+)?(?P<sym>[^\s?]+)\s+(?:stand\s+for|denote|denotes|mean|means|represent|represents|refer\s+to|refers\s+to)\s*\??\s*$|^\s*what\s+is\s+(?:the\s+)?(?:symbol\s+)?(?P<sym2>[^\s?]+)\s*\??\s*$", re.IGNORECASE)
+_DEFINING_CUE = re.compile(r"\b(?:denote[sd]?|is\s+(?:the|a|an)|are\s+(?:the|a|an)|namely|called|refers?\s+to|stands?\s+for|where|let|define[sd]?)\b", re.IGNORECASE)
+_BRACKET_QUESTION = re.compile(r"^\W*(?:what(?:'s|\s+is|\s+are|\s+does)?|who\s+wrote|which\s+paper\s+is|explain|show(?:\s+me)?)?\s*(?:citation\s+|reference\s+|ref\.?\s+)?\[\s*(\d{1,3})\s*\]\W*(?:\s+(?:mean|refer\s+to|say))?\W*$", re.IGNORECASE)
 _REFERENCE_NUMBER = re.compile(r"\b(?:reference|ref\.?|citation|bibliography entry)\s*(?:number\s*|no\.?\s*|#\s*|\[)?\s*(\d{1,3})\b(?!\s*(?:policy|model))", re.IGNORECASE)
 _AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
