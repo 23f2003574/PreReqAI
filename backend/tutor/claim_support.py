@@ -446,9 +446,18 @@ def compare_quantities(claimed, stated):
     return "contradicts" if _apart(passage, claim) else "open"
 
 
-def _article(quantity, written):
-    """A count of one written 'one' ('one response is preferred over another', 'one is preferred'): mostly a pronoun or an article, not a stated quantity, so it is neither checked nor checked against. 'single' and '1' are counts."""
-    return quantity[0] == "count" and quantity[1] == 1 and written.lower() in ("one", "a", "an")
+_ONE_PRONOUN = re.compile(r"\bone\s+(?:is|are|was|were|can|may|might|will|would|should|could|must|of|has|have|does|did|or|to|that|which|who|where|when)\b|\b(?:another|the\s+other|others|each\s+other)\b|\b(?:no|every|any|which|each|any|this|that|the)\s+one\b|\bones\b", re.IGNORECASE)
+
+
+def _article(quantity, written, context=""):
+    """A count of one that is not a stated quantity: 'a'/'an', a bare 'one' with no counted noun, or a 'one' used as a pronoun ('one response is preferred over another', 'one is preferred', 'the one that...'). 'single' and '1' are counts, and so
+    is 'one' before a counted noun in a sentence that does not use it as a pronoun: 'routed to one expert' states a quantity, so 'routed to two experts' contradicts it (21 Dec 2026)."""
+    if quantity[0] != "count" or quantity[1] != 1:
+        return False
+    written = written.lower()
+    if written in ("a", "an"):
+        return True
+    return written == "one" and (not quantity[4] or bool(_ONE_PRONOUN.search(context)))
 
 
 _COMPARATOR_PHRASE = re.compile(rf"\b(?:(?:no|not)\s+)?(?:(?:fewer|less|more|greater|larger|higher|smaller|lower)\s+than|at\s+(?:least|most)|up\s+to|a\s+(?:maximum|minimum)\s+of|over|above|under|below|exceed(?:s|ed|ing)?)"
@@ -471,8 +480,8 @@ def _said(value, relation):
 def quantity_conflict(claim, sentence):
     """The reason a claim's quantity disagrees with the same-kind quantity the passage sentence states, else ''. A stated range counts too ('more than 8' rules out a claimed 4); the claim is contradicted only when
     no stated quantity of its kind allows its value. Counts are compared only when they count the same noun, and a claim with no number of a kind the sentence states is never judged here."""
-    stated = [q for q, written in _quantities(sentence) if not _article(q, written)]
-    for claimed in (q for q, written in _quantities(claim) if not _article(q, written)):
+    stated = [q for q, written in _quantities(sentence) if not _article(q, written, sentence)]
+    for claimed in (q for q, written in _quantities(claim) if not _article(q, written, claim)):
         peers = [q for q in stated if q[0] == claimed[0] and (claimed[0] == "ratio" or (q[4] == claimed[4] and claimed[4]))]  # a count with no counted noun is not compared
         if peers and all(compare_quantities((claimed[1], claimed[2], claimed[3]), (peer[1], peer[2])) == "contradicts" for peer in peers):
             return f"the claim says {_said(claimed[1], claimed[2])} where the passage sentence states {', '.join(_said(p[1], p[2]) for p in peers)}"
