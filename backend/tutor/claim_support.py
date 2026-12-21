@@ -27,7 +27,9 @@ ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("incr
             ("encoder", "decoder"), ("keys", "queries"), ("preferred", "rejected"), ("chosen", "rejected"), ("winning", "losing"), ("sparse", "dense"), ("local", "global"), ("causal", "bidirectional"),
             ("online", "offline"), ("maximize", "minimize"), ("maximizes", "minimizes"), ("maximized", "minimized"), ("maximising", "minimising"), ("maximizing", "minimizing"), ("maximised", "minimised"), ("maximise", "minimise"), ("maximises", "minimises"), ("positive", "negative"), ("closer", "further"),
             ("requires", "eliminates"), ("requires", "avoids"), ("requires", "removes"), ("supervised", "unsupervised"),
-            ("encourages", "prevents"), ("encourage", "prevent"), ("encourages", "discourages"), ("cause", "correlated"), ("causes", "correlated"), ("caused", "correlated"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
+            ("encourages", "prevents"), ("encourage", "prevent"), ("encourages", "discourages"), ("cause", "correlated"), ("causes", "correlated"), ("caused", "correlated"),
+            # 21 Dec 2026: stability, adaptation, training origin and who wrote the data
+            ("stable", "unstable"), ("tuned", "frozen"), ("finetuned", "frozen"), ("written", "generated"), ("scratch", "pretrained"), ("scratch", "checkpoint"), ("deterministic", "stochastic"), ("synchronous", "asynchronous"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
 
 
 # Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
