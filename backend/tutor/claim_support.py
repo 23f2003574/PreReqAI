@@ -403,6 +403,20 @@ def _same_word(a, b):
     return a == b or (len(a) >= PREFIX and len(b) >= PREFIX and a[:PREFIX] == b[:PREFIX])
 
 
+def _unit_seconds(head):
+    word = head.lower().rstrip("s") if head.lower() not in _DURATION_UNITS else head.lower()
+    return _DURATION_UNITS.get(word)
+
+
+def _duration_backed(value, rel, head, modifiers, stated):
+    """True when the claim's duration is the same span as a stated one written in another unit ('3 days' backed by '72 hours', 'two weeks' by '14 days'): both are compared in seconds (21 Dec 2026)."""
+    unit = _unit_seconds(head)
+    if unit is None or modifiers:
+        return False
+    claimed = (value * unit, rel, False)
+    return any(compare_quantities(claimed, (p[0] * other, p[1])) == "supports" for p in stated if not p[3] and (other := _unit_seconds(p[2])) is not None)
+
+
 def quantity_binding(claim, sentences):
     """(verdict, reason) when a count the claim states is not backed by the same counted thing in the cited sentences, else None. A count is backed only by a stated count of the same head noun whose modifiers
     include the claim's ('8 heads' is backed by '8 key-value heads'); a number that occurs in the passage for another noun ('6 decoder layers' for '6 heads') backs nothing.
@@ -414,6 +428,8 @@ def quantity_binding(claim, sentences):
         peers = [p for p in stated if _same_word(p[2], head)]
         compatible = [p for p in peers if all(any(_same_word(m, n) for n in p[3]) for m in modifiers)]
         if any(compare_quantities(claimed, p) == "supports" for p in compatible):
+            continue
+        if _duration_backed(value, rel, head, modifiers, stated):
             continue
         thing = " ".join([*modifiers, head])
         exact = [p for p in compatible if len(p[3]) == len(modifiers)]
@@ -799,6 +815,8 @@ def assess(answer, passages, known_text=""):
         negated_opposite = {t for t in terms if _PREVENTS.search(claim) and any(t == a[:len(t)] or a.startswith(t) for a, b in ANTONYMS for w in (a, b) if w.startswith(t) and _present(b if w == a else a, support_terms, synonyms))}
         novel = [t for t in terms if t not in covered and t not in negated_opposite]
         novel = [t for t in novel if t not in _NUMBER_WORDS]  # a count written as a word ("eight of the 64") was bound to its noun by quantity_binding above: the word is no new content (19 Dec 2026)
+        if _durations(claim) and _durations(claim) <= _durations(support):  # '2 hours' written for the passage's '120 minutes': the unit word is the same span, not new content (21 Dec 2026)
+            novel = [t for t in novel if not any(t.startswith(u[:3]) for u in _DURATION_UNITS)]
         if _frozen_restated(plain, plain_best):
             novel = [t for t in novel if not t.startswith(("updat", "train", "tune", "chang", "modif", "learn"))]  # "not updated" restates "frozen"
         if _same_steps(plain, plain_best):  # "comes before, "follows": the ordering words of a restated order are not new content (19 Dec 2026)
