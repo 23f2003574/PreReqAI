@@ -122,6 +122,49 @@ def _family_clash(claim, best):
     return None
 
 
+_DURATION_UNITS = {"second": 1, "sec": 1, "minute": 60, "min": 60, "hour": 3600, "hr": 3600, "day": 86400, "week": 604800, "month": 2629800, "year": 31557600}
+_DURATION: Any = None  # compiled on first use: it needs the number-word pattern defined further down
+_SPLITS = {"training": r"train(?:ing)?", "validation": r"validation|dev(?:elopment)?", "test": r"test"}
+_SPLIT_NOUN = r"(?:{})\s+(?:set|split|data|examples?|questions?)"
+_FILLER = frozenset("took take takes taken lasted lasts last needed need needs".split())
+
+
+def _durations(text):
+    """The durations a text states, in seconds (3 days, 72 hours, two weeks); a bare number with no unit is not one."""
+    global _DURATION
+    if _DURATION is None:
+        _DURATION = re.compile(rf"(?<![\w.])(?P<n>\d+(?:\.\d+)?|{_WORD_NUMBER})\s*-?\s*(?P<u>{'|'.join(sorted(_DURATION_UNITS, key=len, reverse=True))})s?\b", re.IGNORECASE)
+    found = set()
+    for match in _DURATION.finditer(text):
+        raw = match.group("n").lower()
+        number = float(raw) if raw[0].isdigit() else number_value(raw)
+        if number is not None:
+            found.add(number * _DURATION_UNITS[match.group("u").lower()])
+    return found
+
+
+def _unit_clash(claim, sentence):
+    """True when the claim and a sentence about the same thing (a shared content word besides the number, the unit and 'took') give durations that never agree in any unit: '3 days' against '3 weeks', '30 seconds' against '30 minutes'.
+    The same duration in another unit ('72 hours') is not a clash (21 Dec 2026)."""
+    mine, theirs = _durations(claim), _durations(sentence)
+    if not (mine and theirs):
+        return False
+    subject = {t for t in _terms(claim) & _terms(sentence) if not t.isdigit() and t not in _FILLER and not any(t.startswith(u[:3]) for u in _DURATION_UNITS)}
+    return bool(subject) and not any(abs(a - b) <= 0.01 * max(a, b) for a in mine for b in theirs)
+
+
+def _split_clash(claim, sentence):
+    """True when the claim gives a count to one dataset split ('the test set has 500 examples') and the sentence gives that same count to a different named split ('the validation set has 500 examples') without naming the claim's split:
+    the number belongs to another split, so the claim is wrong about which one it is (21 Dec 2026)."""
+    def named(text):
+        return {name for name, pattern in _SPLITS.items() if re.search(_SPLIT_NOUN.format(pattern), text, re.IGNORECASE)}
+    mine, theirs = named(claim), named(sentence)
+    if len(mine) != 1 or len(theirs) != 1 or mine == theirs:
+        return False
+    numbers = lambda text: {v for (kind, v, *_rest), _w in _quantities(text) if kind == "count"}
+    return bool(numbers(claim) & numbers(sentence))
+
+
 def _direction_clash(claim_list, best_list):
     """"up/down" (or "down/up") when the words that only the claim uses are of one direction group and the words that only the passage sentence uses are of the other; words both share are ignored ("a larger batch
     increases" against "a larger batch reduces" differs in increases/reduces, not in larger). "" otherwise."""
@@ -645,6 +688,9 @@ def assess(answer, passages, known_text=""):
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
             terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
         related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) or _names_a_value(claim) else 2)]
+        if any(_unit_clash(claim, s) or _split_clash(claim, s) for s in every if len(terms & _terms(s)) >= 1):
+            fail("contradicted", f"{claim!r} gives a duration in a unit or a count for a dataset split that the passage states for something else")
+            continue
         family = next((clash for clash in (_family_clash(claim, s) for s in related) if clash), None)
         if family:
             fail("contradicted", f"{claim!r} names {family[1]} as the {family[0]} where the passage names {family[2]}")
