@@ -100,6 +100,28 @@ def _constraint_clash(claim, sentence):
     return bool(mine) and bool(theirs) and not (mine & theirs)
 
 
+_FAMILIES = {  # sets of alternatives that one model setting takes one of at a time; a family exists only where the choice is exclusive in the setting it names
+    "position embedding": ("embedding|encoding", {"absolute": r"absolute|sinusoidal|fixed", "learned": r"learn(?:ed|able)", "rotary": r"rotary|RoPE", "relative": r"relative", "ALiBi": r"ALiBi"}),
+    "optimizer": ("optimi[sz]er", {"Adam": r"Adam", "AdamW": r"AdamW", "SGD": r"SGD|stochastic gradient descent", "RMSprop": r"RMSprop", "Adagrad": r"Adagrad", "Adafactor": r"Adafactor", "Lion": r"Lion"}),
+    "normalisation": ("normali[sz]ation|norm", {"layer": r"layer", "batch": r"batch", "RMS": r"RMS", "group": r"group"}),
+    "activation": ("activation|nonlinearity", {"ReLU": r"ReLU", "GELU": r"GELU", "SwiGLU": r"SwiGLU", "tanh": r"tanh", "sigmoid": r"sigmoid"}),
+}
+_NEAR_PAIRS = (frozenset({"Adam", "AdamW"}),)  # variants of one another, not alternatives
+
+
+def _family_clash(claim, best):
+    """The family and the two members when the claim names one member of a closed family where the passage sentence names a different one (and neither names both): 'absolute position embeddings' against 'rotary position embeddings', 'Adam is the
+    optimizer' against 'RMSprop is the optimizer'. The family noun must appear in both sentences, so a member named in another role is never compared (21 Dec 2026)."""
+    for family, (noun, members) in _FAMILIES.items():
+        if not (re.search(rf"\b(?:{noun})s?\b", claim, re.IGNORECASE) and re.search(rf"\b(?:{noun})s?\b", best, re.IGNORECASE)):
+            continue
+        mine = {name for name, pattern in members.items() if re.search(rf"(?<![A-Za-z])(?:{pattern})(?![A-Za-z])" if name not in ("Adam",) else r"(?<![A-Za-z])Adam(?![A-Za-z])", claim, re.IGNORECASE if name not in ("Adam", "Lion") else 0)}
+        theirs = {name for name, pattern in members.items() if re.search(rf"(?<![A-Za-z])(?:{pattern})(?![A-Za-z])" if name not in ("Adam",) else r"(?<![A-Za-z])Adam(?![A-Za-z])", best, re.IGNORECASE if name not in ("Adam", "Lion") else 0)}
+        if mine and theirs and not (mine & theirs) and len(mine) == 1 and len(theirs) == 1 and frozenset(mine | theirs) not in _NEAR_PAIRS:
+            return family, next(iter(mine)), next(iter(theirs))
+    return None
+
+
 def _direction_clash(claim_list, best_list):
     """"up/down" (or "down/up") when the words that only the claim uses are of one direction group and the words that only the passage sentence uses are of the other; words both share are ignored ("a larger batch
     increases" against "a larger batch reduces" differs in increases/reduces, not in larger). "" otherwise."""
@@ -617,6 +639,10 @@ def assess(answer, passages, known_text=""):
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
             terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
         related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) else 2)]
+        family = next((clash for clash in (_family_clash(claim, s) for s in related) if clash), None)
+        if family:
+            fail("contradicted", f"{claim!r} names {family[1]} as the {family[0]} where the passage names {family[2]}")
+            continue
         if related and (_qualifier_clash(claim, related) or any(_constraint_clash(claim, s) for s in related)):
             fail("contradicted", f"{claim!r} gives a value or a regulariser that the passage states for a different measurement or term")
             continue
