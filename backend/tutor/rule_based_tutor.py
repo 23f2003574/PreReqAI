@@ -2,6 +2,7 @@ from typing import Any
 import functools
 import re
 import threading
+from contextvars import ContextVar
 
 from backend.concepts.concept_registry import ConceptRegistry
 from backend.concepts.concept_explanation_engine import ConceptExplanationEngine
@@ -109,6 +110,8 @@ class RuleBasedTutor(BaseTutor):
 
     ):
 
+        _EVIDENCE.set([])  # this answer's own evidence only
+
         self.last_prompt = self.prompt_builder.build(
 
             session,
@@ -178,10 +181,10 @@ class RuleBasedTutor(BaseTutor):
         if extractive:  # the sections the quoted passages come from, after any the retriever already named
             sections += [p["section"] for p in passages if p["section"] and p["section"] not in sections]
 
-        quoted = self._citations(passages) if extractive else []
+        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation") else [])
         return TutorResponse(
             citations=quoted,
-            grounding="extractive" if quoted else "",
+            grounding="extractive" if extractive and quoted else ("evidence" if quoted else ""),
             answer=answer or extractive or unsupported or NO_EVIDENCE_ANSWER,
             confidence=0.5 if answer else (round(min(0.6, 0.3 + 0.3 * passages[0].get("coverage", 0.5)), 2) if extractive else 0.0),
             supporting_concepts=context.concepts,
@@ -531,6 +534,8 @@ class RuleBasedTutor(BaseTutor):
         if number:
             n = int(number.group(1))
             described = reading_list.describe_reference(paper, n)
+            if described:
+                _cite(f"reference~{n}", described, None, "References", reference=n)
             return f"Reference [{n}] is {described}." if described else f"This paper's parsed bibliography has no reference [{n}]."
         if _AUTHORS_QUESTION.search(text):
             metadata = getattr(paper, "metadata", None)
@@ -538,6 +543,7 @@ class RuleBasedTutor(BaseTutor):
             title = (getattr(metadata, "title", "") or "").strip()
             if not authors:
                 return "The PDF's metadata lists no authors, and I do not guess them from the text."
+            _cite("metadata~authors", authors, None, "PDF metadata")
             return f"{'“' + title + '” is by ' if title else 'The paper is by '}{authors} (as listed in the PDF's metadata)."
         match = _INTRODUCED_QUESTION.match(text)
         if not match:
@@ -550,6 +556,13 @@ class RuleBasedTutor(BaseTutor):
             return ""
         sentence, page, numbers = found
         listed = reading_list.resolve_markers(paper, [" ".join(f"[{n}]" for n in numbers)])
+        from backend.evidence import passage_id as _passage_id
+
+        _cite(_passage_id("", sentence), sentence, page, "")
+        for n in numbers:
+            described = reading_list.describe_reference(paper, n)
+            if described:
+                _cite(f"reference~{n}", described, None, "References", reference=n)
         return f"The paper cites {listed} for {subject}: “{' '.join(sentence.split())}”" + (f" (page {page})." if page else ".")
 
     @staticmethod
@@ -615,7 +628,11 @@ class RuleBasedTutor(BaseTutor):
         text = f"{label}{f' ({where})' if where else ''}: {' '.join((getattr(equation, 'rendered', '') or equation.expression).split())}"
         references = sorted(link.get("references") or [], key=lambda item: abs((item.get("page_number") or equation.page_number or 0) - (equation.page_number or 0)))
         lead = link.get("introduction") or (references[0] if references else None)
+        _cite(f"equation~{equation.equation_id}", (getattr(equation, "rendered", "") or equation.expression), equation.page_number, equation.section, equation=getattr(equation, "tag", "") or "")
         if lead:
+            from backend.evidence import passage_id as _passage_id
+
+            _cite(_passage_id(lead.get("section") or "", lead["sentence"]), lead["sentence"], lead.get("page_number"), lead.get("section") or "")
             text += f"\nThe paper introduces it: “{lead['sentence']}” (page {lead['page_number']})." if lead.get("page_number") else f"\nThe paper introduces it: “{lead['sentence']}”."
         meanings = [f"{item['symbol']}: {item['meaning']}" for item in (link.get("symbols") or [])[:4]]
         if meanings:
@@ -763,6 +780,16 @@ _OBJECTIVE_STOP = frozenset("what which who how why when where does did the this
 # Study, time and readiness questions about a paper in which no known concept was found: say so instead of a verdict or a placeholder.
 NO_CONCEPTS_ANSWER = ("No concepts this release knows were detected in this paper, so there is no study plan and I cannot say "
                       "whether you are ready; check that the PDF has selectable text, or try a paper in a covered area (machine learning).")
+
+
+_EVIDENCE: ContextVar[list] = ContextVar("rule_based_tutor_evidence", default=[])  # the paper evidence a structured answer (equation, reference, author) was made from, for the response's citations
+
+
+def _cite(passage_id, quote, page_number=None, section="", **extra):
+    """Record one piece of paper evidence behind the answer being built (a copy of what the paper or its parsed bibliography holds, never composed): {passage_id, quote, sentence, page_number, section}."""
+    quote = " ".join(str(quote or "").split())
+    if quote and passage_id:
+        _EVIDENCE.set([*_EVIDENCE.get(), {"passage_id": str(passage_id), "quote": quote, "sentence": quote, "page_number": page_number, "section": section or "", **extra}])
 
 
 EXTRACTIVE_PREFIX = "I could not answer this with a prepared explanation"

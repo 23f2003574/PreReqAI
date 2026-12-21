@@ -589,3 +589,14 @@ def test_a_quoting_answer_lists_the_passages_it_quotes_as_citations(browser, pla
     card = page.locator("#answers .card").first
     assert "Quoted from the paper" in card.inner_text() and "(page 20, B DPO Implementation" in card.locator("blockquote").first.inner_text()
     context.close()
+
+
+def test_an_equation_answer_lists_its_evidence_with_page_and_section(browser, plain):
+    context, page = open_page(browser, plain)
+    analyse(page, DPO)
+    page.fill("#question", "What is equation 4?")
+    page.click("#askBtn")
+    page.wait_for_selector("#answers .card blockquote")
+    card = page.locator("#answers .card").first
+    assert "Evidence from the paper" in card.inner_text() and "(page 4, 4 Direct Preference Optimization" in card.locator("blockquote").first.inner_text()
+    context.close()
