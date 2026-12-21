@@ -157,10 +157,12 @@ class RuleBasedTutor(BaseTutor):
                 break
         else:
             source = ""
-        from .grounding import asks_for_paper_value, binds_entities, verified_passages
+        from .grounding import asks_for_paper_value, asks_of_a_named_entity, binds_entities, verified_passages
 
         why: list[str] = []
         grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation", "section", "symbol") else []  # the paper's own sentences that match the question, each verified against its page
+        if source in ("built_in", "overview") and not grounded and asks_of_a_named_entity(asked):  # "What is the batch size for DPO?" of a paper that never says: not the definition of DPO (21 Dec 2026)
+            answer = ""
         if source in ("built_in", "overview") and ("entity" in why or (not grounded and binds_entities(asked))):  # a value asked of a model the paper does not speak about ("How many experts does GPT-4 use?"): the concept's generic definition is not an answer to it
             answer = ""
         # A built-in definition or overview is the tutor's own text: when the paper also has sentences that match a question that is not just "what is X", they are quoted after it (a plan, time, resource,
@@ -177,7 +179,7 @@ class RuleBasedTutor(BaseTutor):
         else:
             passages = [] if "subject" in why else list(getattr(context, "passages", None) or [])  # the paper never speaks to what the question asks about: the paragraph search must not quote it either
             extractive = self._extractive_answer(passages) if passages else ""
-        unsupported = "" if answer or extractive else self._unsupported_concept_answer(question)
+        unsupported = "" if answer or extractive or asks_of_a_named_entity(asked) else self._unsupported_concept_answer(question)  # a value asked of a named model is not a concept to look up in the registry
 
         sections = list(context.sections)
         if extractive:  # the sections the quoted passages come from, after any the retriever already named

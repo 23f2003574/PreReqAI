@@ -254,12 +254,24 @@ _PAPER_VALUE = re.compile(r"\b(?:used|uses|using|employed|chosen|selected|adopte
 _SETTING = re.compile(r"\b(?:learning rate|batch size|optimi[sz]er|hyper-?parameters?|temperature|coefficient|values? of|set (?:to|at))\b", re.IGNORECASE)  # a named setting: a number in a sentence that names its subject is the value asked for
 
 
+# "What is the beta of DPO?", "What is the dropout rate for Mixtral?": a named setting asked of a named method or model (a capitalised name after of/for/in) is a request for what the paper reports, whatever the setting's wording; "What is dropout?" is still a
+# request for the concept. Greek-letter names are spelled out as papers' readers type them.
+_SETTING_OF_ENTITY = re.compile(r"\b(?:beta|alpha|gamma|lambda|epsilon|weight decay|warm-?up(?: steps)?|dropout(?: rate)?|context (?:length|size|window)|vocabulary size|hidden (?:size|dimension)|embedding (?:size|dimension)|number of (?:layers|heads|experts|parameters)|sequence length|max(?:imum)? length)\s+(?:of|for|in|used (?:by|in|for))\s+(?:the\s+)?(?-i:[A-Z0-9])", re.IGNORECASE)
+_NAMED_ENTITY_AFTER = re.compile(r"\b(?:of|for|in|by)\s+(?:the\s+)?(?-i:[A-Z][\w\-]*)")  # "for DPO", "of Mixtral": the value is asked of a named thing
+
+
+def asks_of_a_named_entity(question):
+    """True for a request for a paper-reported value that names the method or model it is asked of ("What is the batch size for DPO?"): when the paper has no sentence for it, the answer is an abstention, never the definition of that method."""
+    text = question or ""
+    return asks_for_paper_value(text) and bool(_NAMED_ENTITY_AFTER.search(text))
+
+
 def asks_for_paper_value(question):
     """True when `question` asks for a value or setting a paper reports rather than for the definition of a concept."""
     from backend import retrieval
 
     text = question or ""
-    return not re.search(r"\bused for\s*\??\s*$", text, re.IGNORECASE) and bool(_PAPER_VALUE.search(text) or retrieval._NUMERIC_QUESTION.search(text))  # "What is X used for?" asks a purpose, which a definition answers
+    return not re.search(r"\bused for\s*\??\s*$", text, re.IGNORECASE) and bool(_PAPER_VALUE.search(text) or _SETTING_OF_ENTITY.search(text) or retrieval._NUMERIC_QUESTION.search(text))  # "What is X used for?" asks a purpose, which a definition answers
 
 
 from backend.evidence import row_words  # noqa: E402
