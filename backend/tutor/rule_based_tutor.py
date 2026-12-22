@@ -685,7 +685,7 @@ class RuleBasedTutor(BaseTutor):
                 return f"This paper has no section I can match to \u201c{called}\u201d, so I will not guess. Its main sections are: {'; '.join(main)}."
             rows: list[Any] = []
             for paragraph in paragraphs:
-                if paragraph.section_title == matching[0] and len(rows) < 3:
+                if paragraph.section_title == matching[0] and len(rows) < 3 and not _tabular(paragraph.content):  # a table set inside the section is not its prose
                     rows.append((paragraph, split_sentences(" ".join(paragraph.content.split()))[:2]))
             found = quoted(rows)
             return note + found if found else found
@@ -970,6 +970,13 @@ def stamp_page(paper, line):
 # count, so "What is the attention mechanism about?" stays a concept question.
 _SECTION_EVERYDAY = re.compile(r"^(?:please\s+)?what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:paper'?s\s+|main\s+)?(?P<name_c>abstract|introduction|conclusions?|discussion)(?:\s+of\s+(?:this|the)\s+paper)?(?:\s+about)?\s*\??$"
                                r"|^(?:please\s+)?what\s+does\s+(?:the|this)\s+(?:paper|article|work|study)\s+conclude\b")
+def _tabular(text):
+    """Whether a paragraph is a table's text rather than prose: few of its words are ordinary words, or it is a header row of figures ("N respondents GPT-4 (S) win % ...")."""
+    words = str(text).split()
+    plain = sum(bool(re.fullmatch(r"[A-Za-z][a-z]+[,.;:]?", w)) for w in words)
+    return bool(words) and (plain / len(words) < 0.5 or str(text).count("%") >= 3)
+
+
 _AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
 _EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)

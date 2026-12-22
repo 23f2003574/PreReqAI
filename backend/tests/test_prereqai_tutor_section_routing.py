@@ -43,8 +43,14 @@ def test_a_named_section_is_summarised_from_that_section(paper):
 
 
 def test_a_section_the_paper_lacks_is_reported_not_replaced_by_another(paper):
-    answer = ask(paper("dpo"), "What does the conclusion say?")
+    answer = ask(paper("dpo"), "What does the results section say?")
     assert answer["citations"] == [] and "no section I can match" in answer["answer"] and "7 Discussion" in answer["answer"]
+
+
+def test_a_missing_conclusion_is_answered_from_the_closing_discussion_and_says_so(paper):  # 23 Dec 2026: the closing section, named, instead of no answer
+    answer = ask(paper("dpo"), "What does the conclusion say?")
+    assert "no section called Conclusion" in answer["answer"] and {c["section"] for c in answer["citations"]} == {"7 Discussion"}
+    assert not any("%" in c["quote"] for c in answer["citations"])
 
 
 def test_missing_limitations_are_not_invented(paper):
