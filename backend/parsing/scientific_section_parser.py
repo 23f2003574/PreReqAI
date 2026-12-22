@@ -62,6 +62,35 @@ _UNNUMBERED_TITLE = re.compile(rf"^[A-Z][A-Za-z\-]*(?:[ \t]+{_WORD}){{1,7}}$")
 _SENTENCE_END = re.compile(r"[.!?]$")
 _SKIPPED_TITLES = re.compile(r"(?i:front matter|full paper|references|bibliography|works cited|acknowledge?ments?)\b")
 
+# A heading whose number the PDF printed on a line of its own ("A.4" then "Deriving the Gradient of the DPO Objective", DPO page 17; 23 Dec 2026). Only a dotted number (A.4, 3.2, 3.2.1)
+# counts, so a page number, a bare count or an equation tag such as "(20)" never does, and only before a title-case line that is a heading title by itself. A number between two
+# number-only lines is a table column, not a heading.
+_LONE_NUMBER = re.compile(r"^(?:[A-Z]|\d+)(?:\.\d+)+\.?$")
+_NUMBER_ONLY = re.compile(r"^[\(\[]?[-+]?\d+(?:[.,]\d+)*%?[\)\]]?$")
+_LONE_TITLE = re.compile(rf"^[A-Z][A-Za-z\-]*(?:[ \t]+{_WORD}){{0,7}}$")
+
+
+def join_split_numbers(text):
+    """`text` with each heading number that stands alone on its line joined to the title on the next line by a space in place of the line break, so the length and every offset stay the same."""
+    lines = text.split("\n")
+    breaks, offset = [], 0
+    for i in range(len(lines) - 1):
+        offset += len(lines[i])  # the position of the line break after line i
+        number, title = lines[i].strip(), lines[i + 1].strip()
+        before = lines[i - 1].strip() if i else ""
+        after = lines[i + 2].strip() if i + 2 < len(lines) else ""
+        if _LONE_NUMBER.match(number) and _LONE_TITLE.match(title) and len(title.split()) >= 2 \
+                and not (_NUMBER_ONLY.match(before) and not re.match(r"^\(\d+\)$", before)) and not _NUMBER_ONLY.match(after):  # not a column of numbers in a table
+            breaks.append(offset)
+        offset += 1
+    if not breaks:
+        return text
+    chars = list(text)
+    for at in breaks:
+        chars[at] = " "
+    return "".join(chars)
+
+
 SECTION_PATTERN = re.compile(rf"^(?:(?i:{_KNOWN}):?|{_NUMBERED}|{_ROMAN_CAPS}|{_ROMAN_TITLE}|{_NAMED_APPENDIX})[ \t]*$", re.MULTILINE)
 
 # An abstract whose text starts on the heading's line ("Abstract\u2014We study ...", "Abstract: ...", "Abstract \u2013 ..."). The separator is required, so prose
@@ -325,7 +354,7 @@ class ScientificSectionParser:
 
     def parse(self, document: RawDocument) -> Paper:
 
-        text = document.full_text
+        text = join_split_numbers(document.full_text)
 
         matches = sorted([*SECTION_PATTERN.finditer(text), *_INLINE_ABSTRACT.finditer(text)], key=lambda m: m.start())
 

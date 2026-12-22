@@ -179,7 +179,14 @@ def _lines_in_column_order(page, blocks=None):
         elif box[0] >= middle - slack:
             run["right"].append((box, text, position))
         else:
+            lead = run["left"][-1] if run["left"] else None
+            # a heading number set apart on the same row as its title ("A.4" then "Deriving the Gradient ...", DPO page 17): it stays with the title, not with the column run before it
+            same_row = lead is not None and abs((lead[0][1] + lead[0][3]) / 2 - (box[1] + box[3]) / 2) <= 0.4 * max(box[3] - box[1], 1.0) and lead[0][2] <= box[0] + 1 and box[0] - lead[0][2] <= 40
+            if same_row:
+                run["left"].pop()
             flush()
+            if same_row:
+                ordered.append(lead)
             ordered.append((box, text, position))
     flush()
 
