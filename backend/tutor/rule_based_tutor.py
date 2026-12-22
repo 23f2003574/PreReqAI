@@ -667,12 +667,19 @@ class RuleBasedTutor(BaseTutor):
                     _cite(_passage_id(paragraph.section_title, sentence), sentence, paragraph.page_number, paragraph.section_title)
             return RuleBasedTutor._grounded_quotations(passages) if passages else ""
 
-        named = _SECTION_QUESTION.search(text)
+        named = _SECTION_QUESTION.search(text) or _SECTION_EVERYDAY.search(text)
         if named:
-            called = re.sub(r"\s+", " ", named.group("name") or named.group("name_b"))
+            groups = named.groupdict()
+            called = re.sub(r"\s+", " ", groups.get("name") or groups.get("name_b") or groups.get("name_c") or "conclusion")
             wanted = _SECTION_ALIASES.get(called, called)
             titles = list(dict.fromkeys(p.section_title for p in paragraphs))
             matching = [t for t in titles if wanted in re.sub(r"^[\d.\sA-Z]{1,4}(?=\s)", "", t).lower() or wanted in t.lower()]
+            note = ""
+            if not matching and wanted == "conclusion":  # no section called Conclusion: the paper's last numbered section that discusses or sums up its work closes it instead (DPO's "7 Discussion")
+                closing = [t for t in titles if re.match(r"^\d+\s", t) and re.search(r"\b(?:discussion|summary|concluding)\b", t, re.IGNORECASE)]
+                if closing:
+                    matching = closing[-1:]
+                    note = f"This paper has no section called Conclusion; its closing section is \u201c{closing[-1]}\u201d. "
             if not matching:
                 main = [t for t in titles if not re.match(r"^\d+\.\d", t) and t != "Front Matter"][:12]
                 return f"This paper has no section I can match to \u201c{called}\u201d, so I will not guess. Its main sections are: {'; '.join(main)}."
@@ -680,7 +687,8 @@ class RuleBasedTutor(BaseTutor):
             for paragraph in paragraphs:
                 if paragraph.section_title == matching[0] and len(rows) < 3:
                     rows.append((paragraph, split_sentences(" ".join(paragraph.content.split()))[:2]))
-            return quoted(rows)
+            found = quoted(rows)
+            return note + found if found else found
         if _LIMITATIONS_QUESTION.search(text):
             subject = re.search(r"\b(?:limitations?|weaknesses|shortcomings|drawbacks)\s+(?:of|in|with)\s+(?:the\s+|this\s+|our\s+)?(?P<x>[a-z0-9\- ]+?)\s*\??$", text)
             if subject and not RuleBasedTutor._is_the_papers_subject(paper, subject.group("x")):
@@ -958,6 +966,10 @@ def stamp_page(paper, line):
     return next((getattr(page, "page_number", None) for page in getattr(paper, "pages", None) or [] if line in (getattr(page, "text", "") or "")), None)
 
 
+# Everyday wording of the same questions (23 Dec 2026): "What is the abstract about?", "What are the conclusions?", "What does the paper conclude?". Only the names of a paper's standard parts
+# count, so "What is the attention mechanism about?" stays a concept question.
+_SECTION_EVERYDAY = re.compile(r"^(?:please\s+)?what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:paper'?s\s+|main\s+)?(?P<name_c>abstract|introduction|conclusions?|discussion)(?:\s+of\s+(?:this|the)\s+paper)?(?:\s+about)?\s*\??$"
+                               r"|^(?:please\s+)?what\s+does\s+(?:the|this)\s+(?:paper|article|work|study)\s+conclude\b")
 _AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
 _EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)
