@@ -15,7 +15,7 @@ def mastered_quiz(days_ago, concept="Calculus", last_outcome="knew", interval_ho
     """Two questions answered correctly four times in all (assessed), the last answer `days_ago` days before NOW."""
     seen = spaced_review.stamp(NOW - timedelta(days=days_ago))
     base = {"concept": concept, "attempts": 2, "knew": 2, "missed": 0, "streak": 2, "last_outcome": last_outcome, "first_seen": "2026-10-01T00:00:00Z", "last_seen": seen,
-            "interval_hours": interval_hours, "due": spaced_review.stamp(NOW - timedelta(days=days_ago) + timedelta(hours=interval_hours)), "graded_attempts": 3, "graded_correct": 3, "graded_streak": 3}
+            "interval_hours": interval_hours, "due": spaced_review.stamp(NOW - timedelta(days=days_ago) + timedelta(hours=interval_hours)), "graded_attempts": 4, "graded_correct": 4, "graded_streak": 4}
     if timed:
         base["graded_history"] = [f"1m@{spaced_review.stamp(NOW - timedelta(days=days_ago + 1))}", f"1m@{seen}"]
     return {f"{concept}:1": dict(base), f"{concept}:2": dict(base)}
@@ -54,7 +54,7 @@ def test_a_longer_review_interval_keeps_mastery_longer():
 def test_new_graded_evidence_restarts_the_clock_and_restores_mastery():
     lapsed = mastered_quiz(40)
     assert only(lapsed)["status"] == "needs_refresh"
-    answered = {key: {**entry, "last_seen": spaced_review.stamp(NOW), "graded_attempts": 3, "graded_correct": 3, "graded_streak": 3, "attempts": 3, "knew": 3, "streak": 3} for key, entry in lapsed.items()}
+    answered = {key: {**entry, "last_seen": spaced_review.stamp(NOW), "graded_attempts": 4, "graded_correct": 4, "graded_streak": 4, "attempts": 3, "knew": 3, "streak": 3} for key, entry in lapsed.items()}
     assert only(answered)["status"] == "mastered"
 
 

@@ -701,19 +701,20 @@ def mastery(quiz, now=None):
     moment = now or spaced_review.now()
     quiz = concept_evidence(quiz)
     by_concept: dict[str, Any] = {}
-    for entry in quiz.values():
-        by_concept.setdefault(entry["concept"], []).append(entry)
+    for question_id, entry in quiz.items():
+        by_concept.setdefault(entry["concept"], []).append((question_id, entry))
     from backend import mastery_model as _mm
 
     rate = _mm.learner_retention(quiz.values())  # this learner's own forgetting rate (the default until enough of their reviews exist)
     result = []
     for concept in sorted(by_concept):
-        entries, refresh_reason = by_concept[concept], None
+        identified, refresh_reason = by_concept[concept], None
+        entries = [entry for _, entry in identified]
         graded = sum(e.get("graded_attempts", 0) for e in entries)
         confident_wrong = sum(e.get("high_confidence_wrong", 0) for e in entries)
         from backend import mastery_model
 
-        estimate = mastery_model.estimate_entries([(e.get("question_id", str(n)), e) for n, e in enumerate(sorted(entries, key=lambda e: (e.get("first_seen", ""), e.get("last_seen", ""))))])
+        estimate = mastery_model.estimate_entries(sorted(identified, key=lambda pair: (pair[1].get("first_seen", ""), pair[1].get("last_seen", ""))))  # with each question's own id: its difficulty and number of possible answers depend on it
         evidence_at = mastery_model.last_evidence_time(entries)
         if estimate is not None and evidence_at is not None:
             newest = max((e for e in entries if e.get("graded_attempts")), key=lambda e: (mastery_model.last_evidence_time([e]) or datetime.min.replace(tzinfo=timezone.utc), e.get("last_seen", "")))  # the entry of the newest ASSESSED answer

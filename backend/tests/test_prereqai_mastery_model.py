@@ -68,7 +68,8 @@ def quiz(*rows):
 
 def test_profile_mastery_uses_the_estimate_and_old_profiles_load_unchanged():
     graded = {"graded_attempts": 3, "graded_correct": 3, "graded_streak": 3}
-    item = mastery_on_day_3(quiz(("Calculus", 1, 3, 3, 3, graded), ("Calculus", 2, 3, 3, 3, graded)))[0]
+    eight = {"graded_attempts": 4, "graded_correct": 4, "graded_streak": 4}  # Calculus:1 is an Easy question, which counts for less, so six right answers are not yet enough
+    item = mastery_on_day_3(quiz(("Calculus", 1, 4, 4, 4, eight), ("Calculus", 2, 4, 4, 4, eight)))[0]
     assert item["status"] == "mastered" and item["p_knows"] >= 0.95 and item["mastery_low"] <= item["p_mastery"] <= item["mastery_high"] and item["mastery_quantity"] == "ability" and item["p_mastered_ability"] >= m.MASTERED_ABILITY_P and item["mastery_reason"]
     three = mastery_on_day_3(quiz(("Calculus", 1, 2, 2, 2, graded), ("Calculus", 2, 1, 1, 1, {"graded_attempts": 1, "graded_correct": 1, "graded_streak": 1})))[0]
     assert three["status"] == "progressing"
