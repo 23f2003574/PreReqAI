@@ -30,27 +30,16 @@ def parse_hours_per_day(value) -> float:
     return hours
 
 
-def _needs(concept, rules):
-    """Every subject `concept` depends on, directly or through other subjects, by the prerequisite rule table."""
-    found, pending = set(), list(rules.get(concept, ()))
-    while pending:
-        item = pending.pop()
-        if item not in found:
-            found.add(item)
-            pending.extend(rules.get(item, ()))
-    return found
-
-
 def schedule_order(steps, importance) -> list:
     """The plan's steps in the order they are scheduled: essential prerequisites before supporting ones, but never before a subject
-    they depend on (by the prerequisite rule table), so the plan's foundations-first order is kept where it matters. Ties keep plan order.
+    they depend on (directly or through other subjects, by the same prerequisite graph the plan itself is ordered with), so the plan's foundations-first order is kept where it matters. Ties keep plan order.
     Without importance data the plan order is used unchanged."""
     if not any(importance.get(step.concept) for step in steps):
         return list(steps)
-    from backend.prerequisites.prerequisite_detector import PrerequisiteDetector
+    from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner
 
-    rules, planned = PrerequisiteDetector.PREREQUISITE_RULES, {step.concept for step in steps}
-    needs = {step.concept: _needs(step.concept, rules) & planned for step in steps}
+    graph, planned = PrerequisiteLearningPlanner._needs(), {step.concept for step in steps}
+    needs = {step.concept: PrerequisiteLearningPlanner._closure(step.concept, graph) & planned for step in steps}
     remaining = list(steps)
     done: set = set()
     ordered: list = []

@@ -67,10 +67,10 @@ def test_essential_comes_before_supporting_but_never_before_a_dependency():
     plan = steps(**{"Linear Algebra": 12, "Probability": 10, "Calculus": 10, "Neural Networks": 15, "Attention": 8})
     importance = {"Linear Algebra": "supporting", "Probability": "supporting", "Calculus": "supporting", "Neural Networks": "essential", "Attention": "essential"}
     order = [s.concept for s in schedule_order(plan, importance)]
-    # Attention needs Linear Algebra and Probability (by the rule table), so they come first; Neural Networks and Calculus have no
-    # recorded dependency between them, so the essential one goes first. Supporting Calculus follows once nothing essential is ready.
+    # Attention needs Linear Algebra and Probability, so they come first. Neural Networks needs Linear Algebra and Calculus (SUBJECT_NEEDS, the
+    # graph the planner orders the plan with), so it cannot start the schedule: this list used to expect it before both of them.
     assert order.index("Linear Algebra") < order.index("Attention") and order.index("Probability") < order.index("Attention")
-    assert order == ["Neural Networks", "Linear Algebra", "Probability", "Attention", "Calculus"]
+    assert order == ["Linear Algebra", "Probability", "Attention", "Calculus", "Neural Networks"]
 
 
 def test_without_importance_data_the_plan_order_is_kept():
