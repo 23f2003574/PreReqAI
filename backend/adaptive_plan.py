@@ -155,6 +155,12 @@ def decide(concept, hours, evidence):
     return "keep", 1.0, f"{summary}{' (estimated ability ' + format(evidence['p_mastery'], '.2f') + ', 90% interval ' + format(evidence['mastery_low'], '.2f') + '-' + format(evidence['mastery_high'], '.2f') + ')' if 'p_mastery' in evidence else ''}: not yet enough to change the plan (compressing needs {MIN_GRADED} answers on {MIN_DISTINCT} questions at {int(COMPRESS_ACCURACY * 100)}%)."
 
 
+def _keeps_profile_mastery(own):
+    """Whether mastery the learner profile shows should stand against this session's own assessed answers `own`: when there are none, or too few to decide alone (under MIN_GRADED)
+    and all of them correct. Any miss in this session, or enough answers to judge alone, lets the session decide."""
+    return own is None or (own["graded"] < MIN_GRADED and own["correct"] == own["graded"] and not own.get("high_confidence_wrong"))
+
+
 def propose(report, attempts, overrides=None, calendar=None, profile=None, now=None):
     """{"adjustments": [...], "plan": [...], "remediation": {concept: [...]}, "hours_before", "hours_after", "feasibility"} for the report's unstudied steps. `profile` is None or the quiz history of the learner's profile (see profile_evidence); `calendar` is None or a dict
     {today: date, deadline, daily_hours, weekdays, reserved (hours that spaced reviews take each day)}; with it the schedule before and after is checked against the deadline."""
@@ -162,8 +168,9 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
 
     steps, importance, _ = study_calendar.plan_inputs(report)
     evidence, overrides = evidence_from_attempts(attempts), overrides or {}
-    for concept, found in profile_evidence(profile, now).items():  # this session's own assessed answers win; the profile fills the concepts it has none for
-        evidence.setdefault(concept, found)
+    for concept, found in profile_evidence(profile, now).items():  # this session's own assessed answers win when they show a problem or are enough to judge alone; the profile fills the rest
+        if _keeps_profile_mastery(evidence.get(concept)):
+            evidence[concept] = found  # (the profile already holds this session's answers too, so nothing is counted twice)
     for concept, found in lapsed_evidence(profile, now).items():  # lapsed mastery: a short refresh, unless this session has assessed answers of its own
         evidence.setdefault(concept, found)
     for concept, found in failed_evidence(profile, now).items():  # what earlier sessions' assessed answers show is still missing, for a new paper too
