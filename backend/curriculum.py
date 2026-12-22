@@ -1,6 +1,6 @@
 """A curriculum over several analysed papers: one deduplicated prerequisite plan, a sensible paper order and one combined schedule.
 
-Each paper's study plan (from its session's report) lists the subjects the learner still has to study. Here those plans are merged: a subject several papers
+Each paper's study plan (from its session's report) lists the subjects the learner still has to study, the paper's mathematics included (the steps its calendar schedules). Here those plans are merged: a subject several papers
 need appears once, subjects the learner already knows or has studied (in the session, or in the learner profile) are left out, and the remaining work is
 laid out once, paper by paper. The next paper is always the one whose still-unscheduled prerequisites cost the fewest extra hours (ties: fewer total hours, then the title, then
 the session id), so shared groundwork comes first and cheap papers are not held up by expensive ones; inside a paper the plan's own order (essential subjects first,
@@ -27,7 +27,8 @@ def _paper_view(session, adapted=True):
     importance = {item["concept"]: item.get("importance") for item in report.get("missing_prerequisites", [])}
     done = {item["concept"] for item in report.get("study_progress", []) if item.get("completed")}
     known = {item["concept"] for item in report.get("missing_prerequisites", []) if str(item.get("reason", "")).startswith("Already known")}
-    steps = [SimpleNamespace(concept=step["concept"], estimated_hours=float(step["estimated_hours"])) for step in report.get("learning_plan", [])]
+    # the calendar's own steps: the plan's subjects and then the paper's mathematics, without the ones the learner showed mastery of
+    steps = [SimpleNamespace(concept=step.concept, estimated_hours=float(step.estimated_hours)) for step in study_calendar.planned_steps(report)]
     return {"session_id": session.session_id, "title": (report.get("paper") or {}).get("title") or session.paper_title or session.session_id,
             "steps": steps, "importance": importance, "done": done, "known": known}
 
