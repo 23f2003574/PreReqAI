@@ -65,12 +65,27 @@ def check(root="."):
     return problems
 
 
+# (package, advisory): why it does not reach PreReqAI. An entry holds only while the advisory has no fixed version: the audit fails again the day one is published, so the pin is moved and the entry removed.
+ACCEPTED_WITHOUT_FIX = {
+    ("pillow", "GHSA-rr9w-vmjp-9cg9"): "a crash in PIL.ImageMath integer division (CVE-2026-137940); neither PreReqAI nor pdfplumber, which brings pillow in, uses ImageMath (tests/test_prereqai_dependency_lock.py checks it)",
+}
+
+
+def accepted(report):
+    """The advisories of a pip-audit report that are knowingly accepted: listed in ACCEPTED_WITHOUT_FIX and still without a fixed version."""
+    data = json.loads(report) if isinstance(report, (str, bytes)) else report
+    return [(dependency["name"], vulnerability["id"]) for dependency in data.get("dependencies", []) for vulnerability in dependency.get("vulns", [])
+            if (dependency["name"].lower(), vulnerability.get("id")) in ACCEPTED_WITHOUT_FIX and not vulnerability.get("fix_versions")]
+
+
 def audit(report):
-    """The problems in a pip-audit JSON report (a dict or its text): one per vulnerable pinned package, naming the advisory and the fixed versions."""
+    """The problems in a pip-audit JSON report (a dict or its text): one per vulnerable pinned package, naming the advisory and the fixed versions. Only the advisories `accepted` names are left out."""
     data = json.loads(report) if isinstance(report, (str, bytes)) else report
     problems = []
     for dependency in data.get("dependencies", []):
         for vulnerability in dependency.get("vulns", []):
+            if (dependency["name"], vulnerability.get("id")) in accepted(data):
+                continue
             fixes = ", ".join(vulnerability.get("fix_versions") or []) or "no fixed version yet"
             problems.append(f"{dependency['name']}=={dependency.get('version', '?')}: {vulnerability.get('id', 'unknown advisory')} (fixed in: {fixes})")
     return problems
@@ -82,7 +97,10 @@ def main(argv=None):
         problems = check(argv[1] if len(argv) > 1 else ".")
         label = "lockfiles"
     elif argv[:1] == ["audit"] and len(argv) == 2:
-        problems = audit(Path(argv[1]).read_text(encoding="utf-8"))
+        report = Path(argv[1]).read_text(encoding="utf-8")
+        problems = audit(report)
+        for name, advisory in accepted(report):
+            print(f"warning: {name}: {advisory} accepted while it has no fixed version: {ACCEPTED_WITHOUT_FIX[name.lower(), advisory]}", file=sys.stderr)
         label = "dependency audit"
     else:
         print(__doc__.splitlines()[-1], file=sys.stderr)

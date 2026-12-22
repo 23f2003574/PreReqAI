@@ -28,3 +28,6 @@ Add `--upgrade-package NAME` to move one package only. Commit the lockfiles with
 
 CI runs `pip-audit` on `requirements.lock` for every push and every week, and `python -m backend.dependency_lock audit audit.json` fails the job when the report lists a vulnerable pin. The runtime lock is what a
 deployment installs, so it is the one audited; the test-only packages are not shipped.
+
+An advisory that has no fixed version yet can only be accepted by name, with the reason it does not reach PreReqAI, in `ACCEPTED_WITHOUT_FIX` (`backend/dependency_lock.py`). The job prints it as a warning and fails again as
+soon as a fixed version is published: move the pin and delete the entry then.

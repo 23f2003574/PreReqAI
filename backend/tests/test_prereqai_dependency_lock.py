@@ -66,6 +66,24 @@ def test_the_audit_gate_fails_on_a_seeded_vulnerable_pin_and_passes_a_clean_repo
     assert dl.audit({"dependencies": [{"name": "fastapi", "version": "1", "vulns": []}]}) == [] and dl.audit(json.dumps({"dependencies": []})) == []
 
 
+def _pillow(*fixes, advisory="GHSA-rr9w-vmjp-9cg9"):
+    return {"dependencies": [{"name": "pillow", "version": "13.0.0", "vulns": [{"id": advisory, "fix_versions": list(fixes)}]}]}
+
+
+def test_an_accepted_advisory_passes_only_until_a_fixed_version_exists_and_covers_nothing_else(tmp_path, capsys):
+    assert dl.audit(_pillow()) == [] and dl.audit(_pillow("13.0.1")) == ["pillow==13.0.0: GHSA-rr9w-vmjp-9cg9 (fixed in: 13.0.1)"]
+    assert len(dl.audit(_pillow(advisory="GHSA-other"))) == 1
+    (tmp_path / "audit.json").write_text(json.dumps(_pillow()))
+    assert dl.main(["audit", str(tmp_path / "audit.json")]) == 0 and "accepted while it has no fixed version" in capsys.readouterr().err
+
+
+def test_the_reason_the_pillow_advisory_is_accepted_holds():
+    import pdfplumber
+
+    sources = [p for folder in (ROOT / "backend", ROOT / "frontend", Path(pdfplumber.__file__).parent) for p in folder.rglob("*.py") if "tests" not in p.parts and p.name != "dependency_lock.py"]
+    assert len(sources) > 100 and [str(p) for p in sources if "ImageMath" in p.read_text(encoding="utf-8", errors="ignore")] == []
+
+
 def test_the_command_line_exit_codes(tmp_path, capsys):
     report = tmp_path / "audit.json"
     report.write_text(json.dumps(SEEDED))
