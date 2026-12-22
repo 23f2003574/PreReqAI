@@ -109,9 +109,9 @@ def _unlink_all(paths):
 
 
 def erase_data():
-    """Deletes the current learner's sessions, profiles, consent records, open review servings, custom concepts, question flags, jobs and cached analyses; {sessions, profiles, consents,
+    """Deletes the current learner's sessions, profiles, consent records, open review servings, custom concepts, question flags, jobs and cached analyses; {sessions, profiles, profile_backups, consents,
     review_servings, custom_concepts, question_flags, jobs, cache_entries} counts the files removed (all 0 when there was nothing), so the learner is told about everything that went."""
-    counts = {"sessions": 0, "profiles": 0, "consents": 0, "review_servings": 0, "custom_concepts": 0, "question_flags": 0, "jobs": 0, "cache_entries": 0}
+    counts = {"sessions": 0, "profiles": 0, "profile_backups": 0, "consents": 0, "review_servings": 0, "custom_concepts": 0, "question_flags": 0, "jobs": 0, "cache_entries": 0}
     ids = set(session.session_id for session in session_manager.list())
     directory = session_manager._directory()
     if directory and Path(directory).is_dir():
@@ -121,8 +121,14 @@ def erase_data():
     folder = learner_profile.configured_directory()
     if folder and Path(folder).is_dir():
         names = _profile_names(folder)
-        counts["profiles"] = _unlink_all([Path(folder) / f"{name}.json" for name in names])
-        _unlink_all([Path(folder) / f"{name}.json.bak" for name in names])
+        for name in names:  # each profile with its own versioned backups, then the backups whose profile was already gone
+            try:
+                removed = learner_profile.remove_profile(learner_profile.profile_path(folder, name))
+            except OSError:
+                continue
+            counts["profiles"] += removed["profile"]
+            counts["profile_backups"] += removed["backups"]
+        counts["profile_backups"] += _unlink_all(learner_profile.orphan_backups(folder))
         from backend import learner_consent
 
         counts["consents"] = learner_consent.erase(folder)  # consent records are erased with the learner's data

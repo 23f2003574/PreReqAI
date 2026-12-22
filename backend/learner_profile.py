@@ -489,6 +489,38 @@ def _backup_older_version(target):
         raise ProfileError(f"the older profile could not be backed up ({getattr(error, 'strerror', None) or error}); it was left unchanged") from None
 
 
+def backup_files(path):
+    """The versioned backups of exactly this profile (NAME.json.v<N>.bak, see _backup_older_version), sorted; a profile whose name merely starts the same is never matched."""
+    target = Path(path)
+    pattern = re.compile(re.escape(target.name) + r"\.v\d+\.bak")
+    try:
+        return sorted(item for item in target.parent.iterdir() if pattern.fullmatch(item.name) and (item.is_file() or item.is_symlink()))
+    except OSError:
+        return []
+
+
+def orphan_backups(directory):
+    """Every versioned profile backup in the profiles directory, those whose profile is already gone included."""
+    folder = Path(directory).expanduser()
+    if not folder.is_dir():
+        return []
+    return sorted(item for item in folder.iterdir() if (match := re.fullmatch(r"(.+)\.json\.v\d+\.bak", item.name)) and _NAME.fullmatch(match.group(1)) and (item.is_file() or item.is_symlink()))
+
+
+def remove_profile(path):
+    """Delete a profile and all of its versioned backups for good; {"profile": bool, "backups": count} says what was removed. The backups go first: when one cannot be deleted the OSError is raised with the
+    profile still there, so a deletion is never reported complete while a copy of the learner's data is left."""
+    target, backups = Path(path), 0
+    with locked(target):
+        for item in backup_files(target):
+            item.unlink(missing_ok=True)
+            backups += 1
+        existed = target.exists()
+        target.unlink(missing_ok=True)
+        clear_cache()
+    return {"profile": existed, "backups": backups}
+
+
 def record_quiz(path, question_id, concept, outcome, moment=None, graded=None, paper_item=None):
     """Remember one answered question in the profile (its history and next review time); returns the question's entry. ProfileError when the
     profile cannot be used (it is then left untouched) or the question or outcome is invalid; a concept PreReqAI does not know is refused."""

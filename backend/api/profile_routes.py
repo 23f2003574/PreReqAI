@@ -246,9 +246,12 @@ def delete_profile(name: str, confirm: bool = False):
         return failure
     if not confirm:
         return failure_response(422, "profiles", "Deleting a profile cannot be undone.", hint="Send confirm=true to delete it.")
-    if not path.exists():
+    if not path.exists() and not learner_profile.backup_files(path):  # a backup left behind by an earlier deletion can still be deleted
         return failure_response(404, "profiles", f"There is no profile named {name!r}.")
-    path.unlink()
+    try:
+        learner_profile.remove_profile(path)
+    except OSError as error:
+        return failure_response(500, "profiles", f"The profile could not be deleted completely ({getattr(error, 'strerror', None) or error}).", hint="Try again; nothing is reported deleted while a copy is left.")
     learner_consent.erase(path.parent, path.stem)  # a deleted learner's consent record goes with the profile
     from backend import review_servings
 
