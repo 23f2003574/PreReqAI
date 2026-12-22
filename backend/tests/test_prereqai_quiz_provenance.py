@@ -44,7 +44,7 @@ def test_the_page_shows_the_provenance_and_a_report_button():
 
 def test_the_quiz_label_set_covers_every_question_and_is_blind_by_default():
     items = review.items("quiz")
-    assert len(items) == sum(len(v) for v in ASKABLE.values()) == 439
+    assert len(items) == sum(len(v) for v in ASKABLE.values()) == 449  # 10 Medium questions added 23 Dec 2026
     assert all(i["ai_label"] == "key_correct" and i["ai_label"] in i["choices"] for i in items)
     assert "ai_label" not in json.dumps(review.export_sheet("quiz")["items"][0])
 
@@ -63,7 +63,7 @@ def test_quiz_reviews_round_trip_with_kappa_and_are_counted_not_validated(tmp_pa
     review.import_sheet(sheet("Reviewer One", ids[:2]), tmp_path)
     review.import_sheet(sheet("Reviewer Two", ids[:1]), tmp_path)
     report = review.summarize("quiz", tmp_path)
-    assert report["total"] == 439 if "total" in report else True
+    assert report["total"] == 449 if "total" in report else True
     assert "kappa" in json.dumps(report).lower()
     summary = review.summary_all(tmp_path)
     assert "quiz" in json.dumps(summary) and review.consensus("quiz", tmp_path)  # five agreeing items are human-reviewed, the rest stay provisional
