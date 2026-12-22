@@ -758,7 +758,11 @@ def assess(answer, passages, known_text=""):
         sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
         best = max(sentences, key=lambda s: len(terms & _terms(s)))
         plain, plain_best = without_comparators(claim), without_comparators(best)  # 'no more than 8', 'at least 8': ranges for the quantity rules, not a negation or a direction
-        if _negated(plain) != _negated(plain_best) and not _NEGATION.search(known_text[:0]) and not _frozen_restated(plain, plain_best):
+        opposites = _prefix_clash(plain, plain_best)
+        if opposites and not opposites[2]:
+            fail("contradicted", f"{claim!r} says {opposites[0]} where the passage sentence {best!r} says {opposites[1]}")
+            continue
+        if _negated(plain) != _negated(plain_best) and not opposites and not _NEGATION.search(known_text[:0]) and not _frozen_restated(plain, plain_best):
             fail("contradicted", f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
             continue
         if _dependence_clash(claim, best):
@@ -972,6 +976,74 @@ def _clause_explains(claim, best, mine, theirs):
         if words & mine and not words & theirs and shared - _terms(clause) <= subject:
             return True
     return False
+
+
+_STOP_WORDS = frozenset("""the a an its their his her our your each every this that these those of on in for with without and or but to at by as from than via per when while where which who whom whose if because since is are was were be been being has have had
+can could may might must will would shall should do does did not no never it they we i you he she there here then thus so both all any some most only also over under between among during after before into through across within against about""".split())
+_BEARER_VERBS = frozenset("""produces produce gives give yields yield uses use performs perform outperforms outperform improves improve reaches reach achieves achieve learns learn provides provide acts act serves serve generalizes generalize predicts predict
+makes make requires require shows show remains remain stays stay keeps keep kept held trained initialized initialised obtained started starting becomes become became leads lead helps help reduces reduce increases increase lowers lower raises raise fails fail works work allows allow""".split())
+
+
+def _bearer(text, start, end):
+    """The words of the noun phrase that a describing word at text[start:end] describes, the head last, [] when none is found: the phrase after it ("frozen encoder weights"), else the one before it, over the verb between them
+    ("the encoder weights are kept frozen", "the model trained from scratch")."""
+    def content(word):
+        return word not in _STOP_WORDS and word not in _BEARER_VERBS and not word.endswith("ly")
+
+    found: list[str] = []
+    if not re.search(r"\bfrom\s+(?:(?:a|an|the|its)\s+)?$", text[:start], re.IGNORECASE):  # "fine-tuned from a pretrained checkpoint" says where the sentence's subject comes from, not what the checkpoint is
+        for token in re.finditer(r"[A-Za-z][A-Za-z0-9\-]*|\S", text[end:]):
+            word = token.group(0).lower()
+            if not word[0].isalpha() or not content(word) or (found and word.endswith("ed")) or len(found) == _MAX_PHRASE:
+                break
+            found.append(_norm_word(word))
+    if found:
+        return found
+    for word in reversed(re.findall(r"[a-z][a-z0-9\-]*|[,;:.]", text[:start].lower())):
+        if found and (not word[0].isalpha() or not content(word) or word.endswith(("ed", "tuned"))):
+            break
+        if word[0].isalpha() and content(word) and not (not found and word.endswith(("ed", "tuned"))):
+            found.append(_norm_word(word))
+    return found[::-1]
+
+
+def _same_bearer(a, b):
+    """True when two noun phrases can be the same thing: the same head, and no modifier that sets them apart ("policy weights" and "reference weights" are two things, "model weights" and "weights" may be one)."""
+    return bool(a) and bool(b) and _same_word(a[-1], b[-1]) and (len(a) == 1 or len(b) == 1 or bool(set(a[:-1]) & set(b[:-1])))
+
+
+_OPPOSITE_PREFIX = re.compile(r"^(?:(?P<n>non-?|un)(?P<a>[a-z\-]{4,})|(?:in|im|ir|il)(?P<b>[a-z]{2,}(?:ent|ant|able|ible|ably|ibly|ently|antly|ate|ately|ete|etely|ect|ectly|ite|itely|ive|ively|al|ally|ar|arly|ency|ance|ence|acy|ity|cise|cisely|id)))$")
+_NOT_OPPOSITES = frozenset("""invariant invariance invariants invariably indifferent inflammable invaluable invaluably intense intensive instance inherent inherently intent incident incidence import important impressive improvement impact unique uniform union universal
+universe universally unit until unless unlike under understanding unfold imminent immanent instant instantly intuitive include implant instate inordinate""".split())  # the prefix of these is part of the word, or the word does not say the opposite ("invariant" is not the opposite of "variant")
+
+
+def _prefix_opposites(word):
+    """The word a prefixed word is the opposite of (inefficient: efficient; non-linear and nonlinear: linear; unbiased: biased; gradient-free: gradient-based), "" when it carries no such prefix."""
+    if word.endswith("-free"):
+        return word[:-5] + "-based"
+    match = _OPPOSITE_PREFIX.match(word)
+    return "" if match is None or word in _NOT_OPPOSITES else (match.group("a") or match.group("b"))
+
+
+def _prefix_clash(claim, best):
+    """(claim's word, passage's word, agree) when the claim and the passage sentence describe the same thing with a word and its prefixed opposite: "efficient" against "inefficient", "model-free" against "model-based".
+    `agree` is True when exactly one of the two is negated ("not significant" says "insignificant"). None when either names both words, or they describe different things."""
+    def described(text):
+        return {m.group(0).lower(): m for m in re.finditer(r"[A-Za-z]+(?:-[A-Za-z]+)*", text)}
+
+    def negated(text, match):
+        return bool(re.search(r"(?:\b(?:not|never|no|cannot)|n't)\s+(?:\w+\s+)?$", text[:match.start()], re.IGNORECASE))
+
+    mine, theirs = described(claim), described(best)
+    for word, match in mine.items():
+        for other in ([_prefix_opposites(word)] if _prefix_opposites(word) in theirs else [o for o in theirs if _prefix_opposites(o) == word]):
+            if word in theirs or other in mine:
+                continue
+            a, b = _bearer(claim, *match.span()), _bearer(best, *theirs[other].span())
+            if a and b and not _same_bearer(a, b):
+                continue
+            return word, other, negated(claim, match) != negated(best, theirs[other])
+    return None
 
 
 _CONTRAST = re.compile(r",?\s*\b(?:but\s+not|rather\s+than|instead\s+of|as\s+opposed\s+to|not)\b", re.IGNORECASE)
