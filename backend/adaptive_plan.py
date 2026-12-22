@@ -140,7 +140,7 @@ def decide(concept, hours, evidence):
 
 def propose(report, attempts, overrides=None, calendar=None, profile=None, now=None):
     """{"adjustments": [...], "plan": [...], "remediation": {concept: [...]}, "hours_before", "hours_after", "feasibility"} for the report's unstudied steps. `profile` is None or the quiz history of the learner's profile (see profile_evidence); `calendar` is None or a dict
-    {today: date, deadline, daily_hours, weekdays}; with it the schedule before and after is checked against the deadline."""
+    {today: date, deadline, daily_hours, weekdays, reserved (hours that spaced reviews take each day)}; with it the schedule before and after is checked against the deadline."""
     from backend import study_calendar
 
     steps, importance, _ = study_calendar.plan_inputs(report)
@@ -220,13 +220,13 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
     if calendar:
         from types import SimpleNamespace
 
-        def schedule(hours_of):
-            built = study_calendar.build_calendar([SimpleNamespace(concept=s.concept, estimated_hours=hours_of(s)) for s in steps], importance, calendar["daily_hours"], calendar["today"],
-                                                  calendar.get("weekdays"), calendar.get("deadline"))
+        def schedule(work):
+            built = study_calendar.build_calendar([SimpleNamespace(concept=concept, estimated_hours=hours) for concept, hours in work], importance, calendar["daily_hours"], calendar["today"],
+                                                  calendar.get("weekdays"), calendar.get("deadline"), reserved=calendar.get("reserved"))
             return {"finish_date": built["finish_date"], **built["feasibility"]}
 
-        paid = {p["concept"]: p["hours"] for p in plan}
-        result["feasibility"] = {"before": schedule(lambda s: s.estimated_hours), "after": schedule(lambda s: paid[s.concept])}
+        # "after" is the whole adapted plan, the reinstated steps included, as the calendar lays it out (a step with no hours left takes no day)
+        result["feasibility"] = {"before": schedule([(s.concept, s.estimated_hours) for s in steps]), "after": schedule([(p["concept"], p["hours"]) for p in plan if p["hours"] > 0])}
     return result
 
 

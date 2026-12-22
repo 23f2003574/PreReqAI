@@ -488,6 +488,9 @@ def adaptive_plan_view(session_id: str, deadline: str | None = None, hours_per_d
             day = study_calendar.parse_date(today, "today") if today else datetime.now(timezone.utc).date()
             daily = parse_hours_per_day(hours_per_day if hours_per_day is not None else (session.report.get("study_time") or {}).get("daily_hours"))  # the session's own hours unless told
             calendar = {"today": day, "deadline": study_calendar.parse_date(deadline, "deadline"), "daily_hours": daily}
+            reviews = _review_schedule(session, day, 10, daily, 1.5)  # the calendar's own defaults: the time reviews take is not free for study
+            if reviews:
+                calendar["reserved"] = study_calendar.review_hours(reviews, 1.5)
         result = adaptive_plan.propose(session.report, session.quiz_attempts, session.report.get("adaptive_overrides", {}), calendar, adaptive_plan.profile_quiz(session))
     except study_calendar.CalendarError as error:
         return failure_response(422, "adaptive_plan", str(error), hint="Send dates as YYYY-MM-DD and hours per day above 0 and at most 24.")
