@@ -1,8 +1,6 @@
 """Every askable concept has a question above Easy, so its mastery can be shown under the rule that Easy answers alone never establish it (23 Dec 2026: ten concepts had only Easy
 questions and stayed "progressing" after any number of correct answers). The rule itself is unchanged."""
-import tempfile
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
@@ -39,8 +37,8 @@ def test_no_new_answer_is_also_another_questions_answer():
 
 
 @pytest.mark.parametrize("concept", FORMERLY_EASY_ONLY)
-def test_correct_answers_on_every_question_over_several_days_reach_mastery(concept):
-    path = Path(tempfile.mkdtemp()) / "x.json"
+def test_correct_answers_on_every_question_over_several_days_reach_mastery(concept, tmp_path):
+    path = tmp_path / "x.json"
     for days in (20, 12, 6, 3, 1):
         for number in range(1, len(ASKABLE[concept]) + 1):
             learner_profile.record_quiz(path, f"{concept}:{number}", concept, "knew", NOW - timedelta(days=days), {"correct": True, "confidence": "high", "seconds": 25})

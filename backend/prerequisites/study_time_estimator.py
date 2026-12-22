@@ -1,4 +1,5 @@
 import math
+from typing import Any
 
 from backend.models import (
     Paper,
@@ -93,7 +94,7 @@ class StudyTimeEstimator:
 
         from backend import math_plan
 
-        # The plan's own steps, then the paper's mathematics steps, as the calendar lays them out (study_calendar.plan_inputs): one step list for every workload figure.
+        steps: list[Any] = [*paper.learning_plan, *(SimpleNamespace(concept=step["concept"], estimated_hours=step["estimated_hours"]) for step in math_plan.paper_steps(paper))]
         steps = [*paper.learning_plan, *(SimpleNamespace(concept=step["concept"], estimated_hours=step["estimated_hours"]) for step in math_plan.paper_steps(paper))]
         total_hours = round(sum(step.estimated_hours for step in steps), 2)
 

@@ -952,7 +952,7 @@ _REFERENCE_NUMBER = re.compile(r"\b(?:reference|ref\.?|citation|bibliography ent
 _PAPER = r"(?:this|the)\s+(?:paper|article|work|study)|it"
 _METADATA_QUESTIONS = (
     ("title", re.compile(rf"\b(?:what\s+is\s+the\s+(?:title|name)\s+of\s+(?:{_PAPER})|what\s+is\s+(?:{_PAPER})\s+(?:called|titled)|what(?:'s|\s+is)\s+(?:this|the)\s+paper'?s\s+(?:title|name)|^(?:the\s+)?title\s*\??$)", re.IGNORECASE)),
-    ("count", re.compile(rf"\bhow\s+many\s+(?:authors|people|researchers|writers)\b|\bnumber\s+of\s+authors\b", re.IGNORECASE)),
+    ("count", re.compile(r"\bhow\s+many\s+(?:authors|people|researchers|writers)\b|\bnumber\s+of\s+authors\b", re.IGNORECASE)),
     ("arxiv", re.compile(r"\barxiv\s+(?:id|identifier|number)\b", re.IGNORECASE)),
     ("venue", re.compile(rf"\bwhere\s+(?:was|is)\s+(?:{_PAPER})\s+(?:published|presented|accepted|appear)|\b(?:which|what)\s+(?:venue|conference|journal|workshop)\b|\bpublished\s+(?:at|in)\s+(?:which|what)\b", re.IGNORECASE)),
     ("date", re.compile(rf"\bwhen\s+(?:was|is)\s+(?:{_PAPER})\s+(?:published|released|written|presented|posted|accepted)|\b(?:which|what)\s+year\s+(?:was\s+)?(?:{_PAPER})\s+(?:published|released|written)|\bpublication\s+(?:date|year)\b", re.IGNORECASE)),
