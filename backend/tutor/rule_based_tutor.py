@@ -581,12 +581,32 @@ class RuleBasedTutor(BaseTutor):
         return bool(name) and (name in title.lower() or name == initials)
 
     @staticmethod
+    def _numbered_answer(paper, question):
+        """'What does Figure 2 show?', 'Explain Table 3', 'What is in section 5.2?': that very part of the paper, quoted and recorded as evidence, or that the paper has no such number (see numbered_elements.py)."""
+        from backend.evidence import passage_id as _passage_id
+
+        from .numbered_elements import look_up
+
+        blocks = []
+        for found in look_up(paper, question):
+            lines = [found.note]
+            for number, passage in enumerate(found.passages, start=1):
+                page = f", page {passage['page_number']}" if passage["page_number"] else ""
+                lines.append(f"{number}. From {passage['section'] if passage['section'].startswith('caption of') else 'section ' + chr(34) + passage['section'] + chr(34)}{page}: \u201c{passage['sentence']}\u201d")
+                _cite(_passage_id(passage["section"], passage["sentence"]), passage["sentence"], passage["page_number"], passage["section"])
+            blocks.append("\n".join(lines))
+        return "\n\n".join(blocks)
+
+    @staticmethod
     def _section_answer(paper, question):
         """A question about a named section ('Summarize the discussion section', 'What does the conclusion say?') or about what the paper admits it cannot do ('What are the limitations of DPO?'): the paper's own sentences of that section, or of
         the paragraph that opens with the limitations, quoted with section and page and recorded as evidence. A named section the paper does not have, or a limitations question the paper never answers, says so instead of falling back to a
         concept definition (21 Dec 2026)."""
         from backend.sentences import split_sentences
 
+        numbered = RuleBasedTutor._numbered_answer(paper, question)
+        if numbered:
+            return numbered
         paragraphs = [p for p in getattr(paper, "paragraphs", None) or [] if str(getattr(p, "content", "")).strip()]
         text = " ".join(question.lower().split())
         if not paragraphs:
@@ -913,5 +933,5 @@ NO_EVIDENCE_ANSWER = ("I could not find a passage in this paper that answers tha
 ANSWERABLE_HINT = ("Questions this release can answer: 'What is <concept>?' for a concept in the study plan, "
                    "'What should I study first?', 'How long will it take?', 'How difficult is it?', 'Am I ready?', "
                    "'How much have I completed?', 'Which prerequisites does <concept> need?', 'Which equations are in the paper?', "
-                   "'Summarize this paper' and 'Quiz me'.")
+                   "'What does Figure 1 show?', 'What does section 2 say?', 'Summarize this paper' and 'Quiz me'.")
 
