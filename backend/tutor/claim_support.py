@@ -756,7 +756,7 @@ def assess(answer, passages, known_text=""):
     aliases = [(c.name, c.aliases) for c in _registry()]
     every = [s for passage in passages for s in split_sentences(" ".join(passage.split()))]
     for claim in claims_of(answer):
-        terms = _terms(claim)
+        terms = _terms(without_comparators(claim)) or _terms(claim)  # "fewer than 10 examples": the bound is the quantity rules' to compare, not a term the passage must repeat (23 Dec 2026)
         if len(terms) > 2:
             terms = {t for t in terms if not (t in _NUMBER_WORDS and t not in support_terms)} or terms  # "eight experts" for "8 experts": the number is the quantity rules' to compare, not a term the passage must spell the same way
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
@@ -1632,7 +1632,18 @@ def _qualified_backed(claim, sentence):
     """True when every qualified number of the claim ("47B ... in total") is a number of `sentence` with the same qualifier: the sentence states it, so its other, differently qualified figures are no conflict."""
     mine, theirs = _qualified_values(claim), _qualified_values(sentence)
     qualified = [(v, q) for v, q in mine if q]
-    return bool(qualified) and all(any(abs(v - w) <= abs(v) * 1e-9 and q & r for w, r in theirs) for v, q in qualified)
+    return bool(qualified) and all(any(abs(v - w) <= abs(v) * 1e-9 and q & r for w, r in theirs) for v, q in qualified) and _bounds_agree(claim, sentence)
+
+
+def _bounds_agree(claim, sentence):
+    """False when the sentence states a number of the claim with a bound that does not back the claim's (23 Dec 2026): "at least 2 experts per token" neither confirms nor rules out "at most 2", and "more than 2" rules it out,
+    so the same number with the same qualifier is no backing."""
+    stated = [q for q, _ in _quantities(sentence)]
+    for kind, value, relation, approximate, _ in (q for q, _ in _quantities(claim)):
+        same = [q for q in stated if q[0] == kind and abs(q[1] - value) <= abs(value) * 1e-9]
+        if same and not any(compare_quantities((value, relation, approximate), (q[1], q[2])) == "supports" for q in same):
+            return False
+    return True
 
 
 # Quantifiers against exact counts (18 Dec 2026): "most experts are active" against "only two experts are active" (or "2 of 8 experts"). A claim that most, nearly all or the majority of X do something, where the
