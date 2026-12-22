@@ -597,8 +597,61 @@ def _decimals(text):
     return {float(m.group(0)) for m in re.finditer(r"(?<![\w.])\d*\.\d+(?![\w.]*\d*e)", _SCIENTIFIC.sub(" ", text))}
 
 
+_DECIMAL = re.compile(r"(?<![\w.])\d*\.\d+(?![\w.]*\d)")
+_NAMED_AFTER = re.compile(r"^\s*(?:for|as)\s+(?:(?:the|a|an|its|our)\s+)?((?:[A-Za-z][A-Za-z\-]*\s+){0,2}(?:rate|decay|temperature|coefficient|epsilon|momentum|ratio|smoothing|threshold|weight|penalty|dropout|size))\b", re.IGNORECASE)
+_SET_TO = re.compile(r"\b(?:set|fixed|equals?|chosen|values?|kept)\s*(?:to|at|of|as|is|are|be)?\s*$", re.IGNORECASE)
+
+
+def _settings(sentence):
+    """[(value, words of the setting it is the value of)] for the small or large values a sentence writes in scientific or decimal notation: "the weight decay is 1e-3 and the learning rate is 1e-2" gives 0.001 to the weight decay and
+    0.01 to the learning rate. "The learning rate and weight decay are 1e-4 and 1e-2, respectively" is read in order. A value whose setting cannot be read has no words."""
+    text = " ".join(str(sentence).split())
+    spans = [(m.start(), m.end(), next(iter(_scientific(m.group(0))))) for m in _SCIENTIFIC.finditer(text)]
+    spans += [(m.start(), m.end(), float(m.group(0))) for m in _DECIMAL.finditer(text) if not any(a <= m.start() < b for a, b, _ in spans)]
+    spans.sort()
+    masked = text
+    for start, end, _ in spans:  # a value is not a word of the setting named before the next one
+        masked = masked[:start] + "," * (end - start) + masked[end:]
+    if spans and re.search(r"\brespectively\b", text, re.IGNORECASE):
+        named = [part for part in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", re.split(r"\b(?:is|are|was|were|of|to|at)\b(?!.*\b(?:is|are|was|were|of|to|at)\b)", masked[:spans[0][0]])[0]) if part.strip()]
+        phrases = [_bearer(part, len(part), len(part)) for part in named]
+        return [(value, phrase) for (_, _, value), phrase in zip(spans, phrases)] if len(phrases) == len(spans) else [(value, []) for _, _, value in spans]
+    found = []
+    for start, end, value in spans:
+        after = _NAMED_AFTER.match(masked[end:])
+        before = _SET_TO.sub("", masked[:start])
+        found.append((value, _bearer(after.group(1), len(after.group(1)), len(after.group(1))) if after else _bearer(before + masked[end:], len(before), len(before))))
+    return found
+
+
+def _setting_conflict(claim, sentence):
+    """The reason the claim gives a setting a value the sentence gives to another one, else "". The sentence must state a value for the claim's own setting (the closest match when it names several, such as a peak and a final
+    learning rate) and no such value may equal the claimed one; 0.01, 1e-2 and 1 x 10^-2 are one value."""
+    if not (_scientific(claim) or _scientific(sentence)):
+        return ""  # ordinary numbers are bound to what they count by the quantity rules
+    stated = _settings(sentence)
+    for value, setting in _settings(claim):
+        same = [(len(set(setting) & set(other)), v) for v, other in stated if _same_bearer(setting, other)]
+        closest = [v for shared, v in same if shared == max(s for s, _ in same)]
+        if closest and not any(abs(v - value) <= abs(v) * 1e-9 for v in closest):
+            return f"the claim says {value:g} for the {' '.join(setting)} where the passage sentence states {', '.join(f'{v:g}' for v in sorted(set(closest)))}"
+    return ""
+
+
+def _notation_backed(claim, sentences):
+    """True when every number of the claim is a decimal that a sentence states for the same setting in scientific notation ("0.01" for "1e-2"): one value written in another way."""
+    decimals = _settings(claim)
+    values = [value for value, *_ in quantity_phrases(claim)]
+    stated = [pair for sentence in sentences if _scientific(sentence) for pair in _settings(sentence)]
+    return bool(values) and all(any(abs(v - value) <= abs(v) * 1e-9 for v, _ in decimals) for value in values) \
+        and all(any(abs(w - value) <= abs(w) * 1e-9 and _same_bearer(setting, other) for w, other in stated) for value, setting in decimals)
+
+
 def _scientific_conflict(claim, sentence):
-    """The reason a claim's scientific-notation value is none of those the passage sentence states, else ''."""
+    """The reason a claim's scientific-notation value is not what the passage sentence states: another value for the same setting, or none of the values it states. "" otherwise."""
+    bound = _setting_conflict(claim, sentence)
+    if bound:
+        return bound
     claimed, stated = _scientific(claim), _scientific(sentence)
     if stated and not claimed:  # "0.1" against "1e-2": a plain decimal is compared with the scientific values the sentence states
         claimed = _decimals(claim)
@@ -741,13 +794,13 @@ def assess(answer, passages, known_text=""):
         if held:  # a share the stated ratio backs ("less than a third" of 13B/47B): its own words are covered
             covered = covered | {t for a, b in held for t in _terms(claim[a:b])}
         every_sentence = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] + split_sentences(" ".join(known_text.split()))
-        bound = None if any(_qualified_backed(claim, s) for s in every_sentence) else quantity_binding(claim, every_sentence)  # "47B in total" backs "47B parameters in total": the qualifier is its binding
+        bound = None if any(_qualified_backed(claim, s) for s in every_sentence) or _notation_backed(claim, every_sentence) else quantity_binding(claim, every_sentence)  # "47B in total" backs "47B parameters in total": the qualifier is its binding
         if bound:
             fail(bound[0], f"{claim!r}: {bound[1]}")
             continue
         stated = _stated_values(support + " " + known_text)
         restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(abs(_value(m) - v) <= abs(v) * 1e-9 for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
-        known_scientific = _scientific(support + " " + known_text)
+        known_scientific = _scientific(support + " " + known_text) | _decimals(support + " " + known_text)
         restated += [m.span() for m in _SCIENTIFIC.finditer(claim) if _scientific(m.group(0)) <= known_scientific]  # 3e-4 is not a name when the passage states 3e-4 or 3 x 10^-4 (19 Dec 2026)
         restated += [span for span, _ in _phrase_spans(claim)] + held  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
