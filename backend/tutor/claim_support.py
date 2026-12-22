@@ -787,6 +787,10 @@ def assess(answer, passages, known_text=""):
             continue
         shared_best = max([s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support], key=lambda s: len(terms & _terms(s)))
         held: list[Any] = []
+        universal = _universal_clash(without_comparators(claim), without_comparators(shared_best))  # before the share rules, which only call "all" unproven where "only the" says otherwise
+        if universal:
+            fail("contradicted", f"{claim!r} says {universal[0]} where the passage sentence {shared_best!r} says {universal[1]}")
+            continue
         share = _proportion_clash(claim, shared_best, held)  # "half of the experts" against "2 of 8 experts": a share compared with the stated part of the whole
         if share:
             fail(share[0], f"{claim!r} {share[1]}")
@@ -1240,7 +1244,7 @@ def _opposes(claim, sentences):
         return False
     claim, best = without_comparators(claim), without_comparators(best)
     claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
-    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or bool(_direction_clash(claim_list, best_list)) or bool(_quantifier_clash(claim, best))
+    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or bool(_direction_clash(claim_list, best_list)) or bool(_quantifier_clash(claim, best)) or bool(_universal_clash(claim, best))
 
 
 def _registry():
@@ -1678,6 +1682,24 @@ def _few_of(sentence):
     for match in _MANY.finditer(sentence):
         said[_noun_key(match.group("noun"))] = False
     return said
+
+
+# Universal against restrictive "only" (23 Dec 2026): "All layers are updated" against "Only the last layer is updated", "Both models are trained" against "Only the larger model is trained". The noun must be the same, and
+# "only" must pick one of them out ("only the/one/a single X"): "only uses 13B active parameters" (merely) restricts nothing.
+_VERB_AFTER = r"(?=\s+(?:is|are|was|were|gets?|receives?|has|have|can|will|remains?|stays?)\b)"
+_UNIVERSAL_NOUN = re.compile(r"\b(?P<q>all|every|each|both)\s+(?:of\s+)?(?:the\s+)?(?:[\w-]+\s+)?(?P<noun>[\w-]+)" + _VERB_AFTER, re.IGNORECASE)
+_ONLY_THE = re.compile(r"\bonly\s+(?:the|one|a\s+single)\s+(?:of\s+the\s+)?(?P<mod>(?:[\w-]+\s+){0,3}?)(?P<noun>[\w-]+)" + _VERB_AFTER, re.IGNORECASE)
+
+
+def _universal_clash(claim, best):
+    """(claim's words, passage's words) when the claim says all/every/both of a noun and `best` restricts the same noun with "only the ...", and the claim itself does not; else None."""
+    restricted = {_noun_key(m.group("noun")): m.group(0) for m in _ONLY_THE.finditer(best)}
+    stated = {_noun_key(m.group("noun")) for m in _UNIVERSAL_NOUN.finditer(best)}
+    for match in _UNIVERSAL_NOUN.finditer(claim):
+        key = _noun_key(match.group("noun"))
+        if key in restricted and key not in stated and not re.search(r"\bonly\b", claim, re.IGNORECASE):
+            return (f"{match.group('q').lower()} {match.group('noun')}", restricted[key])
+    return None
 
 
 def _quantifier_clash(claim, best):
