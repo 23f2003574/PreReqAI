@@ -31,7 +31,8 @@ def test_the_workload_is_the_plans_own(analysed, name):
     plan = build_plan(paper)
     steps = {s["concept"]: s for s in report["learning_plan"]}
     assert {o["concept"]: (o["estimated_hours"], o["hours_source"]) for o in plan["outstanding"]} == {c: (s["estimated_hours"], s["hours_source"]) for c, s in steps.items()}
-    assert plan["workload"]["remaining_hours"] == sum(s["estimated_hours"] for s in steps.values()) == report["study_time"]["remaining_hours"]
+    maths = sum(s["estimated_hours"] for s in report["math_plan"])  # the workload counts the mathematics steps too, as the calendar does (23 Dec 2026)
+    assert plan["workload"]["remaining_hours"] == round(sum(s["estimated_hours"] for s in steps.values()) + maths, 2) == report["study_time"]["remaining_hours"]
     assert any(c not in Planner.STUDY_TIME for c in steps), "the paper needs a subject outside the curated table for this test to say anything"
 
 

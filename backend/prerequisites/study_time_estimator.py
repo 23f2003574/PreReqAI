@@ -89,18 +89,19 @@ class StudyTimeEstimator:
         except ValueError:  # a damaged saved session must not stop the estimate
             hours_per_day = DEFAULT_HOURS_PER_DAY
 
-        total_hours = sum(
+        from types import SimpleNamespace
 
-            step.estimated_hours
+        from backend import math_plan
 
-            for step in paper.learning_plan
-        )
+        # The plan's own steps, then the paper's mathematics steps, as the calendar lays them out (study_calendar.plan_inputs): one step list for every workload figure.
+        steps = [*paper.learning_plan, *(SimpleNamespace(concept=step["concept"], estimated_hours=step["estimated_hours"]) for step in math_plan.paper_steps(paper))]
+        total_hours = round(sum(step.estimated_hours for step in steps), 2)
 
         importance = {item.concept: item.importance for item in getattr(paper, "prerequisites", [])}
 
         # What the learner still has to do: a step marked studied stays in the plan (and in total_hours) but is no longer scheduled.
         done = {item.concept for item in getattr(paper, "study_progress", []) if item.completed}
-        remaining = [step for step in paper.learning_plan if step.concept not in done]
+        remaining = [step for step in steps if step.concept not in done]
         remaining_hours = sum(step.estimated_hours for step in remaining)
 
         schedule = build_schedule(remaining, hours_per_day, importance)

@@ -25,9 +25,13 @@ def plan_markdown(report, start=None):
         lines += [f"Plan started: {start}", ""]
     steps = report["learning_plan"]
     if steps:
-        left = sum(step["estimated_hours"] for step in steps if step["concept"] not in done)
+        from backend import study_calendar
+
+        remaining, _, _ = study_calendar.plan_inputs(report)  # the same steps the calendar schedules: the plan's own and its mathematics
+        left = round(sum(step.estimated_hours for step in remaining), 2)
+        maths = round(sum(step.estimated_hours for step in remaining if str(step.concept).startswith("Math: ")), 2)
         ticked = sum(step["concept"] in done for step in steps)
-        lines += [f"{ticked} of {len(steps)} studied, about {left}h left.", ""]
+        lines += [f"{ticked} of {len(steps)} studied, about {left:g}h left" + (f" ({maths:g}h of it mathematics)." if maths else "."), ""]
     from backend.platform.prereqai_platform import KNOWN_REASON
 
     known = [item["concept"] for item in report.get("missing_prerequisites", []) if item.get("reason") == KNOWN_REASON]

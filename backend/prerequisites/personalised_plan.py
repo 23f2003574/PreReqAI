@@ -55,13 +55,17 @@ def build_plan(paper, sources=None):
             "why": f"{prerequisite.reason}. {prerequisite.importance_reason} Evidence in the paper: {prerequisite.evidence_strength or 'not graded'}"
                    + (f" ({'; '.join(prerequisite.strength_reasons)})." if prerequisite.strength_reasons else "."),
         })
-    remaining = sum(item["estimated_hours"] for item in outstanding)
+    from backend import math_plan
+
+    maths = [step for step in math_plan.paper_steps(paper) if step["concept"] not in studied]  # the paper's mathematics steps: the calendar schedules them, so the workload counts them
+    math_hours = round(sum(step["estimated_hours"] for step in maths), 2)
+    remaining = round(sum(item["estimated_hours"] for item in outstanding) + math_hours, 2)
     spent = lambda names: sum(hours(n)[0] for n in names)
     time = getattr(paper, "study_time", None)
     return {
         "covered": covered, "outstanding": outstanding, "sources": sources,
-        "workload": {"without_your_knowledge_hours": spent(recommended), "known_hours": spent(n for n in recommended if n in known),
+        "workload": {"without_your_knowledge_hours": round(spent(recommended) + sum(step["estimated_hours"] for step in math_plan.paper_steps(paper)), 2), "math_hours": math_hours, "known_hours": spent(n for n in recommended if n in known),
                      "studied_hours": spent(n for n in recommended if n in studied and n not in known), "remaining_hours": remaining,
-                     "remaining_days": getattr(time, "recommended_days", None) if outstanding else 0},
+                     "remaining_days": getattr(time, "recommended_days", None) if outstanding or maths else 0},
         "path": [step["concept"] for step in build_paths(paper)["combined"]],
     }

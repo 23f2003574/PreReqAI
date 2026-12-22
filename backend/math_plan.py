@@ -23,3 +23,10 @@ def build(subtopics):
 
 def is_math(concept):
     return str(concept).startswith(PREFIX)
+
+
+def paper_steps(paper):
+    """The paper's mathematics steps (the report's `math_plan`), built from its equations the same way, so every workload figure can count them: the calendar always has."""
+    from backend.parsing.math_subtopics import analyse
+
+    return build(analyse(getattr(paper, "equations", None) or []))

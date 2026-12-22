@@ -146,6 +146,11 @@ class LearningReportGenerator:
                 "evidence": {"page_number": getattr(equation, "page_number", None), "section": equation.section, "tag": getattr(equation, "tag", "")}}
 
     @staticmethod
+    def _workload_steps(paper: Paper) -> list:
+        """[{concept, hours}] of every step the learner has to work through: the plan's own steps, then the paper's mathematics steps (as the calendar schedules them)."""
+        return [{"concept": step.concept, "hours": step.estimated_hours} for step in paper.learning_plan] + [{"concept": step["concept"], "hours": step["estimated_hours"]} for step in math_plan.paper_steps(paper)]
+
+    @staticmethod
     def _math_subtopics(paper: Paper) -> list:
         """The specific mathematical skills the paper's equations need, each with the equations that need it (see backend/parsing/math_subtopics.py)."""
         from backend.parsing.math_subtopics import analyse
@@ -396,27 +401,13 @@ class LearningReportGenerator:
 
                     "schedule": getattr(paper.study_time, "schedule", []),
 
-                    "step_hours": [{"concept": step.concept, "hours": step.estimated_hours} for step in paper.learning_plan],
+                    "step_hours": self._workload_steps(paper),  # its mathematics steps too
 
-                    "completed_hours": paper.study_time.total_hours - sum(
-                        step.estimated_hours
-                        for step in paper.learning_plan
-                        if step.concept not in {
-                            item.concept
-                            for item in paper.study_progress
-                            if item.completed
-                        }
-                    ),
+                    # the plan's own steps and its mathematics steps (the calendar's step list), studied ones counted as done
+                    "completed_hours": round(paper.study_time.total_hours - (left := sum(step["hours"] for step in self._workload_steps(paper) if step["concept"] not in {
+                        item.concept for item in paper.study_progress if item.completed})), 2),
 
-                    "remaining_hours": sum(
-                        step.estimated_hours
-                        for step in paper.learning_plan
-                        if step.concept not in {
-                            item.concept
-                            for item in paper.study_progress
-                            if item.completed
-                        }
-                    ),
+                    "remaining_hours": round(left, 2),
                 }
 
                 if paper.study_time is not None
