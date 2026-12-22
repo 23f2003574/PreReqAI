@@ -18,7 +18,10 @@ DAY2 = datetime(2026, 1, 2, tzinfo=timezone.utc)
 DAY3 = datetime(2026, 1, 3, tzinfo=timezone.utc)
 DAY4 = datetime(2026, 1, 4, tzinfo=timezone.utc)
 
-WIDE_WINDOW = (datetime.now(timezone.utc) - timedelta(minutes=5), datetime.now(timezone.utc) + timedelta(minutes=5))
+def wide_window():
+    """Five minutes either side of now, read when a test runs: computed at import it was over before the tests ran in a long suite."""
+    now = datetime.now(timezone.utc)
+    return now - timedelta(minutes=5), now + timedelta(minutes=5)
 
 
 class FakeSecurityAuditService:
@@ -81,7 +84,7 @@ def test_decision_counts():
     audit_service.record_input(injected_request, "req-2", policy_service.check_input(injected_request))
     audit_service.record_output(unsafe_response, "req-3", policy_service.check_output(unsafe_response))
 
-    summary = metrics_service.summary(None, WIDE_WINDOW)
+    summary = metrics_service.summary(None, wide_window())
 
     assert summary["allowed"] == 1
     assert summary["blocked"] == 2
@@ -96,7 +99,7 @@ def test_policy_aggregation():
 
     audit_service.record_output(response, "req-4", policy_service.check_output(response))
 
-    by_policy = metrics_service.by_policy(None, WIDE_WINDOW)
+    by_policy = metrics_service.by_policy(None, wide_window())
 
     assert by_policy["p1"]["redacted"] == 1
     assert by_policy["p1"]["allowed"] == 0
@@ -112,7 +115,7 @@ def test_input_output_breakdown():
     audit_service.record_input(safe_request, "req-5", policy_service.check_input(safe_request))
     audit_service.record_output(unsafe_response, "req-6", policy_service.check_output(unsafe_response))
 
-    by_direction = metrics_service.by_direction(None, WIDE_WINDOW)
+    by_direction = metrics_service.by_direction(None, wide_window())
 
     assert by_direction[INPUT]["allowed"] == 1
     assert by_direction[INPUT]["blocked"] == 0
@@ -179,13 +182,13 @@ def test_secret_exclusion():
 
     audit_service.record_output(response, "req-7", policy_service.check_output(response))
 
-    summary = metrics_service.summary(None, WIDE_WINDOW)
-    by_policy = metrics_service.by_policy(None, WIDE_WINDOW)
-    by_decision = metrics_service.by_decision(None, WIDE_WINDOW)
-    by_direction = metrics_service.by_direction(None, WIDE_WINDOW)
+    summary = metrics_service.summary(None, wide_window())
+    by_policy = metrics_service.by_policy(None, wide_window())
+    by_decision = metrics_service.by_decision(None, wide_window())
+    by_direction = metrics_service.by_direction(None, wide_window())
 
     for result in (summary, by_policy, by_decision, by_direction):
         assert SK_SECRET not in str(result)
 
     with pytest.raises(SecretInScopeError):
-        metrics_service.summary(SK_SECRET, WIDE_WINDOW)
+        metrics_service.summary(SK_SECRET, wide_window())
