@@ -218,10 +218,12 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
             hours = 0.0 if overridden else _known_hours(subject)
             reinstated.add(subject)
             entry = {"concept": subject, "hours": hours, "original_hours": 0.0, "adapted": hours != 0.0, "importance": None, "reinstated": True, "before": dependent}
-            index = next((i for i, item in enumerate(plan) if item["concept"] == dependent), len(plan))
-            plan.insert(index, entry)  # studied before the concept that depends on it
+            plan.append(entry)
             adjustments.append({"concept": subject, "action": "reinstate", "original_hours": 0.0, "adjusted_hours": hours, "overridden": overridden, "can_override": True, "evidence": dict(found or {}), "before": dependent,
                                 "reason": f"you said you know {subject}, but you are struggling with {dependent}, which needs it, and no assessed answers show {subject}: it is planned again before {dependent} (a quick check will confirm it)."})
+    plan = _in_dependency_order(plan)  # every subject planned again goes before the first step that builds on it, and after what it builds on itself
+    position = {item["concept"]: i for i, item in enumerate(plan)}
+    adjustments.sort(key=lambda a: (1, position[a["concept"]]) if a["action"] == "reinstate" else (0, 0))  # the changes to the plan's own steps, then the reinstated ones in study order
     from backend import learner_profile
 
     wrong: dict[Any, Any] = {}
@@ -270,6 +272,21 @@ def _upstream(concept):
     return found
 
 
+def _in_dependency_order(plan):
+    """The plan with its reinstated steps moved to where the prerequisite graph puts them; the other steps keep their order. A step nothing in the plan needs goes after the plan's own subjects (the mathematics steps stay last)."""
+    again = [item for item in plan if item.get("reinstated")]
+    placed = [item for item in plan if not item.get("reinstated")]
+    needs = {item["concept"]: set(_upstream(item["concept"])) for item in plan}
+    while again:
+        waiting = {item["concept"] for item in again}
+        step = next((item for item in again if not needs[item["concept"]] & (waiting - {item["concept"]})), again[0])  # foundations first
+        again.remove(step)
+        own = next((i for i, item in enumerate(placed) if str(item["concept"]).startswith("Math: ")), len(placed))
+        at = next((i for i, item in enumerate(placed) if step["concept"] in needs[item["concept"]]), own)
+        placed.insert(at, step)
+    return placed
+
+
 def claimed_known(report):
     """The subjects the learner reported as already known for this paper (the analysis's missing_prerequisites entries that say so), in report order."""
     from backend.prerequisites.prerequisite_paths import KNOWN_REASON
@@ -309,13 +326,13 @@ def adapted_report(report, attempts, overrides=None, profile=None):
         return {**step, "estimated_hours": hours, "original_hours": step["estimated_hours"], "adapted": True, **({"skipped": True} if hours <= 0 else {})}
 
     steps = [adapt(step) for step in report.get("learning_plan", [])]
-    before = {item["concept"]: item.get("before") for item in proposal["plan"] if item.get("reinstated")}
-    for name, hours in reinstated.items():
+    order = [item["concept"] for item in proposal["plan"]]
+    for name in reversed([concept for concept in order if concept in reinstated]):  # each reinstated step goes right before the step that follows it in the proposal, so the schedule has the proposal's order
         if name in {s["concept"] for s in steps}:
             continue
-        step = {"concept": name, "estimated_hours": hours, "original_hours": 0.0, "adapted": True, "reinstated": True}
-        at = next((i for i, s in enumerate(steps) if s["concept"] == before.get(name)), None)  # a root-cause step goes right before the concept that needs it; a plain reinstatement goes last
-        steps.insert(len(steps) if at is None else at, step)
+        following = set(order[order.index(name) + 1:])
+        at = next((i for i, s in enumerate(steps) if s["concept"] in following), len(steps))
+        steps.insert(at, {"concept": name, "estimated_hours": reinstated[name], "original_hours": 0.0, "adapted": True, "reinstated": True})
     found = {**report, "learning_plan": steps, "adapted_concepts": sorted(changed)}
     if report.get("math_plan"):
         found["math_plan"] = [adapt(step) for step in report["math_plan"]]
