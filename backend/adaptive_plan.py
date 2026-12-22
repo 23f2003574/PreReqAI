@@ -280,7 +280,7 @@ def claimed_known(report):
 def _known_hours(concept):
     from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner
 
-    return float(PrerequisiteLearningPlanner.STUDY_TIME.get(concept, MIN_HOURS * 2))
+    return float(PrerequisiteLearningPlanner._hours_and_source(concept, PrerequisiteLearningPlanner._needs())[0])  # the planner's own hours, also for a subject outside its curated table
 
 
 def clean_hours(value):

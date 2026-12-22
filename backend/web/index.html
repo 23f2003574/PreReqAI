@@ -378,7 +378,7 @@ function renderMine() {
                           (w.remaining_days ? ", about " + w.remaining_days + " days." : "."), "lead"));
   if ((plan.covered || []).length) box.appendChild(el("p", "Already covered: " + plan.covered.map(function (c) { return c.concept + " (" + c.status + ", from " + c.from + ")"; }).join("; "), "meta"));
   box.appendChild((plan.outstanding || []).length
-    ? table(["Priority", "Study", "Hours", "Why"], plan.outstanding.map(function (o) { return [String(o.priority), o.concept, o.estimated_hours === null ? "-" : String(o.estimated_hours), o.why]; }))
+    ? table(["Priority", "Study", "Hours", "Why"], plan.outstanding.map(function (o) { return [String(o.priority), o.concept, o.estimated_hours === null ? "-" : String(o.estimated_hours) + (o.hours_source === "estimated" ? " (estimate)" : ""), o.why]; }))
     : el("p", "Nothing outstanding: your profile and progress cover this paper's prerequisites.", "msg info"));
   fill("mine", box);
 }

@@ -17,9 +17,23 @@ def _priority(prerequisite):
             -prerequisite.dependent_mentions, prerequisite.concept)
 
 
+def _study_hours(paper):
+    """concept -> (hours, source): the hours the paper's own plan gives a step, else what the planner would give it, so this view, the plan and its schedule always state the same work."""
+    planned = {step.concept: (step.estimated_hours, getattr(step, "hours_source", "curated")) for step in getattr(paper, "learning_plan", None) or []}
+    needs = PrerequisiteLearningPlanner._needs()
+
+    def lookup(name):
+        if name not in planned:
+            planned[name] = PrerequisiteLearningPlanner._hours_and_source(name, needs)
+        return planned[name]
+
+    return lookup
+
+
 def build_plan(paper, sources=None):
-    """{"covered": [...], "outstanding": [...], "workload": {...}, "path": [...], "sources": {...}} for the paper as it stands now."""
-    hours = PrerequisiteLearningPlanner.STUDY_TIME
+    """{"covered": [...], "outstanding": [...], "workload": {...}, "path": [...], "sources": {...}} for the paper as it stands now. Each subject's `hours_source` says where its hours
+    come from: "curated", "resource" (its study link) or "estimated" (its depth in the prerequisite graph)."""
+    hours = _study_hours(paper)
     sources = {"known": list((sources or {}).get("known", [])), "studied": list((sources or {}).get("studied", []))}
     known = {m.concept for m in getattr(paper, "missing_prerequisites", []) if m.reason == KNOWN_REASON}
     studied = {item.concept for item in getattr(paper, "study_progress", []) if item.completed}
@@ -31,18 +45,18 @@ def build_plan(paper, sources=None):
     for name in sorted(known | (studied & set(recommended))):
         prerequisite = recommended.get(name)
         covered.append({"concept": name, "status": "known" if name in known else "studied", "from": origin.get(name, "this analysis"),
-                        "needed_by": [e["concept"] for e in prerequisite.evidence] if prerequisite else [], "estimated_hours": hours.get(name)})
+                        "needed_by": [e["concept"] for e in prerequisite.evidence] if prerequisite else [], "estimated_hours": hours(name)[0], "hours_source": hours(name)[1]})
 
     outstanding = []
     for number, prerequisite in enumerate(sorted((p for p in paper.prerequisites if p.concept in pending), key=_priority), start=1):
         outstanding.append({
             "priority": number, "concept": prerequisite.concept, "importance": prerequisite.importance, "evidence_strength": prerequisite.evidence_strength,
-            "needed_by": [e["concept"] for e in prerequisite.evidence], "estimated_hours": hours.get(prerequisite.concept),
+            "needed_by": [e["concept"] for e in prerequisite.evidence], "estimated_hours": hours(prerequisite.concept)[0], "hours_source": hours(prerequisite.concept)[1],
             "why": f"{prerequisite.reason}. {prerequisite.importance_reason} Evidence in the paper: {prerequisite.evidence_strength or 'not graded'}"
                    + (f" ({'; '.join(prerequisite.strength_reasons)})." if prerequisite.strength_reasons else "."),
         })
-    remaining = sum(item["estimated_hours"] or 0 for item in outstanding)
-    spent = lambda names: sum(hours.get(n, 0) for n in names)
+    remaining = sum(item["estimated_hours"] for item in outstanding)
+    spent = lambda names: sum(hours(n)[0] for n in names)
     time = getattr(paper, "study_time", None)
     return {
         "covered": covered, "outstanding": outstanding, "sources": sources,
