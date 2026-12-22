@@ -845,6 +845,8 @@ def assess(answer, passages, known_text=""):
         clash = clash or direction or _relation_clash(plain, plain_best) or None
         if clash and f" {' '.join(claim_list)} " in f" {' '.join(best_list)} ":
             clash = None  # the claim is a stretch of the passage sentence word for word: the opposite word stands in the rest of it, about something else
+        if clash and "/" in clash and _pair_of_facts(plain, plain_best, clash.split("/")):
+            clash = None  # "the encoder is frozen while the decoder is updated" states a fact about each member: a claim about one of them is checked against its own clause (23 Dec 2026)
         if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
@@ -1113,6 +1115,25 @@ def _stated_of(text, pattern):
             bearer = _bearer(text[:match.start()], match.start(), match.start())
         found.append(bearer)
     return found
+
+
+def _pair_of_facts(claim, best, pair):
+    """True when `best` names both members of an opposed pair in different clauses and the claim's member has a clause of its own there that shares the claim's other content terms ("... while the decoder weights are
+    updated" for "The decoder weights are updated during fine-tuning."). The claim's member is then a subject of the passage, not the opposite of what it says."""
+    words = re.findall(r"[a-z]+", best.lower())
+    mine = [w for w in pair if w in re.findall(r"[a-z]+", claim.lower())]
+    if len(mine) != 1 or not all(w in words for w in pair):
+        return False
+    other = next(w for w in pair if w != mine[0])
+    rest = _terms(claim) - _terms(mine[0]) - {mine[0]}
+    opposed = {w for a, b in ANTONYMS for w in (a, b)}
+    claim_words = re.findall(r"[a-z]+", claim.lower())
+    predicates = {w for w in claim_words if w != mine[0] and (w in opposed or any(a.search(w) or b.search(w) for a, b in _RELATION_PATTERNS))}  # what the claim says of its member
+    for clause in re.split(r"\b(?:while|whereas|but|and|whilst)\b|[,;]", best, flags=re.IGNORECASE):
+        found = re.findall(r"[a-z]+", clause.lower())
+        if mine[0] in found and other not in found and len(rest & _terms(clause)) >= min(2, len(rest)) and predicates <= set(found):
+            return True
+    return False
 
 
 def _state_clash(claim, best):
