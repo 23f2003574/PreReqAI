@@ -19,6 +19,7 @@ _FOUNDATION = ("introduction", "background", "preliminar", "notation", "motivati
 _NUMBERING = re.compile(r"^(?:\d+(?:\.\d+)*\.?|[ivx]+\.)\s*")
 MAX_ITEMS = 10
 WEIGHT_FOUNDATION, WEIGHT_INSTRUCTIONAL, WEIGHT_OTHER = 3.0, 2.0, 1.0
+WEIGHT_PLANNED = 4.0  # per prerequisite of the learner's plan that the citing sentences name: worth more than one Introduction citation (23 Dec 2026)
 
 
 def section_weight(title):
@@ -37,14 +38,19 @@ def identifiers(text):
     return (arxiv.group(1) if arxiv else None, doi.group(1).rstrip(".,;)") if doi else None)
 
 
-def build_reading_list(paper, limit=MAX_ITEMS):
+def build_reading_list(paper, limit=MAX_ITEMS, planned=None, known=()):
     """[{rank, reference_number, title, authors, year, reference, arxiv_id, doi, source, status, score, citations, sections, concepts, reason}]: the cited works
     most worth reading first, most important first (ties by more supported concepts, then reference number: the order is deterministic). `status` is "resolvable" (an
-    identifier is in the reference) or "unresolved". A paper without citations or references gives []."""
+    identifier is in the reference) or "unresolved". A paper without citations or references gives [].
+    `planned` (the prerequisites still in the learner's plan) and `known` (those the learner has studied or knows) make it the learner's list: a work whose citing sentences name a planned prerequisite gains
+    WEIGHT_PLANNED for each, and lists it under `prerequisites`; a known one gains nothing. With neither, the list is the paper's own, as before."""
+    known_set = {name.lower() for name in known or ()}
+    planned_names = [name for name in dict.fromkeys(planned or ()) if name.lower() not in known_set]
     references = {item.reference_number: item.raw_text for item in getattr(paper, "references", []) or []}
     related = {item.reference_number: item for item in getattr(paper, "related_papers", []) or []}
     registry = {c.name: c for c in ConceptRegistry().all()}
     detected = [c.name for c in getattr(paper, "concepts", []) or [] if c.name in registry]
+    detected += [name for name in planned_names if name in registry and name not in detected]  # a planned prerequisite the paper names without detecting it is still looked for
     cited: dict[str, Any] = {}  # reference number -> {"score", "count", "sections": {title: n}, "concepts": {name: n}}
     for citation in getattr(paper, "citations", []) or []:
         if citation.reference_number not in references:
@@ -59,6 +65,10 @@ def build_reading_list(paper, limit=MAX_ITEMS):
                 for name in detected:
                     if _pattern(registry[name]).search(sentence):
                         entry["concepts"][name] = entry["concepts"].get(name, 0) + 1
+    planned_set = set(planned_names)
+    for entry in cited.values():
+        entry["prerequisites"] = sorted(name for name in entry["concepts"] if name in planned_set)
+        entry["score"] += WEIGHT_PLANNED * len(entry["prerequisites"])
     ranked = sorted(cited.items(), key=lambda item: (-item[1]["score"], -len(item[1]["concepts"]), item[0]))
     result = []
     for rank, (number, entry) in enumerate(ranked[:limit], start=1):
@@ -71,8 +81,9 @@ def build_reading_list(paper, limit=MAX_ITEMS):
             "rank": rank, "reference_number": number, "title": (info.title if info and info.title and info.title != references[number] else None),
             "authors": list(info.authors) if info else [], "year": info.year if info else None, "reference": text[:400], "arxiv_id": arxiv_id, "doi": doi,
             "source": f"arXiv:{arxiv_id}" if arxiv_id else doi, "status": "resolvable" if (arxiv_id or doi) else "unresolved",
-            "score": entry["score"], "citations": entry["count"], "sections": entry["sections"], "concepts": concepts,
+            "score": entry["score"], "citations": entry["count"], "sections": entry["sections"], "concepts": concepts, "prerequisites": entry["prerequisites"],
             "reason": f"Cited {entry['count']} time{'s' if entry['count'] != 1 else ''} ({found})"
+                      + (f"; it is cited where the paper uses {', '.join(entry['prerequisites'][:4])}, which {'is' if len(entry['prerequisites']) == 1 else 'are'} in your plan" if entry["prerequisites"] else "")
                       + (f"; the citing sentences mention {', '.join(concepts[:4])}." if concepts else "; no detected concept is named in the citing sentences.")
                       + ("" if arxiv_id or doi else " No arXiv id or DOI is written in the reference, so it cannot be opened from here."),
         })

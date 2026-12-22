@@ -4,7 +4,11 @@ from backend.reading_list import build_reading_list
 
 
 def reading_list(session, limit=10):
-    return build_reading_list(session.paper, limit)
+    """The paper's reading list ranked for this learner: works cited beside a prerequisite still in the session's plan come first, and a subject marked studied no longer lifts a work (23 Dec 2026)."""
+    from backend import adaptive_plan, study_calendar
+
+    steps, _, studied = study_calendar.plan_inputs(adaptive_plan.session_report(session))
+    return build_reading_list(session.paper, limit, planned=[step.concept for step in steps], known=studied)
 
 
 def evidence(session, concept=None):
