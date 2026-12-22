@@ -86,7 +86,7 @@ def _numbered_item(paper, kind, number):
     caption = " ".join(str(getattr(item, "caption", "") or "").split()) if item else ""
     mentions = _mentions(paper, kind, number, caption)
     name = f"{_WORDS[kind]} {number}"
-    if caption:
+    if item is not None and caption:
         return Found(f"{name} is on page {item.page_number}. Its caption" + (" and what the paper says about it" if mentions else "") + ":",
                      [{"section": f"caption of {name}", "page_number": item.page_number, "sentence": caption}, *mentions])
     if mentions:
@@ -109,12 +109,12 @@ def _numbered_section(paper, number):
 
     paragraphs = _paragraphs(paper)
     titles = list(dict.fromkeys([str(s.title) for s in getattr(paper, "sections", None) or []] + [str(p.section_title) for p in paragraphs]))
-    numbered = {}
+    numbered: dict[str, str] = {}
     for title in titles:
         if _number_of(title):
             numbered.setdefault(_number_of(title).upper(), title)
-    title = numbered.get(number.upper())
-    if title is None:
+    title = numbered.get(number.upper(), "")
+    if not title:
         main = [t for n, t in numbered.items() if "." not in n]
         return Found(f"This paper has no section {number} that I can find, so I will not guess." + (f" Its numbered sections are: {'; '.join(main[:20])}." if main else " Its sections are not numbered."))
     passages = []
