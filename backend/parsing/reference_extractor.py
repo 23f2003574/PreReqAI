@@ -29,7 +29,11 @@ def dotted_references(content: str) -> list:
 # An unnumbered bibliography in author-year style ("Aida Amini, Saadia Gabriel, and Hannaneh Hajishirzi. 2019. MathQA: ..."). An entry is finished once it holds a year; a new entry
 # starts at a line that opens like a list of names (capitalised words, then a comma or "and") after a line that ends a sentence. Wrapped lines of one entry stay together.
 _YEAR = re.compile(r"\b(?:19|20)\d{2}[a-z]?\b")
-_NAME_START = re.compile(r"^[A-Z][\w'\u2019\-]*(?:\.|\s+[A-Z][\w'\u2019\-]*\.?){0,3},|^[A-Z][\w'\u2019\-]*(?:\s+[A-Z][\w'\u2019\-]*\.?){1,3}\s+and\s+[A-Z]")
+# A name may carry accented letters, including the separate accent marks some PDFs print ("Marasovi\u00b4c"). A single author or a group ("Yann LeCun. 1998.", "BIG-bench collaboration. 2021.")
+# has no comma or "and": it is a short run of words closed by the year, as every author-year entry is (23 Dec 2026: four Chain-of-Thought references each held two works).
+_NAME = r"[A-Z\u00C0-\u024F][\w'\u2019\-\u00B4\u00A8\u00B8\u02B0-\u02FF\u0300-\u036f`]*"
+_NAME_START = re.compile(rf"^{_NAME}(?:\.|\s+{_NAME}\.?){{0,3}},|^{_NAME}(?:\s+{_NAME}\.?){{1,3}}\s+and\s+[A-Z\u00C0-\u024F]"
+                         rf"|^(?!(?:In|Proceedings|Journal|Transactions|Advances|Findings|Volume|Pages|arXiv)\b)(?:{_NAME}|[A-Z][A-Za-z\-]*)(?:\s+(?:[A-Z]\.|{_NAME}|[a-z][\w\-]*)){{0,4}}\.\s+(?:19|20)\d{{2}}[a-z]?\.")
 MIN_ENTRIES = 5
 
 

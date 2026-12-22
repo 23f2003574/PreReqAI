@@ -54,7 +54,7 @@ def papers(tmp_path_factory):
 def test_real_bibliographies_lose_their_wrap_hyphens_and_regain_their_capitals(papers):
     titles = {(n, r.reference_number): r.title for n, p in papers.items() for r in p.related_papers}
     assert titles[("mixtral", 21)].startswith("GShard") and "conditional" in titles[("mixtral", 21)] and titles[("mixtral", 24)].startswith("BBQ")
-    assert titles[("gqa", 3)].startswith("PaLM") and "modeling" in titles[("gqa", 3)] and "transformer" in titles[("gqa", 22)] and "platform" in titles[("gqa", 24)]
+    assert titles[("gqa", 3)].startswith("PaLM") and "modeling" in titles[("gqa", 3)] and "transformer" in titles[("gqa", 23)] and "platform" in titles[("gqa", 26)]  # 23 Dec 2026: Rabe 2023 and one more single-author entry no longer merged into a neighbour
     assert any(r.title.startswith("JAX") for r in papers["gqa"].related_papers)
     people = {a for p in papers.values() for r in p.related_papers for a in r.authors}
     assert "Azalia Mirhoseini" in people
