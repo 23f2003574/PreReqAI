@@ -128,7 +128,7 @@ def get_session(session_id: str):
         "status": session.status,
 
         "plan_start": session.plan_start_date().isoformat(),
-        "study_progress": session.report.get("study_progress", []),
+        "study_progress": adaptive_plan.session_report(session).get("study_progress", []),  # a studied subject that assessed answers call back is shown as not complete
 
         "readiness": session.report.get("readiness"),
 

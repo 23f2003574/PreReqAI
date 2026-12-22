@@ -71,3 +71,26 @@ def test_a_subject_planned_again_can_be_put_back_and_adapted_again_from_the_page
     page.locator("#adPlan .card", has_text="Linear Algebra: 0 h to 0 h").get_by_role("button", name="Adapt this step again").click()
     page.wait_for_function("!document.querySelector('#adPlan').innerText.includes('changed back by you')")
     assert "Linear Algebra: 0 h to 12 h" in page.locator("#adPlan").inner_text()
+
+
+def test_a_studied_subject_that_answers_call_back_is_shown_as_planned_again(page):  # noqa: F811
+    analyse(page)
+    concept = page.evaluate("""async () => {
+      const sid = (await (await fetch('/api/session')).json()).sessions[0].session_id;
+      const name = (await (await fetch('/api/session/' + sid)).json()).study_progress[0].concept;
+      await fetch('/api/prerequisites/sessions/' + sid + '/studied?concept=' + encodeURIComponent(name), { method: 'POST' });
+      for (let i = 0; i < 6; i++) {
+        const q = await (await fetch('/api/session/' + sid + '/diagnostic/question?concept=' + encodeURIComponent(name))).json();
+        await new Promise(done => setTimeout(done, 3200));  // slower than the rapid-guess rule
+        const answer = await (await fetch('/api/session/' + sid + '/diagnostic/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question_id: q.question_id, choice: 0, confidence: 'high' }) })).json();
+        if (!answer.verdict.correct && i >= 2) {
+          const plan = await (await fetch('/api/session/' + sid + '/adaptive-plan')).json();
+          if (plan.adjustments.some(a => a.concept === name && a.action === 'reinstate')) break;
+        }
+      }
+      return name;
+    }""")
+    page.evaluate("adShowPlan()")
+    page.wait_for_selector("#adPlan .card:has-text('marked this studied')")
+    assert concept in page.locator("#adPlan .card", has_text="marked this studied").inner_text()

@@ -166,7 +166,7 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
     {today: date, deadline, daily_hours, weekdays, reserved (hours that spaced reviews take each day)}; with it the schedule before and after is checked against the deadline."""
     from backend import study_calendar
 
-    steps, importance, _ = study_calendar.plan_inputs(report)
+    steps, importance, studied = study_calendar.plan_inputs(report)
     evidence, overrides = evidence_from_attempts(attempts), overrides or {}
     for concept, found in profile_evidence(profile, now).items():  # this session's own assessed answers win when they show a problem or are enough to judge alone; the profile fills the rest
         if _keeps_profile_mastery(evidence.get(concept)):
@@ -212,6 +212,20 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
         adjustments.append({"concept": concept, "action": "reinstate", "original_hours": 0.0, "adjusted_hours": adjusted, "reason": f"you said you know this, but {reason}".replace("more time is planned", "it is planned again"),
                             "overridden": overridden, "evidence": dict(evidence[concept]), "can_override": True})
         plan.append({"concept": concept, "hours": adjusted, "original_hours": 0.0, "adapted": adjusted != 0.0, "importance": None, "reinstated": True})
+    planned_hours = {step["concept"]: step["estimated_hours"] for step in [*report.get("learning_plan", []), *report.get("math_plan", [])]}
+    for concept in studied:  # a subject the learner marked studied, whose assessed answers say it is not learnt, comes back as a step too (the studied mark itself is left alone)
+        if concept not in evidence or concept in {item["concept"] for item in plan}:
+            continue
+        action, _, reason = decide(concept, 0.0, evidence[concept])
+        if action != "remediate":
+            continue
+        hours = float(planned_hours.get(concept) or _known_hours(concept))
+        overridden = overrides.get(concept) == "reject"
+        adjusted = 0.0 if overridden else hours
+        remediation[concept] = [] if overridden else _remediation(evidence[concept]["missed"], evidence[concept])
+        adjustments.append({"concept": concept, "action": "reinstate", "original_hours": 0.0, "adjusted_hours": adjusted, "reason": f"you marked this studied, but {reason}".replace("more time is planned", "it is planned again"),
+                            "overridden": overridden, "evidence": dict(evidence[concept]), "can_override": True, "studied": True})
+        plan.append({"concept": concept, "hours": adjusted, "original_hours": 0.0, "adapted": adjusted != 0.0, "importance": importance.get(concept), "reinstated": True, "studied": True})
     reinstated = {item["concept"] for item in plan if item.get("reinstated")}
     failing = [a["concept"] for a in adjustments if a["action"] == "remediate" and not a["overridden"]] + [a["concept"] for a in adjustments if a["action"] == "reinstate" and not a["overridden"]]
     for dependent in failing:  # root cause: a subject the learner called known (so it was skipped), that the failing concept needs and that no assessed answers back up
@@ -343,6 +357,9 @@ def adapted_report(report, attempts, overrides=None, profile=None):
     found = {**report, "learning_plan": steps, "adapted_concepts": sorted(changed)}
     if report.get("math_plan"):
         found["math_plan"] = [adapt(step) for step in report["math_plan"]]
+    again = {item["concept"] for item in proposal["plan"] if item.get("studied") and item["adapted"]}
+    if again:  # a studied subject planned again is not complete in this view (calendar, plan text, progress); the learner's studied list is unchanged
+        found["study_progress"] = [{**item, "completed": False, "progress_percent": 0, "reinstated": True} if item["concept"] in again else item for item in report.get("study_progress", [])]
     return found
 
 
