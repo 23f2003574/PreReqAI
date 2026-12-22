@@ -145,6 +145,7 @@ class RuleBasedTutor(BaseTutor):
             ("prerequisites", lambda: self._concept_prerequisites_answer(paper, question)),
             ("symbol", lambda: self._symbol_answer(paper, question)),
             ("equation", lambda: self._equation_answer(paper, question)),
+            ("metadata", lambda: self._paper_metadata_answer(paper, question)),
             ("citation", lambda: self._citation_answer(paper, question)),
             ("section", lambda: self._section_answer(paper, question)),
             ("built_in", lambda: self._built_in_answer(paper, context, question)),
@@ -160,7 +161,7 @@ class RuleBasedTutor(BaseTutor):
         from .grounding import asks_for_paper_value, asks_of_a_named_entity, binds_entities, verified_passages
 
         why: list[str] = []
-        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation", "section", "symbol") else []  # the paper's own sentences that match the question, each verified against its page
+        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation", "metadata", "section", "symbol") else []  # the paper's own sentences that match the question, each verified against its page
         if source in ("built_in", "overview") and not grounded and asks_of_a_named_entity(asked):  # "What is the batch size for DPO?" of a paper that never says: not the definition of DPO (21 Dec 2026)
             answer = ""
         if source in ("built_in", "overview") and ("entity" in why or (not grounded and binds_entities(asked))):  # a value asked of a model the paper does not speak about ("How many experts does GPT-4 use?"): the concept's generic definition is not an answer to it
@@ -185,7 +186,7 @@ class RuleBasedTutor(BaseTutor):
         if extractive:  # the sections the quoted passages come from, after any the retriever already named
             sections += [p["section"] for p in passages if p["section"] and p["section"] not in sections]
 
-        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation", "section", "symbol") else [])
+        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation", "metadata", "section", "symbol") else [])
         return TutorResponse(
             citations=quoted,
             grounding="extractive" if extractive and quoted else ("evidence" if quoted else ""),
@@ -526,6 +527,49 @@ class RuleBasedTutor(BaseTutor):
 
         return ("Name the concept to explain, for example 'What is " + names[0] + "?', or ask with that concept as the topic. "
                 "Concepts in this paper: " + ", ".join(names) + ".")
+
+    @staticmethod
+    def _paper_metadata_answer(paper, question):
+        """Questions about the paper itself: its title, how many authors it has, where and when it was published and its arXiv identifier. Answered from the PDF's metadata and the paper's
+        first pages (a venue line such as '37th Conference on ... (NeurIPS 2023)' and the arXiv stamp), each cited; when neither states it, the answer says so. Never from passage search, which
+        could quote a dataset example (DPO's appendix has a Reddit post with a TITLE: line). "Who are the authors?" keeps its own route (_citation_answer)."""
+        text = question.strip()
+        kind = next((name for name, pattern in _METADATA_QUESTIONS if pattern.search(text)), None)
+        if kind is None:
+            return ""
+        metadata = getattr(paper, "metadata", None)
+        title = " ".join((getattr(metadata, "title", "") or "").split())
+        authors = [name.strip() for name in re.split(r",|\band\b", getattr(metadata, "author", "") or "") if name.strip()]
+        front = "\n".join(getattr(page, "text", "") or "" for page in (getattr(paper, "pages", None) or [])[:2])
+        venue = _VENUE_LINE.search(front)
+        stamp = _ARXIV_STAMP.search(front)
+        if kind == "title":
+            if not title:
+                return "The PDF's metadata gives no title, and I do not guess one from the text."
+            _cite("metadata~title", title, None, "PDF metadata")
+            return f"The paper's title is “{title}” (as given in the PDF's metadata)."
+        if kind == "count":
+            if not authors:
+                return "The PDF's metadata lists no authors, so I cannot count them; I do not guess them from the text."
+            _cite("metadata~authors", ", ".join(authors), None, "PDF metadata")
+            return f"The paper has {len(authors)} author{'s' if len(authors) != 1 else ''} in the PDF's metadata: {', '.join(authors)}."
+        if kind == "arxiv":
+            if not stamp:
+                return "The paper's first pages carry no arXiv identifier, so I will not guess one."
+            _cite("page~arxiv", stamp.group(0), stamp_page(paper, stamp.group(0)), "")
+            return f"Its arXiv identifier is {stamp.group('id')}{stamp.group('version') or ''} (the stamp on its first page: “{stamp.group(0)}”)."
+        parts = []
+        if venue:
+            _cite("page~venue", venue.group(0), stamp_page(paper, venue.group(0)), "")
+            parts.append(f"it states that it appeared at {venue.group('name').strip()} ({venue.group('short')} {venue.group('year')}): “{venue.group(0)}”")
+        if stamp and stamp.group("date"):
+            _cite("page~arxiv", stamp.group(0), stamp_page(paper, stamp.group(0)), "")
+            parts.append(f"its arXiv version {stamp.group('id')}{stamp.group('version') or ''} is dated {stamp.group('date')}")
+        if kind == "venue" and not venue:
+            return "The paper's first pages do not state a conference or journal" + (f"; {parts[0]}" if parts else "") + ", so I will not guess where it was published."
+        if not parts:
+            return "The paper's first pages state neither a venue nor a date, so I will not guess when it was published."
+        return "From the paper's first page: " + "; ".join(parts) + "."
 
     @staticmethod
     def _citation_answer(paper, question):
@@ -897,6 +941,23 @@ _SYMBOL_QUESTION = re.compile(r"^\s*(?:what|which)\s+(?:does|do|is|are)\s+(?:the
 _DEFINING_CUE = re.compile(r"\b(?:denote[sd]?|is\s+(?:the|a|an)|are\s+(?:the|a|an)|namely|called|refers?\s+to|stands?\s+for|where|let|define[sd]?)\b", re.IGNORECASE)
 _BRACKET_QUESTION = re.compile(r"^\W*(?:what(?:'s|\s+is|\s+are|\s+does)?|who\s+wrote|which\s+paper\s+is|explain|show(?:\s+me)?)?\s*(?:citation\s+|reference\s+|ref\.?\s+)?\[\s*(\d{1,3})\s*\]\W*(?:\s+(?:mean|refer\s+to|say))?\W*$", re.IGNORECASE)
 _REFERENCE_NUMBER = re.compile(r"\b(?:reference|ref\.?|citation|bibliography entry)\s*(?:number\s*|no\.?\s*|#\s*|\[)?\s*(\d{1,3})\b(?!\s*(?:policy|model))", re.IGNORECASE)
+_PAPER = r"(?:this|the)\s+(?:paper|article|work|study)|it"
+_METADATA_QUESTIONS = (
+    ("title", re.compile(rf"\b(?:what\s+is\s+the\s+(?:title|name)\s+of\s+(?:{_PAPER})|what\s+is\s+(?:{_PAPER})\s+(?:called|titled)|what(?:'s|\s+is)\s+(?:this|the)\s+paper'?s\s+(?:title|name)|^(?:the\s+)?title\s*\??$)", re.IGNORECASE)),
+    ("count", re.compile(rf"\bhow\s+many\s+(?:authors|people|researchers|writers)\b|\bnumber\s+of\s+authors\b", re.IGNORECASE)),
+    ("arxiv", re.compile(r"\barxiv\s+(?:id|identifier|number)\b", re.IGNORECASE)),
+    ("venue", re.compile(rf"\bwhere\s+(?:was|is)\s+(?:{_PAPER})\s+(?:published|presented|accepted|appear)|\b(?:which|what)\s+(?:venue|conference|journal|workshop)\b|\bpublished\s+(?:at|in)\s+(?:which|what)\b", re.IGNORECASE)),
+    ("date", re.compile(rf"\bwhen\s+(?:was|is)\s+(?:{_PAPER})\s+(?:published|released|written|presented|posted|accepted)|\b(?:which|what)\s+year\s+(?:was\s+)?(?:{_PAPER})\s+(?:published|released|written)|\bpublication\s+(?:date|year)\b", re.IGNORECASE)),
+)
+_VENUE_LINE = re.compile(r"(?P<name>(?:\d+(?:st|nd|rd|th)\s+)?(?:Annual\s+)?(?:Conference|Workshop|Symposium|Meeting)\s+(?:on|of)\s+[A-Z][^()\n]{3,120}?)\s*\((?P<short>[A-Z][A-Za-z\-]{1,15})\s+(?P<year>(?:19|20)\d\d)\)")
+_ARXIV_STAMP = re.compile(r"arXiv:(?P<id>\d{4}\.\d{4,5})(?P<version>v\d+)?(?:\s*\[[^\]\n]{1,20}\])?(?:\s+(?P<date>\d{1,2}\s+[A-Z][a-z]{2}\s+(?:19|20)\d\d))?")
+
+
+def stamp_page(paper, line):
+    """The number of the first page whose text holds `line`, or None."""
+    return next((getattr(page, "page_number", None) for page in getattr(paper, "pages", None) or [] if line in (getattr(page, "text", "") or "")), None)
+
+
 _AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
 _EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)
