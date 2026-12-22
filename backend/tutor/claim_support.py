@@ -28,8 +28,8 @@ ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("incr
             ("online", "offline"), ("maximize", "minimize"), ("maximizes", "minimizes"), ("maximized", "minimized"), ("maximising", "minimising"), ("maximizing", "minimizing"), ("maximised", "minimised"), ("maximise", "minimise"), ("maximises", "minimises"), ("positive", "negative"), ("closer", "further"),
             ("requires", "eliminates"), ("requires", "avoids"), ("requires", "removes"), ("supervised", "unsupervised"),
             ("encourages", "prevents"), ("encourage", "prevent"), ("encourages", "discourages"), ("cause", "correlated"), ("causes", "correlated"), ("caused", "correlated"),
-            # 21 Dec 2026: stability, adaptation, training origin and who wrote the data
-            ("stable", "unstable"), ("tuned", "frozen"), ("finetuned", "frozen"), ("written", "generated"), ("scratch", "pretrained"), ("scratch", "checkpoint"), ("deterministic", "stochastic"), ("synchronous", "asynchronous"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
+            # 21 Dec 2026: stability and timing (whether a thing is tuned or frozen, trained from scratch or pretrained, and who wrote it depends on which thing is meant: see _state_clash)
+            ("stable", "unstable"), ("deterministic", "stochastic"), ("synchronous", "asynchronous"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
 
 
 # Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
@@ -762,6 +762,10 @@ def assess(answer, passages, known_text=""):
         if opposites and not opposites[2]:
             fail("contradicted", f"{claim!r} says {opposites[0]} where the passage sentence {best!r} says {opposites[1]}")
             continue
+        state = _state_clash(plain, plain_best)
+        if state and _negated(plain) == _negated(plain_best):
+            fail("contradicted", f"{claim!r} says {state[0]} where the passage sentence {best!r} says {state[1]} of the same thing")
+            continue
         if _negated(plain) != _negated(plain_best) and not opposites and not _NEGATION.search(known_text[:0]) and not _frozen_restated(plain, plain_best):
             fail("contradicted", f"{claim!r} differs in polarity (negation) from the passage sentence {best!r}")
             continue
@@ -777,6 +781,8 @@ def assess(answer, passages, known_text=""):
         if direction and _clause_explains(plain, plain_best, (_UP | _DOWN) & set(claim_list), (_DOWN if _UP & set(claim_list) else _UP) - set(claim_list)):
             direction = ""  # the opposite direction word belongs to another clause of the passage sentence, which the claim does not restate
         clash = clash or direction or _relation_clash(plain, plain_best) or None
+        if clash and f" {' '.join(claim_list)} " in f" {' '.join(best_list)} ":
+            clash = None  # the claim is a stretch of the passage sentence word for word: the opposite word stands in the rest of it, about something else
         if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
@@ -979,7 +985,7 @@ def _clause_explains(claim, best, mine, theirs):
 
 
 _STOP_WORDS = frozenset("""the a an its their his her our your each every this that these those of on in for with without and or but to at by as from than via per when while where which who whom whose if because since is are was were be been being has have had
-can could may might must will would shall should do does did not no never it they we i you he she there here then thus so both all any some most only also over under between among during after before into through across within against about""".split())
+can could may might must will would shall should do does did not no never it they we i you he she there here then thus so both all any some most only also over under between among during after before into through across within against about scratch""".split())
 _BEARER_VERBS = frozenset("""produces produce gives give yields yield uses use performs perform outperforms outperform improves improve reaches reach achieves achieve learns learn provides provide acts act serves serve generalizes generalize predicts predict
 makes make requires require shows show remains remain stays stay keeps keep kept held trained initialized initialised obtained started starting becomes become became leads lead helps help reduces reduce increases increase lowers lower raises raise fails fail works work allows allow""".split())
 
@@ -1023,6 +1029,40 @@ def _prefix_opposites(word):
         return word[:-5] + "-based"
     match = _OPPOSITE_PREFIX.match(word)
     return "" if match is None or word in _NOT_OPPOSITES else (match.group("a") or match.group("b"))
+
+
+_STATES = (  # two states one thing cannot be in at once: (name, pattern) of each side
+    (("fine-tuned", re.compile(r"\b(?:fine-?\s?)?tuned\b", re.IGNORECASE)), ("frozen", re.compile(r"\bfrozen\b", re.IGNORECASE))),
+    (("trained from scratch", re.compile(r"\bfrom\s+scratch\b", re.IGNORECASE)), ("pretrained", re.compile(r"\bpre-?trained\b|\bfrom\s+(?:(?:a|an|the|its)\s+)?checkpoint\b", re.IGNORECASE))),
+)
+_HUMAN = r"(?:human|people|person|annotator|labell?er|crowd-?worker|contractor|volunteer|expert|author)s?"
+_MACHINE = r"(?:(?:language\s+)?model|LLM|LM|GPT-?\d*|policy|policies|machine|system|network|decoder|algorithm)s?"
+_MADE = r"(?:written|generated|authored|composed|produced|created)"
+_AUTHORSHIP = (("human", re.compile(rf"\b(?:{_HUMAN}|hand)[- ]{_MADE}\b|\b{_MADE}\s+(?:manually|by\s+(?:(?!and\b)[\w-]+\s+){{0,3}}?(?:{_HUMAN}|hand)\b)|\bmanually\s+{_MADE}\b", re.IGNORECASE)),
+               ("model", re.compile(rf"\b(?:{_MACHINE}|automatically|synthetically)[- ]{_MADE}\b|\b{_MADE}\s+(?:automatically|by\s+(?:(?!and\b)[\w-]+\s+){{0,3}}?{_MACHINE}\b)", re.IGNORECASE)))
+
+
+def _stated_of(text, pattern):
+    """[words of the thing described] for each place `text` says the state `pattern`. A stand-in ("the pretrained one") is the thing named last before it."""
+    found = []
+    for match in pattern.finditer(text):
+        bearer = _bearer(text, *match.span())
+        if bearer and bearer[-1] in ("one", "ones"):
+            bearer = _bearer(text[:match.start()], match.start(), match.start())
+        found.append(bearer)
+    return found
+
+
+def _state_clash(claim, best):
+    """(claimed, stated) when the claim gives a thing one of two states that exclude each other and the passage sentence gives the SAME thing the other: tuned against frozen, trained from scratch against pretrained, written by people
+    against generated by a model. The word alone opposes nothing: a frozen encoder does not make the model around it untuned, and "written by the model" is "generated by the model" (regression of 21 Dec 2026)."""
+    for sides in (*_STATES, _AUTHORSHIP):
+        for (mine, pattern), (theirs, opposite) in (sides, sides[::-1]):
+            for thing in _stated_of(claim, pattern):
+                if any(_same_bearer(thing, other) for other in _stated_of(best, opposite)) and not any(_same_bearer(thing, other) for other in _stated_of(best, pattern)) \
+                        and not any(_same_bearer(thing, other) for other in _stated_of(claim, opposite)):
+                    return (mine, theirs) if sides is not _AUTHORSHIP else (f"{mine}-written", f"{theirs}-written")
+    return None
 
 
 def _prefix_clash(claim, best):
