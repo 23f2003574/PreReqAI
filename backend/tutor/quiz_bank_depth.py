@@ -248,3 +248,40 @@ REMAINING_THIRD_ROWS = [
     ("Load Balancing Loss", "What does an auxiliary load-balancing loss prevent in a mixture of experts?", "A few experts receiving most tokens while the others are rarely used.", "Spreading tokens evenly keeps all experts trained and the hardware busy.", "Medium"),
     ("Rotary Position Embedding", "Which vectors does a rotary embedding rotate and which does it leave unchanged?", "It rotates the queries and keys by a position-dependent angle; the values are left as they are.", "Only the query-key dot product needs to depend on relative distance, so the values carry content alone.", "Hard"),
 ]
+
+
+# A Medium question for each concept whose questions were all Easy (23 Dec 2026): the mastery rule rightly does not accept Easy answers alone, so without these the concepts could never be
+# mastered. Written by an AI assistant like the rest of the bank and NOT reviewed by a person: each asks why or how, not a definition, and needs checking by a teacher.
+MEDIUM_ROWS = [
+    ("Positional Encoding", "Why do sinusoidal positional encodings make the relative position of two tokens easy for attention to use?",
+     "The encoding of position p + k is a fixed linear function of the encoding of p, so an offset between tokens shows up the same way wherever they are.",
+     "Each frequency pair rotates by an angle proportional to the offset, so a layer can learn to read distances rather than memorising absolute positions.", "Medium"),
+    ("Vision Transformer", "Why does a Vision Transformer usually need more training data than a convolutional network of similar size?",
+     "It has no built-in locality or translation equivariance, so those regularities of images must be learned from the data instead.",
+     "A convolution assumes nearby pixels matter together and shares weights across positions; self-attention over patches makes neither assumption.", "Medium"),
+    ("Convolutional Neural Network", "Why does a convolutional layer need far fewer parameters than a fully connected layer applied to the same image?",
+     "The same small filter is reused at every position, so the number of weights depends on the filter size and channels, not on the image size.",
+     "Weight sharing encodes the assumption that a useful local pattern is useful anywhere in the image.", "Medium"),
+    ("Embedding", "Why can the embeddings of two words that never appear together in training still end up close to each other?",
+     "Words used in similar contexts receive similar gradient updates, so they move towards similar vectors even without co-occurring.",
+     "Embeddings capture distributional similarity: what matters is sharing neighbours, not appearing side by side.", "Medium"),
+    ("Parameter-Efficient Fine-Tuning", "Why does LoRA train a low-rank product of two small matrices instead of the full weight update?",
+     "The change needed to adapt a pretrained layer is assumed to have low rank, so two thin matrices capture it with far fewer trainable parameters while the original weights stay frozen.",
+     "Fewer trainable parameters means less memory for gradients and optimiser state, and one frozen base model can serve many small adapters.", "Medium"),
+    ("Principal Component Analysis", "Why should features measured in different units be standardised before PCA?",
+     "PCA follows variance, so a feature with a large numeric scale would dominate the first components whether or not it is informative.",
+     "Standardising gives every feature unit variance, so the components reflect correlations between features rather than their units.", "Medium"),
+    ("K-Means Clustering", "Why does k-means work poorly on long, thin or nested clusters?",
+     "It assigns each point to the nearest centre by Euclidean distance, which assumes compact, roughly spherical clusters of similar size.",
+     "The boundaries between k-means clusters are straight lines halfway between centres, so curved or elongated shapes are cut apart.", "Medium"),
+    ("Retrieval-Augmented Generation", "Which failure of a language model does retrieval-augmented generation reduce, and which new failure does it introduce?",
+     "It grounds answers in retrieved documents, reducing outdated or invented facts, but the answer now depends on retrieval: a missed or wrong passage leads to a wrong answer.",
+     "Quality depends on both parts: the generator can only be as current and accurate as the passages the retriever finds.", "Medium"),
+    ("Self-Supervised Learning", "Why does self-supervised pretraining help when only a few labelled examples are available?",
+     "The model learns general representations from abundant unlabelled data through tasks built from the data itself, so the small labelled set only has to adapt them.",
+     "Labels are made from the input (a masked word, another view of an image), so pretraining needs no annotation and scales to huge datasets.", "Medium"),
+    ("Graphs", "For a large sparse graph, why is storing each node's list of neighbours usually preferred to a full node-by-node table?",
+     "It stores only the edges that exist, using memory proportional to the nodes plus the edges instead of the square of the number of nodes.",
+     "A sparse graph has far fewer edges than node pairs, so most cells of a matrix would hold zeros.", "Medium"),
+]
+

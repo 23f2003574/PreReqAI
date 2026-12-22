@@ -1008,10 +1008,10 @@ for _name, _items in _MORE_QUESTIONS.items():
 
 QUIZ_BANK.update(_EXPANSION_QUIZ)  # the modern ML concepts, each with two questions and an explanation (concepts/ml_expansion.py)
 
-from .quiz_bank_depth import ROWS as _DEPTH_ROWS, THIRD_ROWS as _THIRD_ROWS, REMAINING_THIRD_ROWS as _REMAINING_ROWS  # noqa: E402  (a second question for each concept that had only one; a third for the concepts of the real papers)
+from .quiz_bank_depth import ROWS as _DEPTH_ROWS, THIRD_ROWS as _THIRD_ROWS, REMAINING_THIRD_ROWS as _REMAINING_ROWS, MEDIUM_ROWS as _MEDIUM_ROWS  # noqa: E402  (a second question for each concept that had only one; a third for the concepts of the real papers)
 
-for _concept, _question, _answer, _explanation, _difficulty in [*_DEPTH_ROWS, *_THIRD_ROWS, *_REMAINING_ROWS]:
-    QUIZ_BANK[_concept].append({"question": _question, "answer": _answer, "difficulty": _difficulty})  # appended: the first question keeps its identifier
+for _concept, _question, _answer, _explanation, _difficulty in [*_DEPTH_ROWS, *_THIRD_ROWS, *_REMAINING_ROWS, *_MEDIUM_ROWS]:
+    (QUIZ_BANK if _concept in QUIZ_BANK else SUBJECT_QUIZ_BANK)[_concept].append({"question": _question, "answer": _answer, "difficulty": _difficulty})  # appended: the first question keeps its identifier
     QUIZ_EXPLANATIONS[(_concept, _question)] = _explanation
 
 
