@@ -1227,7 +1227,8 @@ async function adShowPlan() {
     if (a.can_override) {
       var undo = el("button", a.overridden ? "Adapt this step again" : "Keep my original hours", "small"); undo.type = "button";
       undo.addEventListener("click", async function () {
-        await fetch(adUrl("adaptive-plan/override"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ concept: a.concept, action: a.overridden ? "restore" : "reject" }) });
+        var r = await fetch(adUrl("adaptive-plan/override"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ concept: a.concept, action: a.overridden ? "restore" : "reject" }) });
+        if (!r.ok) { $("adMsg").textContent = failureText(await r.json(), r.status)[0]; return; }
         adShowPlan();
       });
       card.appendChild(undo);

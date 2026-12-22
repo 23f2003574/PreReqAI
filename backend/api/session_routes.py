@@ -517,9 +517,9 @@ def adaptive_override(session_id: str, body: AdaptiveOverride):
         return session_not_found(session_id)
     if body.action not in ("reject", "restore"):
         return failure_response(422, "adaptive_plan", f"action must be 'reject' or 'restore', not {body.action!r}.", hint="Send {\"concept\": ..., \"action\": \"reject\"}.")
-    if body.concept not in {step["concept"] for step in session.report.get("learning_plan", [])}:
-        return failure_response(404, "adaptive_plan", f"{body.concept!r} is not a step of this plan.", hint="Use a concept from the plan.")
     overrides = dict(session.report.get("adaptive_overrides", {}))
+    if body.concept not in adaptive_plan.overridable(session, overrides):
+        return failure_response(404, "adaptive_plan", f"{body.concept!r} is not a step of this plan.", hint="Use a concept from the plan or from its adaptive changes (GET /adaptive-plan).")
     if body.action == "reject":
         overrides[body.concept] = "reject"
     else:

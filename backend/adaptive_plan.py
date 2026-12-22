@@ -339,6 +339,14 @@ def adapted_report(report, attempts, overrides=None, profile=None):
     return found
 
 
+def overridable(session, overrides):
+    """Every concept whose adaptation the learner may reject or restore: the plan's own steps (its mathematics included), whatever the proposal as it stands offers to change back (subjects planned again are not
+    steps of the report), and those already overridden, so a choice can always be undone."""
+    report = session.report
+    offered = {a["concept"] for a in propose(report, getattr(session, "quiz_attempts", []) or [], overrides, None, profile_quiz(session))["adjustments"] if a["can_override"]}
+    return {step["concept"] for step in [*report.get("learning_plan", []), *report.get("math_plan", [])]} | offered | set(overrides)
+
+
 def session_report(session, adapted=True):
     """The session's report as the schedule should see it: adapted to its assessed answers and the learner's overrides unless `adapted` is False."""
     report = session.report

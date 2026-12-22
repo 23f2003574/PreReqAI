@@ -44,3 +44,30 @@ def test_a_plan_that_reads_cleanly_shows_no_confirmation_control(page):  # noqa:
     page.click("#adStart")
     page.wait_for_selector("#adPlan h3")
     assert page.locator("#adConfirm").count() == 0
+
+
+def test_a_subject_planned_again_can_be_put_back_and_adapted_again_from_the_page(page):  # noqa: F811
+    page.fill("#known", "Linear Algebra")
+    analyse(page)
+    answers = page.evaluate("""async () => {
+      const sid = (await (await fetch('/api/session')).json()).sessions[0].session_id, seen = [];
+      for (let i = 0; i < 6; i++) {
+        const q = await (await fetch('/api/session/' + sid + '/diagnostic/question?concept=Linear%20Algebra')).json();
+        await new Promise(done => setTimeout(done, 3200));  // slower than the rapid-guess rule
+        const send = choice => fetch('/api/session/' + sid + '/diagnostic/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question_id: q.question_id, choice: choice, confidence: 'high' }) });
+        const verdict = (await (await send(i % q.options.length)).json()).verdict;
+        seen.push(verdict.correct);
+        if (seen.filter(correct => !correct).length >= 3) break;
+      }
+      return seen;
+    }""")
+    assert answers.count(False) >= 2
+    page.evaluate("adShowPlan()")
+    card = page.locator("#adPlan .card", has_text="Linear Algebra: 0 h to")
+    card.get_by_role("button", name="Keep my original hours").click()
+    page.wait_for_selector("#adPlan .card:has-text('changed back by you')")
+    assert "Linear Algebra: 0 h to 0 h" in page.locator("#adPlan").inner_text() and page.locator("#adMsg").inner_text() == ""
+    page.locator("#adPlan .card", has_text="Linear Algebra: 0 h to 0 h").get_by_role("button", name="Adapt this step again").click()
+    page.wait_for_function("!document.querySelector('#adPlan').innerText.includes('changed back by you')")
+    assert "Linear Algebra: 0 h to 12 h" in page.locator("#adPlan").inner_text()
