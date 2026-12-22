@@ -8,7 +8,7 @@ from backend.tests.test_prereqai_refresh_forecast import _quiz
 
 pytestmark = pytest.mark.prereqai
 NOW = datetime(2026, 12, 20, 9, tzinfo=timezone.utc)
-CONCEPTS = ["Calculus", "Probability", "Softmax", "Backpropagation", "Gradient Descent", "Embedding", "Dropout", "Overfitting", "Regularization", "Beam Search"]
+CONCEPTS = ["Calculus", "Probability", "Softmax", "Backpropagation", "Gradient Descent", "Attention", "Dropout", "Overfitting", "Regularization", "Beam Search"]
 
 
 @pytest.fixture(autouse=True)

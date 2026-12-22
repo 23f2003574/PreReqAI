@@ -102,7 +102,7 @@ def test_self_graded_reviews_move_the_schedule_but_never_the_mastery_estimate(en
 
 
 def test_a_lapsed_concept_recovers_through_repeated_graded_reviews(env, monkeypatch):
-    _seed(env, 200)
+    _seed(env, 200, answers=9)  # two of the three questions are Easy ones, which count for less
     lapsed = _status(env)
     assert lapsed["status"] == "needs_refresh", lapsed
     start = spaced_review.now()
