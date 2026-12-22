@@ -257,7 +257,12 @@ def claims_of(answer):
     """The sentences of an answer that make a claim: not a question, and with at least MIN_TERMS content terms, or at least MIN_QUANTITY_TERMS when the sentence counts something (a short quantitative claim is
     specific enough to check) or names a value (a member of a closed family such as an optimizer, or an activation: "The optimizer is RMSprop." is a claim); a short sentence naming nothing stays too vague to judge."""
     return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?")
-            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence) or _names_a_value(sentence))))]
+            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence) or _names_a_value(sentence) or _states_a_ratio(sentence))))]
+
+
+def _states_a_ratio(sentence):
+    """Whether the sentence states a percentage or a multiple ("about 61%", "from 60% to 70%", "3x faster"): a short sentence that gives one is a claim the percentage rules can check (23 Dec 2026)."""
+    return any(q[0] == "ratio" for q, _ in _quantities(sentence))
 
 
 _IGNORED = frozenset({"ones", "one", "ones", "thing", "things", "something", "moving", "move", "moves"})  # stand-ins for a noun the sentence already named
@@ -777,7 +782,7 @@ def assess(answer, passages, known_text=""):
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
             fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
             continue
-        overlapping = [sentence for sentence in (s for passage in passages for s in split_sentences(" ".join(passage.split()))) if len(terms & _terms(sentence)) >= 3]
+        overlapping = [sentence for sentence in (s for passage in passages for s in split_sentences(" ".join(passage.split()))) if len(terms & _terms(sentence)) >= (min(3, len(terms)) if _states_a_ratio(claim) and len(terms) >= 2 else 3)]  # a short percentage claim ("The win rate is 61%.") shares all of its terms
         conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping if not _qualified_backed(claim, sentence)) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
         if not conflict:
             close = [sentence for sentence in every if len(terms & _terms(sentence)) >= min(2, len(terms))]  # "The learning rate is 3e-4." names two terms: enough to say which value the sentence states
