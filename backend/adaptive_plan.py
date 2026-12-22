@@ -64,6 +64,23 @@ def profile_evidence(quiz, now=None):
     return found
 
 
+def failed_evidence(quiz, now=None):
+    """{concept: evidence} for the concepts whose assessed answers in a learner profile call for more time by the same thresholds as a session's own answers (see decide), and that the learner has not recovered
+    from since (the knowledge probability is still below REMEDIATE_P). Self-reported answers, too few answers and mixed results change nothing. Marked "source": "profile"."""
+    from backend import learner_profile
+
+    found = {}
+    for item in learner_profile.mastery(quiz or {}, now):
+        if item.get("evidence") != "assessed" or item["status"] in ("mastered", "needs_refresh") or item["p_knows"] >= REMEDIATE_P:
+            continue
+        missed = [question for question, entry in (quiz or {}).items() if entry["concept"] == item["concept"] and entry.get("graded_correct", 0) < entry.get("graded_attempts", 0)]
+        evidence = {"graded": item["graded_attempts"], "correct": item["graded_correct"], "distinct_correct": min(item["questions"], item["graded_correct"]), "high_confidence_wrong": item["high_confidence_wrong"], "missed": missed,
+                    "p_mastery": item["p_mastery"], "p_knows": item["p_knows"], "mastery_low": item["mastery_low"], "mastery_high": item["mastery_high"], "p_mastered_ability": item["p_mastered_ability"], "mastered": False, "source": "profile"}
+        if decide(item["concept"], 0.0, evidence)[0] == "remediate":
+            found[item["concept"]] = evidence
+    return found
+
+
 def lapsed_evidence(quiz, now=None):
     """{concept: {"lapsed": True, ...}} for the concepts a learner profile's quiz history rates "needs_refresh": assessed mastery that the forgetting model has let lapse (see learner_profile.mastery). Marked "source": "profile"."""
     from backend import learner_profile
@@ -149,6 +166,10 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
         evidence.setdefault(concept, found)
     for concept, found in lapsed_evidence(profile, now).items():  # lapsed mastery: a short refresh, unless this session has assessed answers of its own
         evidence.setdefault(concept, found)
+    for concept, found in failed_evidence(profile, now).items():  # what earlier sessions' assessed answers show is still missing, for a new paper too
+        own = evidence.get(concept)  # (the profile already holds this session's answers too, so one or two of them do not hide the earlier failures)
+        if own is None or (own["graded"] < MIN_GRADED and decide(concept, 0.0, own)[0] == "keep"):
+            evidence[concept] = found
     adjustments, plan, remediation = [], [], {}
     for step in steps:
         action, factor, reason = decide(step.concept, step.estimated_hours, evidence.get(step.concept))
@@ -171,8 +192,8 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
             adjustments.append({"concept": step.concept, "action": action, "original_hours": original, "adjusted_hours": adjusted, "reason": reason, "overridden": overridden,
                                 "evidence": {k: v for k, v in evidence.get(step.concept, {}).items()}, "can_override": action != "keep"})
         plan.append({"concept": step.concept, "hours": adjusted, "original_hours": original, "adapted": adjusted != original, "importance": importance.get(step.concept)})
-    for concept in claimed_known(report):  # a subject the learner called known, whose assessed answers say otherwise, comes back as a step (the stored known list is left alone)
-        if concept in {s.concept for s in steps} or concept not in evidence or evidence[concept].get("source") == "profile":
+    for concept in claimed_known(report):  # a subject the learner called known, whose assessed answers (here or in the learner profile) say otherwise, comes back as a step (the stored known list is left alone)
+        if concept in {s.concept for s in steps} or concept not in evidence:
             continue
         action, _, reason = decide(concept, 0.0, evidence[concept])
         if action != "remediate":
