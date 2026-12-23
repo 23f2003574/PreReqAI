@@ -290,7 +290,7 @@ def bm25_search(paper, question, limit=5, expand=True):
 def _prose_positions(candidates):
     """For each indexed sentence, the position of the sentence returned in its place: itself for prose; for a caption title ("Figure 1: Mixture of Experts Layer.") the prose sentence after it in the same
     paragraph, which is what the caption says; None for a figure's own labels or a caption with nothing after it (24 Dec 2026)."""
-    shown = []
+    shown: list[int | None] = []
     for position, candidate in enumerate(candidates):
         if not figure_text(candidate[4]):
             shown.append(position)
