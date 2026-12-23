@@ -52,7 +52,7 @@ def test_no_concept_question_offers_another_questions_true_answer_as_a_wrong_opt
 
     report = misconception_reach.distractor_validity()
     assert report["questions"] > 300 and report["borrowed_true"] == 0 and report["nondeterministic"] == 0  # was 375 of 375 questions borrowing a keyed answer
-    assert report["without_misconception"] <= 27  # concepts with no record of their own: false statements of other concepts fill in, none is a diagnostic record
+    assert report["without_misconception"] <= 28  # concepts with no record of their own: false statements of other concepts fill in, none is a diagnostic record
     assert misconception_reach.evaluate()["share"] == 1.0  # every record is still reachable
 
 
@@ -60,8 +60,8 @@ def test_no_concept_question_offers_another_questions_true_answer_as_a_wrong_opt
 # question and 337 of 1,125 wrong options named a concept the question does not. They are now ranked by relationship and topic (see diagnostic._foreign_ranked).
 def test_wrong_options_stay_on_the_questions_topic():
     report = misconception_reach.distractor_relevance()
-    assert report["questions"] == 375 and report["wrong_options"] == 1125
-    assert report["foreign"] == report["foreign_floor"] == 426  # each concept has 2 records (9 have none) for 3 questions of 3 wrong options: no selection can need fewer foreign options
+    assert report["questions"] == 385 and report["wrong_options"] == 1155
+    assert report["foreign"] == report["foreign_floor"] == 438  # 438 since the 10 Medium questions of 23 Dec 2026; each concept has 2 records (9 have none) for 3 questions of 3 wrong options: no selection can need fewer foreign options
     assert report["foreign_topical"] >= 420  # was 151
     assert report["names_other_concept"] <= 150  # was 337
     assert report["topical_share"] >= 0.97  # was 0.737

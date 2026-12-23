@@ -29,7 +29,7 @@ def test_every_mathematical_subtopic_now_has_four_questions_with_an_explanation_
 
 def test_the_shortfall_is_reported_honestly_the_other_concepts_have_three_and_none_fewer():
     short = qv.shortfall()
-    assert all(not name.startswith("Math: ") for name in short) and set(short.values()) == {3} and len(short) == 125
+    assert all(not name.startswith("Math: ") for name in short) and set(short.values()) == {3} and len(short) == 115
     assert min(len(items) for items in ASKABLE.values()) >= qv.FLOOR
 
 

@@ -43,7 +43,7 @@ def test_a_real_regression_fails_the_gate_with_the_names_of_what_went_wrong(monk
     failed = [c for c in report["checks"] if not c["passed"]]
     assert not report["passed"] and any(c["group"] == "real_papers_provisional" and c["metric"] == "headings_f1" for c in failed)
     headings = check(report, "real_papers_provisional", "headings_f1")
-    assert headings["value"] < headings["threshold"] and "dpo" in headings["detail"] and "missed" in headings["detail"]  # the false negatives, by paper
+    assert headings["value"] < headings["threshold"] and "chain-of-thought" in headings["detail"] and "missed" in headings["detail"]  # the false negatives, by paper (DPO: its split section numbers are joined from the text since 23 Dec 2026, so it no longer needs typography)
     text = gate.render_gate(report)
     assert "REGRESSION GATE: FAILED" in text and "[FAIL]" in text and "what to look at:" in text and "thresholds.json" in text
 
