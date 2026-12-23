@@ -220,6 +220,31 @@ def subject_words(question):
     return words if len(words) <= 4 else []
 
 
+# A setting a question asks the value of: a word and the kind of quantity it names ("batch size", "learning rate", "context length", "weight decay", "window size"). Size, length, window and
+# len are one kind (papers write "context size of 32k" and "context_len 32768"); a sentence stating the value must name the setting itself, not only one of its two words.
+_SETTING_HEADS = {"size": "size", "sizes": "size", "length": "size", "lengths": "size", "len": "size", "window": "size", "rate": "rate", "rates": "rate", "decay": "decay", "dimension": "dim", "dim": "dim",
+                  "dimensions": "dim", "count": "count"}
+_SETTING_ASKED = re.compile(r"^\s*(?:what|which|how\s+(?:large|big|long))\b.*?\b(?P<mod>[a-z][a-z]+)[\s_-]+(?P<head>" + "|".join(sorted(_SETTING_HEADS, key=len, reverse=True)) + r")\b", re.IGNORECASE)
+_NOT_SETTING = frozenset("the a an is are was what which of this that its their our used use window".split())
+
+
+def asked_setting(question):
+    """(word, kind) of the setting a value question asks about ("What is the batch size?" -> ("batch", "size")), or None."""
+    found = _SETTING_ASKED.search(str(question or ""))
+    if not found or found.group("mod").lower() in _NOT_SETTING:
+        return None
+    return found.group("mod").lower(), _SETTING_HEADS[found.group("head").lower()]
+
+
+def names_setting(sentence, setting):
+    """True when `sentence` names the setting itself: its word directly followed by a word of the same kind, hyphenated, spaced, joined or with an underscore ("batch size", "batch-size",
+    "batchsize", "context_len", "context window"; "vocabulary size" in "vocab_size")."""
+    word, kind = setting
+    heads = [h for h, k in _SETTING_HEADS.items() if k == kind]
+    stem = re.escape(word[:5]) + r"[a-z]*" if len(word) > 5 else re.escape(word)  # "vocabulary size" is the table row "vocab_size"
+    return bool(re.search(rf"\b{stem}[\s_-]*(?:{'|'.join(heads)})\b", str(sentence), re.IGNORECASE))
+
+
 def _subject_terms(word):
     from backend import retrieval
 
@@ -390,6 +415,15 @@ def verified_passages(paper, question, limit=4, why=None):
             why.extend(["subject", "entity"])
         return []
     checked = bound
+    setting = asked_setting(question)
+    if checked and setting:  # "What is the batch size?": a sentence that states some other setting's value ("a context size of 32k") is not the answer (24 Dec 2026)
+        from backend.retrieval import states_a_value
+
+        checked = [passage for passage in checked if names_setting(passage["sentence"], setting) and states_a_value(passage["sentence"])]
+        if not checked:
+            if why is not None:
+                why.append("subject")
+            return []
     if checked and not _speaks_to(checked, question, frequency):
         if why is not None:
             why.append("subject")  # `why` tells the caller the paper does not speak to the question's subject, so no fallback search should quote it either
