@@ -251,6 +251,13 @@ def _review_schedule(session, today, cap, daily, minutes):
     return None if problem else schedule
 
 
+def _plan_start(session, today):
+    """The day the session's plan starts, as the calendar uses it: a start the learner set in the future is kept (nothing is scheduled before it); a start already reached is never after `today`,
+    so a calendar asked for an earlier day (the `today` parameter) still starts that day."""
+    begun = session.plan_start_date()
+    return begun if begun > datetime.now(timezone.utc).date() else min(begun, today)
+
+
 def _calendar(session_id, deadline, hours_per_day, weekdays, today, start, timezone_name, start_time, review_cap=10, adapted=True, minutes_per_review=1.5):
     """(session, calendar, timezone name, start time) for the calendar endpoints, or a failure response. Hours default to the session's own daily hours."""
     session = session_manager.get(session_id)
@@ -261,7 +268,7 @@ def _calendar(session_id, deadline, hours_per_day, weekdays, today, start, timez
         daily = parse_hours_per_day(hours_per_day if hours_per_day is not None else (report.get("study_time") or {}).get("daily_hours"))
         today_date = study_calendar.parse_date(today, "today") if today else datetime.now(timezone.utc).date()
         steps, importance, studied = study_calendar.plan_inputs(report)
-        begun = study_calendar.parse_date(start, "start") if start else min(session.plan_start_date(), today_date)  # the plan's own start unless the caller names one
+        begun = study_calendar.parse_date(start, "start") if start else _plan_start(session, today_date)  # the plan's own start unless the caller names one
         if not isinstance(minutes_per_review, (int, float)) or not 0.1 <= minutes_per_review <= 60:
             raise ValueError("minutes per review must be between 0.1 and 60")
         reviews = _review_schedule(session, today_date, review_cap, daily, minutes_per_review)
@@ -498,7 +505,7 @@ def adaptive_plan_view(session_id: str, deadline: str | None = None, hours_per_d
         if deadline:
             day = study_calendar.parse_date(today, "today") if today else datetime.now(timezone.utc).date()
             daily = parse_hours_per_day(hours_per_day if hours_per_day is not None else (session.report.get("study_time") or {}).get("daily_hours"))  # the session's own hours unless told
-            calendar = {"today": day, "deadline": study_calendar.parse_date(deadline, "deadline"), "daily_hours": daily}
+            calendar = {"today": max(day, _plan_start(session, day)), "deadline": study_calendar.parse_date(deadline, "deadline"), "daily_hours": daily}  # a plan that starts later is checked from its start
             reviews = _review_schedule(session, day, 10, daily, 1.5)  # the calendar's own defaults: the time reviews take is not free for study
             if reviews:
                 calendar["reserved"] = study_calendar.review_hours(reviews, 1.5)

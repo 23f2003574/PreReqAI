@@ -101,10 +101,9 @@ def build_calendar(steps, importance, daily_hours, today, weekdays=None, deadlin
     if not weekdays:
         raise CalendarError("choose at least one weekday to study on")
     start = start or today
-    if start > today:
-        raise CalendarError("the plan cannot start after today")
     if deadline is not None and deadline < today:
         raise CalendarError(f"the deadline {deadline.isoformat()} is before today ({today.isoformat()})")
+    actual_today, today = today, max(today, start)  # a plan that starts later is laid out from its start: no study day, and no missed session, before it
     remaining = sum(step.estimated_hours for step in steps)
     days, finish = _lay_out(steps, importance, daily_hours, weekdays, today, MAX_DAYS, reserved)
     moved = []
@@ -117,7 +116,7 @@ def build_calendar(steps, importance, daily_hours, today, weekdays=None, deadlin
                 later.setdefault(item["concept"], day["date"])
         moved = [{"date": day["date"], "concept": item["concept"], "hours": item["hours"], "moved_to": later.get(item["concept"])}
                  for day in original for item in day["items"] if item["concept"] not in finished]
-    result = {"today": today.isoformat(), "remaining_hours": round(remaining, 2), "daily_hours": daily_hours, "weekdays": [WEEKDAYS[i] for i in sorted(weekdays)],
+    result = {"today": actual_today.isoformat(), "first_day": today.isoformat(), "remaining_hours": round(remaining, 2), "daily_hours": daily_hours, "weekdays": [WEEKDAYS[i] for i in sorted(weekdays)],
               "studied": list(studied), "missed_sessions": moved, "days": days, "finish_date": finish.isoformat() if finish else None}
     if deadline is None or not remaining:
         result["feasibility"] = {"deadline": deadline.isoformat() if deadline else None, "status": "achievable",
