@@ -127,6 +127,24 @@ def _family_clash(claim, best):
     return None
 
 
+_SCHEDULE_DIRECTIONS = {"warm-up": re.compile(r"\bwarm(?:s|ed|ing)?[\s-]*up\b|\bwarmup\b|\bramp(?:s|ed|ing)?[\s-]*up\b", re.IGNORECASE),
+                        "decay": re.compile(r"(?<!weight\s)\bdecay(?:s|ed|ing)?\b|\banneal(?:s|ed|ing)?\b|\bcool(?:s|ed|ing)?[\s-]*down\b|\bcooldown\b", re.IGNORECASE)}
+_SCHEDULED = re.compile(r"\blearning\s+rates?\b|\bLR\b|\btemperature\b|\bKL\s+coefficient\b", re.IGNORECASE)
+
+
+def _schedule_clash(claim, best):
+    """('schedule direction', claimed, stated) when the claim says a setting is warmed up where the passage says the same setting is decayed, or the reverse (24 Dec 2026).
+    A passage naming both phases ("warmed up over 150 steps and then decayed", in one sentence or two) backs either, and a different setting (the temperature against the learning rate) is never compared."""
+    subject = _SCHEDULED.search(claim)
+    if not subject or not re.search(rf"\b{re.escape(subject.group(0))}\b", best, re.IGNORECASE):
+        return None
+    mine = [name for name, pattern in _SCHEDULE_DIRECTIONS.items() if pattern.search(claim)]
+    theirs = [name for name, pattern in _SCHEDULE_DIRECTIONS.items() if pattern.search(best)]
+    if len(mine) == 1 and len(theirs) == 1 and mine != theirs:
+        return "schedule direction", mine[0], theirs[0]
+    return None
+
+
 _DURATION_UNITS = {"second": 1, "sec": 1, "minute": 60, "min": 60, "hour": 3600, "hr": 3600, "day": 86400, "week": 604800, "month": 2629800, "year": 31557600}
 _DURATION: Any = None  # compiled on first use: it needs the number-word pattern defined further down
 _SPLITS = {"training": r"train(?:ing)?", "validation": r"validation|dev(?:elopment)?", "test": r"test"}
@@ -796,7 +814,7 @@ def assess(answer, passages, known_text=""):
         if any(_unit_clash(claim, s) or _split_clash(claim, s) for s in every if len(terms & _terms(s)) >= 1):
             fail("contradicted", f"{claim!r} gives a duration in a unit or a count for a dataset split that the passage states for something else")
             continue
-        family = next((clash for clash in (_family_clash(claim, s) for s in related) if clash), None)
+        family = next((clash for clash in (_family_clash(claim, s) for s in related) if clash), None) or (_schedule_clash(claim, " ".join(related)) if related else None)  # every related sentence at once: a later "then decayed" sentence is another phase
         if family:
             fail("contradicted", f"{claim!r} names {family[1]} as the {family[0]} where the passage names {family[2]}")
             continue
