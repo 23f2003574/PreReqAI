@@ -23,12 +23,15 @@ _DEFINITION = re.compile(r"\b(?:is|are|was|refers? to|denotes?|defined? as|is de
 _CAPTION = re.compile(r"^(?:fig(?:ure)?|table|algorithm|listing)\.?\s*\d+", re.I)
 
 
+_CAPTION_LABEL = re.compile(r"^(?:fig(?:ure)?|table|algorithm|listing)\.?\s*\d+[a-z]?\s*[:.|]", re.I)  # "Figure 8: ..." is a caption; "Figure 8 shows ..." is prose about it
+
+
 def figure_text(sentence):
     """True for text that belongs to a figure or table rather than the paper's prose: a caption ("Figure 8: ...", "Table 2: ..."; it is kept as its own evidence, see parsing/captions.py)
     or a figure's internal labels ("Standard Prompting Model Output Model Input", "540B Model Output 540B Model Output"): no ordinary lower-case word and no sentence ending, or the same
     word pairs repeated over and over. Such text answers "What does Figure N show?" only; it is never quoted as what a section says."""
     text = " ".join(str(sentence).split())
-    if _CAPTION.match(text):
+    if _CAPTION_LABEL.match(text):
         return True
     words = re.findall(r"[A-Za-z][A-Za-z\-']*", text)
     if not words:

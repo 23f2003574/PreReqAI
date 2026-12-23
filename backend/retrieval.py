@@ -71,7 +71,7 @@ def _index(paper):
     cached = held[1] if held is not None and held[0]() is paper else None
     if cached is not None and cached["marker"] == marker:
         return cached
-    candidates = [c for c in quotable_sentences(paper) if not figure_text(c[4])]  # prose only: captions and a figure's own labels are not passages (captions answer "What does Figure N show?")
+    candidates = quotable_sentences(paper)  # every sentence is indexed, so the term statistics stay the paper's own; captions and figure labels are only never returned (see "prose")
     docs = [_tokens(sentence) for _, _, _, _, sentence, _ in candidates]
     sets = [set(doc) for doc in docs]
     frequency: dict[str, Any] = {}
@@ -84,7 +84,7 @@ def _index(paper):
         if row.get("kind") == "table_row" and len(row.get("cells", [])) == 2:
             for term in set(_tokens(row_words(row["row_label"]))):
                 frequency.setdefault(term, 1)
-    built = {"marker": marker, "local": _local_terms([c[4] for c in candidates]), "symbols": _symbol_terms([c[4] for c in candidates], frequency), "candidates": candidates, "docs": docs, "sets": sets, "frequency": frequency, "average": (sum(len(d) for d in docs) / len(docs)) if docs else 1.0}
+    built = {"marker": marker, "local": _local_terms([c[4] for c in candidates]), "symbols": _symbol_terms([c[4] for c in candidates], frequency), "candidates": candidates, "prose": _prose_positions(candidates), "docs": docs, "sets": sets, "frequency": frequency, "average": (sum(len(d) for d in docs) / len(docs)) if docs else 1.0}
     built["average"] = built["average"] or 1.0
     try:
         _INDEXES[id(paper)] = (weakref.ref(paper), built)
@@ -241,7 +241,11 @@ def bm25_search(paper, question, limit=5, expand=True):
 
     def rank(extra):
         scored = []
-        for position, (doc, terms, (_, _, _, section, sentence, number)) in enumerate(zip(docs, sets, candidates)):
+        for position, (doc, terms, candidate) in enumerate(zip(docs, sets, candidates)):
+            shown = index["prose"][position]  # prose only: a caption title stands for the caption sentence after it; a figure's own labels are no passage
+            if shown is None:
+                continue
+            _, _, _, section, sentence, number = candidates[shown]
             matched = [term for term in query if term in terms]
             counted = expand and numeric and (any(_stem_word(word) in query for word in (_COUNTED_UNIT if quantity else _COUNTED).findall(sentence))
                                                or any(_stem_word(_GREEK_NAMES.get(word, word)) in query or _stem_word(_GREEK_NAMES.get(word, word)) in weights for word in _VALUED.findall(sentence)))  # a value given to a word the question uses or a synonym of it ("KL coefficient" and "β = 0.1")
@@ -277,8 +281,23 @@ def bm25_search(paper, question, limit=5, expand=True):
     scored.sort(key=lambda item: item[:2])
     best = -scored[0][0]
     names = [c.name for c in getattr(paper, "concepts", []) or []]
+    unique = list({passage_id(item[2], item[3]): item for item in reversed(scored)}.values())[::-1]  # a caption title and the sentence it stands for: the better score once
+    unique.sort(key=lambda item: item[:2])
     return [{"passage_id": passage_id(section, sentence), "sentence": sentence, "page_number": number, "section": section, "concepts": named_concepts(names, sentence)}
-            for score, _, section, sentence, number in scored[:limit] if -score >= MIN_RELATIVE * best]
+            for score, _, section, sentence, number in unique[:limit] if -score >= MIN_RELATIVE * best]
+
+
+def _prose_positions(candidates):
+    """For each indexed sentence, the position of the sentence returned in its place: itself for prose; for a caption title ("Figure 1: Mixture of Experts Layer.") the prose sentence after it in the same
+    paragraph, which is what the caption says; None for a figure's own labels or a caption with nothing after it (24 Dec 2026)."""
+    shown = []
+    for position, candidate in enumerate(candidates):
+        if not figure_text(candidate[4]):
+            shown.append(position)
+            continue
+        after = candidates[position + 1] if position + 1 < len(candidates) else None
+        shown.append(position + 1 if after is not None and after[:2] == candidate[:2] and not figure_text(after[4]) else None)
+    return shown
 
 
 CONTEXT_TOP = 2  # the best passages whose next sentence is offered as context
@@ -290,7 +309,7 @@ def _with_context(paper, found, limit):
     from backend.tutor.grounding import named_concepts
 
     candidates = [c for c in quotable_sentences(paper) if not figure_text(c[4])]
-    position = {passage_id(c[3], c[4]): i for i, c in enumerate(candidates)}
+    position = {passage_id(c[3], c[4]): i for i, c in enumerate(candidates)}  # prose neighbours only
     names = [c.name for c in getattr(paper, "concepts", []) or []]
     result, seen = list(found), {p["passage_id"] for p in found}
     for passage in found[:CONTEXT_TOP]:

@@ -75,7 +75,7 @@ def search_evidence(paper, question, limit=MAX_SEARCH):
     registry = {c.name: c for c in ConceptRegistry().all()}
     named = [name for name, concept in registry.items() if _pattern(concept).search(question)]
     query = {_stem(term) for term in [*_terms(question), *_acronyms(question)]}
-    candidates = [c for c in quotable_sentences(paper) if not figure_text(c[4])]  # prose only (see evidence.figure_text)
+    candidates = quotable_sentences(paper)  # every sentence counts for the term statistics; captions and figure labels are only never returned (below)
     bags = [_bag(sentence) for _, _, _, _, sentence, _ in candidates]
     total = len(bags)
     for name in named:
@@ -91,7 +91,7 @@ def search_evidence(paper, question, limit=MAX_SEARCH):
     numeric = bool(_NUMERIC_QUESTION.search(question))
     whole, scored = sum(weight.values()), []
     for index, ((_, _, _, section, sentence, number), bag) in enumerate(zip(candidates, bags)):
-        if not answerable_section(section):
+        if not answerable_section(section) or figure_text(sentence):  # prose only (see evidence.figure_text)
             continue
         matched = query & bag
         coverage = sum(weight[term] for term in matched) / whole
@@ -224,8 +224,8 @@ def subject_words(question):
 # len are one kind (papers write "context size of 32k" and "context_len 32768"); a sentence stating the value must name the setting itself, not only one of its two words.
 _SETTING_HEADS = {"size": "size", "sizes": "size", "length": "size", "lengths": "size", "len": "size", "window": "size", "rate": "rate", "rates": "rate", "decay": "decay", "dimension": "dim", "dim": "dim",
                   "dimensions": "dim", "count": "count"}
-_SETTING_ASKED = re.compile(r"^\s*(?:what|which|how\s+(?:large|big|long))\b.*?\b(?P<mod>[a-z][a-z]+)[\s_-]+(?P<head>" + "|".join(sorted(_SETTING_HEADS, key=len, reverse=True)) + r")\b", re.IGNORECASE)
-_NOT_SETTING = frozenset("the a an is are was what which of this that its their our used use window".split())
+_SETTING_ASKED = re.compile(r"^\s*(?:what|which|how\s+(?:large|big|long))\b.*\b(?P<mod>[a-z][a-z]+)[\s_-]+(?P<head>" + "|".join(sorted(_SETTING_HEADS, key=len, reverse=True)) + r")\b", re.IGNORECASE)
+_NOT_SETTING = frozenset("the a an is are was what which of this that its their our used use".split())  # the last pair counts: "sliding window size" asks for the window size
 
 
 def asked_setting(question):
