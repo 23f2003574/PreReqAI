@@ -366,7 +366,25 @@ def adapted_report(report, attempts, overrides=None, profile=None):
     again = {item["concept"] for item in proposal["plan"] if item.get("studied") and item["adapted"]}
     if again:  # a studied subject planned again is not complete in this view (calendar, plan text, progress); the learner's studied list is unchanged
         found["study_progress"] = [{**item, "completed": False, "progress_percent": 0, "reinstated": True} if item["concept"] in again else item for item in report.get("study_progress", [])]
+    if report.get("study_time"):  # the hours, days and day-by-day schedule of the adapted plan, so the page, the plan file and the calendar give one figure
+        found["study_time"] = adapted_study_time(found, report["study_time"])
     return found
+
+
+def adapted_study_time(report, stored):
+    """`stored` (a report's study_time) recomputed from the adapted report's own steps, exactly the steps the calendar schedules (study_calendar.plan_inputs): total, remaining and completed hours,
+    the days and the day-by-day schedule at the learner's daily hours. `unadapted_hours` keeps the plan's figure before the assessed answers changed it."""
+    from backend import study_calendar
+    from backend.prerequisites.study_time_estimator import build_schedule
+
+    remaining, importance, _ = study_calendar.plan_inputs(report)
+    planned = study_calendar.planned_steps(report)
+    daily = stored.get("daily_hours") or 3.0
+    schedule = build_schedule(remaining, daily, importance)
+    total, left = round(sum(s.estimated_hours for s in planned), 2), round(sum(s.estimated_hours for s in remaining), 2)
+    return {**stored, "total_hours": total, "remaining_hours": left, "completed_hours": round(total - left, 2), "recommended_days": len(schedule),
+            "hours_per_day": round(left / len(schedule), 1) if schedule else 0.0, "schedule": schedule,
+            "step_hours": [{"concept": s.concept, "hours": s.estimated_hours} for s in planned], "unadapted_hours": stored.get("total_hours"), "adapted": True}
 
 
 def overridable(session, overrides):

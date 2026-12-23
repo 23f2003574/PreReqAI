@@ -94,3 +94,6 @@ def test_a_studied_subject_that_answers_call_back_is_shown_as_planned_again(page
     page.evaluate("adShowPlan()")
     page.wait_for_selector("#adPlan .card:has-text('marked this studied')")
     assert concept in page.locator("#adPlan .card", has_text="marked this studied").inner_text()
+    # 24 Dec 2026: the page's preparation figure follows the adapted plan (the hours the calendar and the plan file give), not the plan before the answers
+    after = page.evaluate("async () => { const sid = (await (await fetch('/api/session')).json()).sessions[0].session_id; return (await (await fetch('/api/session/' + sid + '/adaptive-plan')).json()).hours_after; }")
+    page.wait_for_function("h => document.querySelector('#meta').innerText.includes(h + ' h left')", arg=after)

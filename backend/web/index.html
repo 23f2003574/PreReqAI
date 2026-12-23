@@ -1202,6 +1202,8 @@ async function adStart() {
 async function adShowPlan() {
   var response = await fetch(adUrl("adaptive-plan")), body = await response.json(), box = el("div");
   if (!response.ok) { fill("adPlan", el("p", body.detail || "The adapted plan is not available.", "msg error")); return; }
+  fetch("/api/session/" + encodeURIComponent(state.sid)).then(function (r) { return r.ok ? r.json() : null; })  // the preparation hours and day-by-day schedule follow the adapted plan too
+    .then(function (view) { if (view && view.study_time) { state.studyTime = view.study_time; renderMeta(); } }).catch(function () {});
   box.appendChild(el("h3", "Your plan: " + body.hours_before + " h planned, " + body.hours_after + " h after adapting"));
   if (body.guard_adaptation) {  // the extraction is unreliable: the plan follows the answers only once the learner allows it, and the learner can withdraw that (POST /adaptive-plan/confirm)
     var gate = el("div", null, "card"), allowed = !!body.adaptation_confirmed;

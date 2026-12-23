@@ -119,6 +119,7 @@ def get_session(session_id: str):
 
         return session_not_found(session_id)
 
+    adapted = adaptive_plan.session_report(session)
     return {
 
         "session_id": session.session_id,
@@ -128,13 +129,13 @@ def get_session(session_id: str):
         "status": session.status,
 
         "plan_start": session.plan_start_date().isoformat(),
-        "study_progress": adaptive_plan.session_report(session).get("study_progress", []),  # a studied subject that assessed answers call back is shown as not complete
+        "study_progress": adapted.get("study_progress", []),  # a studied subject that assessed answers call back is shown as not complete
 
         "readiness": session.report.get("readiness"),
 
         "next_resources": _next_resources(session.report),
 
-        "study_time": session.report.get("study_time"),
+        "study_time": adapted.get("study_time"),  # the adapted plan's hours and days, as the calendar and the plan file give them
 
         "quiz_progress": quiz_session.progress(session),
 
@@ -146,7 +147,7 @@ def get_session(session_id: str):
 
         "prerequisite_tree": session.report.get("prerequisite_tree", []),
         "study_paths": build_paths(session.paper),
-        **({"personalised_plan": build_plan(session.paper, session.report["personalised_plan"]["sources"])} if session.report.get("personalised_plan") else {}),  # built from the session's current progress, so it follows studied and known concepts
+        **({"personalised_plan": _adapted_workload(build_plan(session.paper, session.report["personalised_plan"]["sources"]), adapted, session.report)} if session.report.get("personalised_plan") else {}),  # built from the session's current progress, so it follows studied and known concepts
 
         "active_concept": session.active_concept,
 
@@ -208,6 +209,16 @@ def concept_evidence(session_id: str, concept: str | None = None):
     if session is None:
         return session_not_found(session_id)
     return success_body("Concept Evidence", "evidence", session_id=session_id, evidence=learning_services.evidence(session, concept))
+
+
+def _adapted_workload(plan, adapted, report):
+    """The personalised plan with its remaining hours and days taken from the adapted plan (see adaptive_plan.adapted_study_time) when the learner's assessed answers changed it."""
+    if adapted is report or not adapted.get("study_time"):
+        return plan
+    workload = plan["workload"]
+    plan["workload"] = {**workload, "unadapted_remaining_hours": workload["remaining_hours"], "remaining_hours": adapted["study_time"]["remaining_hours"],
+                        "remaining_days": adapted["study_time"]["recommended_days"]}
+    return plan
 
 
 @router.post("/{session_id}/plan-start")
