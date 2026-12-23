@@ -104,6 +104,7 @@ def build_curriculum(sessions, profile=None, today=None, deadline=None, hours_pe
             why.append("nothing is left to study for it: you can read it now")
         papers.append({"position": position, "session_id": pick["session_id"], "title": pick["title"], "new_prerequisites": [step.concept for step in new],
                        "shared_prerequisites": shared, "cites": [link["cited_title"] for link in needs.get(pick["session_id"], [])], "extra_hours": round(sum(step.estimated_hours for step in new), 2), "reason": "; ".join(why) + "."})
+    order = _foundations_first(order, papers)
     combined = round(sum(step.estimated_hours for step in order), 2)
     after_mastery = round(sum(step.estimated_hours for view in views for step in view["remaining"]), 2)  # each paper's own plan, less what you know, before sharing
     result = {
@@ -122,4 +123,45 @@ def build_curriculum(sessions, profile=None, today=None, deadline=None, hours_pe
     }
     if today is not None:
         result["calendar"] = study_calendar.build_calendar(order, {}, hours_per_day, today, weekdays, deadline)
+    return result
+
+
+def _foundations_first(order, papers):
+    """`order` with every step placed after the subjects it needs (adaptive_plan._upstream: the prerequisite rules and SUBJECT_NEEDS that each paper's own order follows). The paper order
+    is kept; a subject a later paper brings that an earlier paper's step needs is moved up to just before the first step that needs it, into that paper's part, and the papers'
+    `new_prerequisites`, `extra_hours` and `reason` say so. Each paper's own order already satisfies the graph, so only steps of different papers move."""
+    from backend.adaptive_plan import _upstream
+
+    names = {step.concept for step in order}
+    needs = {step.concept: [n for n in _upstream(step.concept) if n in names] for step in order}
+    by_name = {step.concept: step for step in order}
+    owner = {concept: paper["position"] for paper in papers for concept in paper["new_prerequisites"]}
+    result: list = []
+    placed: set = set()
+    moved: list = []
+
+    def place(step, dependent=None):
+        if step.concept in placed:
+            return
+        placed.add(step.concept)  # (a cycle in the rules cannot recurse forever)
+        for name in sorted(needs[step.concept], key=[s.concept for s in order].index):
+            if name not in placed:
+                place(by_name[name], step.concept)
+        if dependent is not None and owner.get(step.concept) != owner.get(dependent):
+            moved.append((step.concept, dependent))
+        result.append(step)
+
+    for step in order:
+        place(step)
+    for concept, dependent in moved:
+        source, target = papers[owner[concept] - 1], papers[owner[dependent] - 1]
+        hours = by_name[concept].estimated_hours
+        source["new_prerequisites"].remove(concept)
+        source["extra_hours"] = round(source["extra_hours"] - hours, 2)
+        source["reason"] = source["reason"].rstrip(".") + f"; {concept} is studied earlier, with paper {target['position']}, because {dependent} needs it."
+        at = target["new_prerequisites"].index(dependent) if dependent in target["new_prerequisites"] else len(target["new_prerequisites"])
+        target["new_prerequisites"].insert(at, concept)
+        target["extra_hours"] = round(target["extra_hours"] + hours, 2)
+        target["reason"] = target["reason"].rstrip(".") + f"; {concept} (from paper {source['position']}) is studied here first, because {dependent} needs it."
+        owner[concept] = target["position"]
     return result
