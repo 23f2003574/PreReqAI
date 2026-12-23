@@ -305,6 +305,10 @@ def number_value(text):
     return None if match is None else _value(match)
 
 
+class Kilo(float):
+    """A k-suffixed value (24 Dec 2026): "32k" is written for 32,000 and for 32,768 alike, so it stands for anything from n x 1000 to n x 1024 (see _interval and same_number)."""
+
+
 def _value(match):
     if match.group("d") is not None:
         value = float(match.group("d").replace(",", ""))
@@ -313,6 +317,8 @@ def _value(match):
             if suffix not in _SUFFIXES or _NAMED_BEFORE.search(match.string[:match.start()]):
                 return None
             value *= _SUFFIXES[suffix]
+            if suffix in "kK" and not scale:
+                return Kilo(value)
         if scale:
             value *= _SCALES[scale]
         return value
@@ -499,11 +505,28 @@ def _quantities(sentence):
     return found
 
 
+_KIBI = 1.024
+
+
+def _kilo(match):
+    return isinstance(_value(match), Kilo)
+
+
+def same_number(value, kilo, stated):
+    """Whether a written value names a stated one: exactly, or for a k-suffixed value anywhere from n x 1000 to n x 1024 (32k names 32,768; 8k does not)."""
+    if kilo:
+        return value * (1 - 1e-9) <= stated <= value * _KIBI * (1 + 1e-9)
+    return abs(value - stated) <= abs(stated) * 1e-9
+
+
 def _stated_values(text):
     """The values of the numbers `text` states, however written (digits, separators, words, scale words or suffixes): a claim that writes one of them differently still names it."""
     values: set[float] = set()
     for sentence in split_sentences(" ".join(str(text).split())):
-        values.update(value for value in (_value(m) for m in _NUMBER.finditer(sentence)) if value is not None)
+        for match in _NUMBER.finditer(sentence):
+            value = _value(match)
+            if value is not None:
+                values.update((value, value * _KIBI) if _kilo(match) else (value,))  # a stated 32k names 32,000 or 32,768
     return values
 
 
@@ -513,6 +536,8 @@ _INF = float("inf")
 def _interval(value, relation, approximate=False):
     """(low, low included, high, high included): the values a quantity allows. 'more than 8' is (8, inf), 'at most 8' is (-inf, 8], '8' is [8, 8] and 'about 8' is [6.8, 9.2]. The relation words are read with
     'no more than' and 'no fewer than' before 'more than' and 'fewer than' (see _quantities)."""
+    if relation == "eq" and isinstance(value, Kilo):
+        return (value, True, value * _KIBI, True)
     if relation == "eq":
         tolerance = abs(value) * 0.15 if approximate else 0.0  # 'about 8' allows 15% either way; a plain 8 is 8
         return (value - tolerance, True, value + tolerance, True)
@@ -537,7 +562,7 @@ def compare_quantities(claimed, stated):
     """'supports' when every value the stated quantity allows satisfies the claim (a passage's 'at least 8' supports 'more than 4'; '12' supports 'more than 8'), 'contradicts' when none does ('more than 8' against
     a claimed 4), else 'open' (the passage neither confirms nor rules the claim out: 'at most 8' against a claimed 6). Each is (value, relation, approximate); a stated value is taken as written, even with 'about'."""
     claim = _interval(*claimed)
-    passage = (stated[0], True, stated[0], True) if stated[1] == "eq" else _interval(stated[0], stated[1])  # a stated value is a point
+    passage = (stated[0], True, stated[0], True) if stated[1] == "eq" and not isinstance(stated[0], Kilo) else _interval(stated[0], stated[1])  # a stated value is a point; a stated 32k is the span 32,000-32,768
     if _within(passage, claim):
         return "supports"
     return "contradicts" if _apart(passage, claim) else "open"
@@ -808,7 +833,7 @@ def assess(answer, passages, known_text=""):
             fail(bound[0], f"{claim!r}: {bound[1]}")
             continue
         stated = _stated_values(support + " " + known_text)
-        restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(abs(_value(m) - v) <= abs(v) * 1e-9 for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
+        restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(same_number(_value(m), _kilo(m), v) for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
         known_scientific = _scientific(support + " " + known_text) | _decimals(support + " " + known_text)
         restated += [m.span() for m in _SCIENTIFIC.finditer(claim) if _scientific(m.group(0)) <= known_scientific]  # 3e-4 is not a name when the passage states 3e-4 or 3 x 10^-4 (19 Dec 2026)
         restated += [span for span, _ in _phrase_spans(claim)] + held  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
