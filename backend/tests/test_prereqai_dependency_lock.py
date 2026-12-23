@@ -80,7 +80,7 @@ def test_an_accepted_advisory_passes_only_until_a_fixed_version_exists_and_cover
 def test_the_reason_the_pillow_advisory_is_accepted_holds():
     import pdfplumber
 
-    sources = [p for folder in (ROOT / "backend", ROOT / "frontend", Path(pdfplumber.__file__).parent) for p in folder.rglob("*.py") if "tests" not in p.parts and p.name != "dependency_lock.py"]
+    sources = [p for folder in (ROOT / "backend", Path(pdfplumber.__file__).parent) for p in folder.rglob("*.py") if "tests" not in p.parts and p.name != "dependency_lock.py"]
     assert len(sources) > 100 and [str(p) for p in sources if "ImageMath" in p.read_text(encoding="utf-8", errors="ignore")] == []
 
 

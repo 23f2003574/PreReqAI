@@ -3,7 +3,7 @@
 **Audience:** a researcher deciding whether this project could support an arXiv paper.
 **Basis:** everything below was read from the code, tests and docs in this repository (originally written at a commit that no longer exists in this checkout's history; later figures were re-checked at the commits named where they appear). Statements about behaviour were checked by running the code where noted. Anything unfinished, planned, or merely declared is marked **[NOT IMPLEMENTED]**, **[PARTIAL]** or **[UNUSED]**.
 
-**Bottom line up front.** The part of this repository that is wired to a user-facing entry point is a small, deterministic, rule-based pipeline: PDF → section/equation heuristics → dictionary-based concept detection (116 hand-written concepts) → hard-coded prerequisite rules (120 rules over 9 prerequisite subjects) → study plan. There is **no machine-learning model in the loop**, no LLM is called anywhere on that path, and **there is no evaluation against real papers or human judgments** (`python -m backend.prereqai_eval` scores six small synthetic, author-labelled fixtures; its README lists why that is not a measurement of real-paper accuracy). Most of the repository's ~650k lines (see §3.7) are large, mostly unconnected scaffolding around that core. On its present evidence the project is a working prototype/engineering artifact, not a research result.
+**Bottom line up front.** The part of this repository that is wired to a user-facing entry point is a small, deterministic, rule-based pipeline: PDF → section/equation heuristics → dictionary-based concept detection (116 hand-written concepts) → hard-coded prerequisite rules (120 rules over 9 prerequisite subjects) → study plan. There is **no machine-learning model in the loop**, no LLM is called anywhere on that path, and **there is no evaluation against real papers or human judgments** (`python -m backend.prereqai_eval` scores six small synthetic, author-labelled fixtures; its README lists why that is not a measurement of real-paper accuracy). The unconnected scaffolding that used to surround that core was deleted in December 2026 (see §3.7). On its present evidence the project is a working prototype/engineering artifact, not a research result.
 
 ---
 
@@ -66,23 +66,13 @@ flowchart TD
 
 Data flow in words: a source string (path, arXiv link/ID, or DOI) is resolved to a local PDF; PyMuPDF extracts page text; a single mutable `Paper` object is passed through the stages in `_STAGES` (`backend/pipeline/research_paper_pipeline.py`), each stage enriching it; the final stage serialises it to a report dict; the platform wraps the report in a status envelope, stores a `LearningSession` holding the `Paper`, and returns a `session_id`. Learner progress (`known`/`studied`) is applied by re-deriving the plan/readiness sections of the report.
 
-### 2.2 What exists but is **not** connected to the entry points above
+### 2.2 What is loaded but off the learning path
 
-```mermaid
-flowchart LR
-    subgraph NotWired["Present in repo, no CLI/HTTP entry point"]
-        FE["frontend/src: Python view-models<br/>(PreReqAIApplication, workspaces, panels)<br/>no HTML/JS/rendering code"]
-        WS["backend/session: research workspace<br/>(branching, snapshots, change feed, ...)"]
-        NAV["backend/navigation, backend/interaction,<br/>backend/engine (research-object actions)"]
-        LLM["backend/llm: provider adapters,<br/>routing, budgets, security, eval registries"]
-        AGENT["150 backend/agent_* packages:<br/>policy / risk / queue / memory / recovery"]
-    end
-    FE --> WS
-    WS --> NAV
-    LLM -.->|"never called by the tutor or pipeline"| X["RuleBasedTutor"]
-```
+- `backend/llm`: provider adapters, routing and budgets; never called by the rule-based tutor or the pipeline.
+- `backend/agent_*` (37 packages): the agent-task recovery layer behind `recovery-decision` (CLI) and `recovery_decision_routes` (HTTP).
+- `backend/navigation`, `backend/interaction`, `backend/engine`, `backend/workflows`: imported by `backend.platform` for a handful of classes.
 
-Two exceptions to "unconnected": (a) `backend/main.py` mounts a `recovery_decision_routes` router and the CLI has a `recovery-decision` command, both over the agent-recovery layer (unrelated to papers; see §3.6); (b) `backend.session`, `backend.navigation`, `backend.interaction` and `backend.workflows` are *imported* by the tutor pipeline for a handful of small classes (enums, `LearningSession`, `QuestionManager`), so some of their code is loaded but the large majority is not exercised by the product path.
+Everything that no entry point loaded (the research workspace, `frontend/`, ~115 other `agent_*` packages, the code-transformation and review services) was deleted in December 2026; see §3.7.
 
 ---
 
@@ -121,13 +111,9 @@ A fixed list of 30 stages executed sequentially with per-stage wall-clock timing
 | `backend/pipeline/interactive_learning_pipeline.py` | For a question: keyword `LearningIntentDetector` → `LearningWorkflowPlanner` (maps an intent to 1–3 workflow types) → `ContextRetriever` (lower-cased substring match of concept names in the question, then sections containing them) → `RuleBasedTutor`; duplicate replies are removed. |
 | `backend/tutor/rule_based_tutor.py` (540 lines) | Self-described as "Temporary tutor used before the LLM tutor is introduced." Answers via ordered regex rules: quiz (12-concept `quiz_bank`), per-concept time, resources, "which prerequisites does X need", built-in definitions/justifications, paper overview, study-plan questions ("what first / how long / how hard / am I ready"). Alias spellings (SGD, RNN, backprop) are rewritten to canonical names. **Anything else returns the literal string "A tutoring model has not yet been configured."** and the response carries a `warnings` entry saying so. `TutorPromptBuilder` builds an LLM prompt string (stored as `last_prompt`) that is never sent anywhere. |
 
-### 3.4 Not wired: research workspace, navigation, interaction, front-end view-models
+### 3.4 Navigation and interaction (loaded, little used)
 
-| Area | Size / location | Status |
-|---|---|---|
-| Research workspace (sessions, checkpoints, branching/lineage, tags/collections, snapshots + transactional import, integrity auditor, change feed, gateway, capability discovery) | ~1,940 files under `backend/session/` (~194k non-test lines); most of the ~1,370 files in `backend/tests/` test this and the other unwired packages | **[UNUSED by CLI/HTTP]**. Documented in `docs/research-workspace-architecture.md` as the backend for a *future* front-end. `docs/release-checklist.md` calls it "the unused research-workspace subsystem" and recorded ~44 failing tests in `test_research_workspace_*` / `test_consumer_projection_*` on 2026-10-11. Those failures are resolved: all 322 `test_research_workspace_*` / `test_consumer_projection_*` files were re-run at this HEAD (`pytest -q backend/tests/test_research_workspace_*.py backend/tests/test_consumer_projection_*.py`) -> 4112 passed, 0 failed. |
-| Navigation (`backend/navigation`, 24 files), interaction/research-object actions (`backend/interaction`, `backend/engine`) | ~2.2k lines | Per-object navigators and action engines (concept/figure/equation/experiment/reference); in-memory, rule-based. Used only via the front-end view-models and the platform object. |
-| `frontend/src` (54 files, ~9k lines) | Python classes: `PreReqAIApplication`, `VisualResearchWorkspace`, panels (outline explorer, graph view, inspector, timeline, recommendations), `persistent_app.py`. | **[PARTIAL]** These are view-model/state classes. The repo contains **no HTML, JavaScript, or rendering code and no web server for them**; nothing in `backend/main.py` or the CLI imports `frontend`. These classes have no UI. The only browser interface is the static page `backend/web/index.html`, served at `/` by `backend/api/web_routes.py`: it calls `POST /api/prerequisites/analyze` and shows the results (view only; it does not use `frontend/`). |
+`backend/navigation`, `backend/interaction`, `backend/engine` and `backend/workflows` (per-object navigators and research-object actions, in-memory and rule-based) are imported by `backend.platform`, so they stay; the research workspace and the `frontend/` view-models that used them most were deleted in December 2026.
 
 ### 3.5 Notebook → API generation (separate product line)
 
@@ -137,23 +123,21 @@ A fixed list of 30 stages executed sequentially with per-stage wall-clock timing
 - The final deterministic stage is real and wired: `python -m backend.cli api-generation generate --draft draft.json` turns a `VALIDATED` documentation draft into a FastAPI project (app, Dockerfile, OpenAPI, manifest, README), deterministically, with a committed example under `examples/api-generation/` that a test compares byte-for-byte.
 - Relation to the learning problem: none (it is a different product).
 
-### 3.6 `llm/` package and `agent_*` packages (service-layer scaffolding)
+### 3.6 `llm/` package and the remaining `agent_*` packages
 
-- `backend/llm/` (~16.5k lines, 79 subpackages): provider abstraction with adapters for OpenAI, Gemini and a local Ollama-style HTTP server (model name lists are hard-coded: `gpt-4o`, `gemini-1.5-*`, `llama3`, `mistral`), plus routing, budgets, cost, caching, retry, fallback, secret redaction, security gates, tool-calling orchestration, observability, and registries for evaluation cases/datasets/runs/gates. The evaluation modules register and score cases structurally (e.g. `LLMEvaluationCase` docstring: "this commit only registers cases, it does not score anything" for that stage). **I found no call from the tutor, pipeline or platform to any provider**; `openai` / `google-generativeai` are not in `requirements.txt`.
-- 150 `backend/agent_*` packages (policy engines, risk profiles, approval queues, task queues and dead letters, memory/strategy learning, task-context snapshots, recovery scheduling and guardrails). They form an LLM-agent governance framework. Only one slice has an entry point: `agent_task_recovery_execution_precondition_snapshots` (13.5k lines), exposed via `POST /api/tasks/{task_id}/recovery-decision/evaluate` and the `recovery-decision` CLI command (`docs/recovery-execution-decision-lifecycle.md`). It is unrelated to prerequisite analysis.
+- `backend/llm/` keeps the provider abstraction, context and budget services the runtime loads (137 modules, ~10.5k lines); the tutor's optional Gemini provider is separate (`backend/tutor/gemini_tutor_provider.py`). No LLM is called on the default path.
+- 37 `backend/agent_*` packages remain: the agent-task recovery layer behind the `recovery-decision` CLI command and the `recovery_decision_routes` HTTP router, and what they import. They are unrelated to papers.
 
-### 3.7 Size reality check
+### 3.7 Size after the December 2026 cleanup
 
-| | Files / lines (measured) |
+| | Measured on the cleanup branch |
 |---|---|
-| Python files in repo | 4,659 |
-| `backend/` non-test source | ~325k lines |
-| `backend/tests/` | ~277k lines, ~1,370 files |
-| `frontend/` source / tests | ~9k / ~6k lines |
-| Modules loaded by `import backend.main` | 543 |
-| Modules loaded after a full sample-paper analysis | 274 (most of them from `backend.llm`, `navigation`, `interaction`, `workflows`, `session` being imported by `backend.platform`) |
+| Python files in repo | 1,795 |
+| `backend/` non-test source | ~94.5k lines |
+| `backend/tests/` | ~105k lines, 1,061 files |
+| Modules the runtime image ships (`backend/runtime_modules.json`) | 685 (unchanged by the cleanup) |
 
-Code that implements the learning-assistance idea (ingestion, parsing, concepts, prerequisites, resources, progress, graph, tutor, pipeline, platform, api, cli) is about 10.5k lines (measured: 9.3k in the product packages plus 1.2k in CLI/entry modules). The rest is the other product lines and unconnected infrastructure.
+The cleanup deleted every module that no entry point loads: 152 unconnected top-level `backend/` packages (most of the `agent_*` governance packages, the code-transformation, code-review and security-scan services), ~1,930 research-workspace modules of `backend/session`, 34 unused `backend/llm` subpackages, `frontend/` (Python view-models that nothing rendered), and the ~830 test files that only tested them. The kept set is the runtime record above plus the static import closure of the CLI, the server, the evaluation harness and the CI tooling, including modules named only in strings (lazy-name maps, `__import__`). The full tree before the cleanup is in the git history.
 
 ---
 
@@ -214,7 +198,7 @@ Code that implements the learning-assistance idea (ingestion, parsing, concepts,
 - **Tutor:** rule-based Q&A over fixed content; every registered concept has a practice question; a quiz on an unsupported topic is declined; any other unanswerable question gets the placeholder. **[NOT IMPLEMENTED]** model-backed tutoring (release-checklist "needs a decision").
 - **Parsing quality:** section headings outside the fixed/numbered patterns merge into the previous section; equation extraction is a regex on `=`; author extraction falls back to first-page names and can still fail; two- and three-column pages are reordered column by column (four or more are not handled); no OCR; running headers, footers and page numbers are not removed.
 - **Coverage:** 116 concepts across transformers, deep learning, RL, diffusion, graph ML, probability, classical ML, statistics and representation learning, vision, self-supervised learning, alignment, retrieval and sparse models; the 50 newest (backend/concepts/ml_expansion.py) each have an alias list, rules, a curated link and two quiz questions with explanations; 12 prerequisite subjects; 12 resources; 116 one-line explanations; a quiz entry for each concept. Planner and resource hours both come from the planner's `STUDY_TIME` table.
-- **Front-end:** view-model classes only; **[PARTIAL]** `frontend/` is view-models only; the static page `backend/web/index.html` is a minimal analyse-and-view interface (no progress tracking or questions).
+- **Front-end:** the static page `backend/web/index.html` is a minimal analyse-and-view interface (no progress tracking or questions).
 - **Research workspace / navigation / interaction layers:** implemented as libraries, **[UNUSED]** by any entry point.
 - **Notebook→API chain:** LLM stages require an externally supplied provider; **[NOT IMPLEMENTED]** wiring to a real model.
 
@@ -232,7 +216,7 @@ Code that implements the learning-assistance idea (ingestion, parsing, concepts,
 ## 8. Evaluation
 
 ### What exists
-- **Test suite:** 12,895 tests collected in `backend/tests` (1,434 `test_*.py` files; `frontend/tests` not counted). The CI-gated subset is `pytest -m prereqai` (1,148 collected from 288 `test_prereqai_*.py` files and the endpoint test; counts as of commit `63b6719`, via `pytest -m prereqai backend/tests --collect-only -q`). These are collected-test counts, not a measure of code coverage or completeness. These are **unit, contract and regression tests** covering CLI/HTTP behaviour, error envelopes, aliases, parsing edge cases, session persistence, concurrency, release-artifact checks and README-example drift.
+- **Test suite:** about 9,000 tests in `backend/tests` (about 1,060 files) after the December 2026 cleanup, which deleted the ~830 files that only tested removed code.
 - **`backend/tests/test_prereqai_domain_evaluation.py`:** the closest thing to an evaluation. It builds one tiny synthetic PDF per focus area (RL, graph ML, diffusion; plus the bundled transformer sample) whose text was written to contain the expected terms, and asserts the expected concepts, plan and report invariants. This is a **regression check on author-written inputs, not a measurement** — it cannot reveal false negatives/positives on real text.
 - **Measured runtime:** per-stage timings are reported by `--diagnose` / `diagnostics=true`; the sample paper analyses in ~0.02 s. No scaling or memory benchmark on real papers.
 - **Test status measured in this session:** see the result below.
