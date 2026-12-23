@@ -605,6 +605,7 @@ def quantity_conflict(claim, sentence):
     stated = [q for q, written in _quantities(sentence) if not _article(q, written, sentence)]
     for claimed in (q for q, written in _quantities(claim) if not _article(q, written, claim)):
         peers = [q for q in stated if q[0] == claimed[0] and (claimed[0] == "ratio" or (q[4] == claimed[4] and claimed[4]))]  # a count with no counted noun is not compared
+        peers = [q for q in peers if not _other_qualifier(claimed[1], claim, q[1], sentence)]  # 47B total and 13B active parameters count different things (24 Dec 2026): neither rules the other out
         if peers and all(compare_quantities((claimed[1], claimed[2], claimed[3]), (peer[1], peer[2])) == "contradicts" for peer in peers):
             return f"the claim says {_said(claimed[1], claimed[2])} where the passage sentence states {', '.join(_said(p[1], p[2]) for p in peers)}"
     return ""
@@ -1651,6 +1652,13 @@ def _relation_clash(claim, best):
 _QUALIFIERS = {"active": "active", "activated": "active", "total": "total", "overall": "total", "sparse": "total", "dense": "dense", "trainable": "trainable", "effective": "effective",
                "peak": "peak", "average": "average", "mean": "average", "maximum": "maximum", "max": "maximum", "minimum": "minimum", "min": "minimum", "shared": "shared", "per-token": "per token"}
 _QUALIFIER_WORDS = re.compile(r"\b(?:" + "|".join(sorted((re.escape(w) for w in _QUALIFIERS), key=len, reverse=True)) + r")\b|\bper\s+[a-z]+\b|\bin\s+total\b", re.IGNORECASE)
+
+
+def _other_qualifier(value, claim, stated, sentence):
+    """Whether a claimed value and a stated one carry different qualifiers (total, active, trainable...): both are qualified and they share none, so they measure different things."""
+    mine = set().union(*[found for v, found in _qualified_values(claim) if v == value])
+    theirs = set().union(*[found for v, found in _qualified_values(sentence) if v == stated])
+    return bool(mine and theirs and not mine & theirs)
 
 
 def _qualified_values(sentence):
