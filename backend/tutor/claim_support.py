@@ -34,8 +34,8 @@ ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("incr
 
 # Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
 # against "increases", "highest" against "lowest". This is a direction lexicon, not a list of pairs: any word of one group opposes any word of the other.
-_UP = frozenset("increase increases increased increasing raise raises raised higher highest larger largest more most above exceed exceeds exceeded rise rises grow grows boost boosts boosted greater greatest".split())
-_DOWN = frozenset("decrease decreases decreased decreasing reduce reduces reduced reducing lower lowest smaller smallest less least below fall falls fell drop drops dropped shrink shrinks fewer minimal minimum lessen lessens".split())
+_UP = frozenset("increase increases increased increasing raise raises raised higher highest larger largest more most above exceed exceeds exceeded rise rises rose risen rising grow grows boost boosts boosted greater greatest".split())
+_DOWN = frozenset("decrease decreases decreased decreasing reduce reduces reduced reducing lower lowest smaller smallest less least below fall falls fell fallen falling drop drops dropped shrink shrinks fewer minimal minimum lessen lessens".split())
 
 
 _NEGATING_VERBS = re.compile(r"\b(?:avoid(?:s|ed|ing)?|bypass(?:es|ed|ing)?|forgo(?:es)?|forgoing|dispens(?:e|es|ed|ing)\s+with|do(?:es)?\s+away\s+with|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|obviat(?:e|es|ed|ing)|unaffected\s+by|independent\s+of|invariant\s+(?:to|under)|insensitive\s+to|regardless\s+of)\b", re.IGNORECASE)  # verbs that state an absence: "avoids fitting X" says what "does not require fitting X" says
@@ -804,6 +804,8 @@ def assess(answer, passages, known_text=""):
             fail("contradicted", f"{claim!r} gives a value or a regulariser that the passage states for a different measurement or term")
             continue
         in_passages = {t for t in terms if _present(t, support_terms, synonyms)}
+        if _FROM_TO.search(claim) and _FROM_TO.search(support):  # "increased from 60% to 70%" against "decreased from 70% to 60%" (24 Dec 2026): the opposite direction word is the
+            in_passages |= {t for t in terms if _opposed_direction(t, support_terms)}  # same term read the other way, so the ends of the change, not coverage, decide
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
             fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
@@ -1216,6 +1218,15 @@ def _swapped(left_claim, right_claim, left_best, right_best):
 
 
 _PHASE_NOUNS = ("time", "phase", "stage", "mode")
+
+
+def _opposed_direction(term, support_terms):
+    """Whether `term` is a word of change (increased, rose) whose opposite (decreased, fell) the passage uses."""
+    up, down = ({next(iter(_terms(word)), word) for word in words} for words in (_UP, _DOWN))  # terms are stems ("increas")
+    for side, other in ((up, down), (down, up)):
+        if term in side:
+            return bool(other & set(support_terms))
+    return False
 
 
 def _order_reversal(claim, best):
