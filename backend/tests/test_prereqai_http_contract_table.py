@@ -10,7 +10,7 @@ from backend.main import app
 pytestmark = pytest.mark.prereqai
 
 ROOT = Path(__file__).resolve().parents[2]
-README = (ROOT / "README.md").read_text()
+README = (ROOT / "docs" / "usage.md").read_text()  # the full guide, moved out of the README
 client = TestClient(app)
 PDF = (ROOT / "examples/prerequisites/sample-paper.pdf").read_bytes()
 ANALYZE = "/api/prerequisites/analyze"

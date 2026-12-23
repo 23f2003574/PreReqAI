@@ -62,7 +62,7 @@ def test_human_summary_shows_the_study_plan_and_counts_only_unsatisfied_prerequi
 
 
 def test_readme_documented_limit_flags_work_and_exceeding_them_exits_123(capsys):
-    assert "prerequisites analyze my-paper.pdf --max-file-mb 20 --max-seconds 60" in (ROOT / "README.md").read_text()
+    assert "prerequisites analyze my-paper.pdf --max-file-mb 20 --max-seconds 60" in (ROOT / "docs" / "usage.md").read_text()
     assert main(["prerequisites", "analyze", str(SAMPLE), "--max-file-mb", "20", "--max-seconds", "60"]) == EXIT_OK
     capsys.readouterr()
     assert main(["prerequisites", "analyze", str(SAMPLE), "--max-file-mb", "0.0001"]) == 123
@@ -182,5 +182,5 @@ def test_the_documented_question_behaves_as_the_examples_readme_describes():
     unrelated = client.post(f"/api/session/{sid}/question", json={"question": "hello"}).json()
     assert unrelated["responses"][0]["answer"].startswith("I could not find a passage in this paper")  # declined: no passage of the paper matches
 
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "docs" / "usage.md").read_text()
     assert 'prerequisites ask paper.pdf "What is attention?"' in readme and "built-in definition" in readme

@@ -26,5 +26,5 @@ def test_pointing_pythonpath_at_the_checkout_runs_the_quickstart_from_any_direct
 def test_without_it_the_failure_is_the_one_the_readme_tells_the_reader_to_expect(tmp_path):
     run = _run(tmp_path, "")
     assert run.returncode != 0 and "No module named 'backend'" in run.stderr
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "docs" / "usage.md").read_text()
     assert "No module named 'backend'" in readme and "PYTHONPATH=/path/to/PreReqAI" in readme and "--app-dir /path/to/PreReqAI" in readme

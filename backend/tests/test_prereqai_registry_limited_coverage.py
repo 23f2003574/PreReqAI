@@ -5,7 +5,7 @@ import pymupdf
 
 from backend.platform import platform
 
-README = Path(__file__).resolve().parents[2] / "README.md"
+README = Path(__file__).resolve().parents[2] / "docs" / "usage.md"
 
 
 def test_an_unregistered_concept_is_not_detected_and_registered_ones_are(tmp_path):
