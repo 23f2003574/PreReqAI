@@ -46,14 +46,16 @@ def plan_markdown(report, start=None):
         lines.append("")
     elif study_time and study_time.get("daily_hours", 3.0) != 3.0:  # everything studied: keep the learner's setting for a later resume
         lines += [f"Daily schedule ({study_time['daily_hours']:g}h per day, 0 days):", ""]
-    for step in steps:
+    for position, step in enumerate(steps, 1):
         concept = step["concept"]
-        line = f"- [{'x' if concept in done else ' '}] {step['step']}. {_one_line(concept)} (~{step['estimated_hours']}h)"
+        line = f"- [{'x' if concept in done else ' '}] {step.get('step', position)}. {_one_line(concept)} (~{step['estimated_hours']}h)"
         if concept in links:
             line += f" - [{_one_line(links[concept]['title'])}]({links[concept]['url']})"
         lines.append(line)
         if reasons.get(concept):  # why this paper needs it, so the checklist is not just a list of course names
             lines.append(f"  - Why: {_one_line(reasons[concept])}")
+        if step.get("reinstated") and step.get("reason"):  # why a subject the learner had set aside is planned again
+            lines.append(f"  - Planned again: {_one_line(step['reason'])}")
     if not report["learning_plan"]:
         lines.append("Nothing left to study: no planned prerequisites.")
     return "\n".join(lines) + "\n"

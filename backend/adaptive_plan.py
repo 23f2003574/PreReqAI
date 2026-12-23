@@ -348,12 +348,15 @@ def adapted_report(report, attempts, overrides=None, profile=None):
 
     steps = [adapt(step) for step in report.get("learning_plan", [])]
     order = [item["concept"] for item in proposal["plan"]]
+    why = {a["concept"]: a["reason"] for a in proposal["adjustments"] if a["action"] == "reinstate"}
     for name in reversed([concept for concept in order if concept in reinstated]):  # each reinstated step goes right before the step that follows it in the proposal, so the schedule has the proposal's order
         if name in {s["concept"] for s in steps}:
             continue
         following = set(order[order.index(name) + 1:])
         at = next((i for i, s in enumerate(steps) if s["concept"] in following), len(steps))
-        steps.insert(at, {"concept": name, "estimated_hours": reinstated[name], "original_hours": 0.0, "adapted": True, "reinstated": True})
+        steps.insert(at, {"concept": name, "estimated_hours": reinstated[name], "original_hours": 0.0, "adapted": True, "reinstated": True, "reason": why.get(name, "")})
+    if any(s.get("reinstated") and "step" not in s for s in steps):  # a step planned again has no number of its own: number the plan again in its new order (the plan file lists by number)
+        steps = [{**s, "step": i} for i, s in enumerate(steps, 1)]
     found = {**report, "learning_plan": steps, "adapted_concepts": sorted(changed)}
     if report.get("math_plan"):
         found["math_plan"] = [adapt(step) for step in report["math_plan"]]
