@@ -43,6 +43,8 @@ def build_curriculum(sessions, profile=None, today=None, deadline=None, hours_pe
     for view in views:
         for name in view["done"]:
             mastered.setdefault(key(name), f"already studied in the analysis of {view['title']!r}")
+        for name in view["known"]:  # a subject the learner called known in one paper's analysis is known for every paper
+            mastered.setdefault(key(name), f"marked known in the analysis of {view['title']!r}")
     # Quiz mastery kept in the profile is a hint, never a decision: a concept is left out only when the learner names it in `accept_mastered`.
     quiz_mastery = {key(name): info for name, info in profile_mastered(profile.get("quiz", {})).items()}
     for name in accept_mastered:
