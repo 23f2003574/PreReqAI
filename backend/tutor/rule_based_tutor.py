@@ -377,6 +377,10 @@ class RuleBasedTutor(BaseTutor):
 
         if not name or re.match(r"(this|that|these|those|it|them|paper|the paper)\b", name, re.IGNORECASE):
             return ""
+        from .grounding import _SETTING
+
+        if _ASKS_A_SETTING.search(name) or _SETTING.search(name):  # "the window size", "the beam size": the value of a setting, not a concept to define (24 Dec 2026), so the plain no-evidence answer
+            return ""
 
         registered = {*PREREQUISITE_DEFINITIONS, *ConceptExplanationEngine.EXPLANATIONS}
         for concept in ConceptRegistry().all():
@@ -981,6 +985,7 @@ def _tabular(text):
     return bool(words) and (plain / len(words) < 0.5 or str(text).count("%") >= 3)
 
 
+_ASKS_A_SETTING = re.compile(r"\b(?:size|sizes|rate|rates|length|lengths|number|count|dimension|dimensions|value|values|ratio|threshold|width|depth)\s*(?:of\s+(?:the\s+)?[\w\- ]+?)?\s*$", re.IGNORECASE)  # what a measure word ends: "window size", "number of layers"
 _AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
 _EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)
