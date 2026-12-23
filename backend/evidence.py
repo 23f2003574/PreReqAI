@@ -23,6 +23,23 @@ _DEFINITION = re.compile(r"\b(?:is|are|was|refers? to|denotes?|defined? as|is de
 _CAPTION = re.compile(r"^(?:fig(?:ure)?|table|algorithm|listing)\.?\s*\d+", re.I)
 
 
+def figure_text(sentence):
+    """True for text that belongs to a figure or table rather than the paper's prose: a caption ("Figure 8: ...", "Table 2: ..."; it is kept as its own evidence, see parsing/captions.py)
+    or a figure's internal labels ("Standard Prompting Model Output Model Input", "540B Model Output 540B Model Output"): no ordinary lower-case word and no sentence ending, or the same
+    word pairs repeated over and over. Such text answers "What does Figure N show?" only; it is never quoted as what a section says."""
+    text = " ".join(str(sentence).split())
+    if _CAPTION.match(text):
+        return True
+    words = re.findall(r"[A-Za-z][A-Za-z\-']*", text)
+    if not words:
+        return True
+    ordinary = [w for w in words if w.islower() and len(w) >= 3]
+    if not ordinary and not text.endswith((".", "?", "!", ".\u201d", ".\"")):
+        return True
+    pairs = list(zip(words, words[1:]))
+    return len(pairs) >= 4 and len(set(pairs)) <= len(pairs) / 2 and len(ordinary) < len(words) / 2
+
+
 def residue_share(sentence):
     """How much of a 'sentence' is chart or table residue (axis ticks, numbers, one-word lines) rather than prose: the larger of the share of numeric tokens and of
     characters that are not letters or spaces, and 1.0 for text made of many short lines."""

@@ -684,9 +684,13 @@ class RuleBasedTutor(BaseTutor):
                 main = [t for t in titles if not re.match(r"^\d+\.\d", t) and t != "Front Matter"][:12]
                 return f"This paper has no section I can match to \u201c{called}\u201d, so I will not guess. Its main sections are: {'; '.join(main)}."
             rows: list[Any] = []
+            from backend.evidence import figure_text
+
             for paragraph in paragraphs:
                 if paragraph.section_title == matching[0] and len(rows) < 3 and not _tabular(paragraph.content):  # a table set inside the section is not its prose
-                    rows.append((paragraph, split_sentences(" ".join(paragraph.content.split()))[:2]))
+                    prose = [sentence for sentence in split_sentences(" ".join(paragraph.content.split())) if not figure_text(sentence)]  # nor are its captions and figure labels
+                    if prose:
+                        rows.append((paragraph, prose[:2]))
             found = quoted(rows)
             return note + found if found else found
         if _LIMITATIONS_QUESTION.search(text):

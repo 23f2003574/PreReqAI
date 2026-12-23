@@ -9,7 +9,7 @@ import math
 import os
 
 from backend.concepts.concept_registry import ConceptRegistry
-from backend.evidence import _pattern, build_evidence, passage_id, quotable_sentences
+from backend.evidence import _pattern, build_evidence, figure_text, passage_id, quotable_sentences
 
 from .tutor_provider import ProviderError
 
@@ -75,7 +75,7 @@ def search_evidence(paper, question, limit=MAX_SEARCH):
     registry = {c.name: c for c in ConceptRegistry().all()}
     named = [name for name, concept in registry.items() if _pattern(concept).search(question)]
     query = {_stem(term) for term in [*_terms(question), *_acronyms(question)]}
-    candidates = quotable_sentences(paper)
+    candidates = [c for c in quotable_sentences(paper) if not figure_text(c[4])]  # prose only (see evidence.figure_text)
     bags = [_bag(sentence) for _, _, _, _, sentence, _ in candidates]
     total = len(bags)
     for name in named:

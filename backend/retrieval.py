@@ -10,7 +10,7 @@ import math
 import re
 import weakref
 
-from backend.evidence import KEY_VALUE_HEADERS, passage_id, quotable_sentences
+from backend.evidence import KEY_VALUE_HEADERS, figure_text, passage_id, quotable_sentences
 from backend.prerequisites.missing_prerequisite_analyzer import section_role
 
 K1, B = 1.5, 0.75
@@ -71,7 +71,7 @@ def _index(paper):
     cached = held[1] if held is not None and held[0]() is paper else None
     if cached is not None and cached["marker"] == marker:
         return cached
-    candidates = quotable_sentences(paper)
+    candidates = [c for c in quotable_sentences(paper) if not figure_text(c[4])]  # prose only: captions and a figure's own labels are not passages (captions answer "What does Figure N show?")
     docs = [_tokens(sentence) for _, _, _, _, sentence, _ in candidates]
     sets = [set(doc) for doc in docs]
     frequency: dict[str, Any] = {}
@@ -289,7 +289,7 @@ def _with_context(paper, found, limit):
     shares its words. They come after every ranked passage, never displace one, and are exact stored sentences with their own page, so quotations stay verbatim."""
     from backend.tutor.grounding import named_concepts
 
-    candidates = quotable_sentences(paper)
+    candidates = [c for c in quotable_sentences(paper) if not figure_text(c[4])]
     position = {passage_id(c[3], c[4]): i for i, c in enumerate(candidates)}
     names = [c.name for c in getattr(paper, "concepts", []) or []]
     result, seen = list(found), {p["passage_id"] for p in found}
