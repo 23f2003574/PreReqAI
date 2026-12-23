@@ -230,18 +230,21 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
     failing = [a["concept"] for a in adjustments if a["action"] == "remediate" and not a["overridden"]] + [a["concept"] for a in adjustments if a["action"] == "reinstate" and not a["overridden"]]
     for dependent in failing:  # root cause: a subject the learner called known (so it was skipped), that the failing concept needs and that no assessed answers back up
         for subject in _upstream(dependent):
-            if subject in reinstated or subject not in claimed_known(report) or subject in {s.concept for s in steps}:
+            was_studied = subject in studied and subject not in claimed_known(report)  # a subject marked studied was skipped just like one called known
+            if subject in reinstated or (subject not in claimed_known(report) and not was_studied) or subject in {s.concept for s in steps}:
                 continue
             found = evidence.get(subject)
             if found and (found.get("mastered") or (found["graded"] >= MIN_GRADED and found["correct"] / found["graded"] >= COMPRESS_ACCURACY)):
                 continue  # sufficiently demonstrated: not the cause
             overridden = overrides.get(subject) == "reject"
-            hours = 0.0 if overridden else _known_hours(subject)
+            hours = 0.0 if overridden else (float(planned_hours.get(subject) or _known_hours(subject)) if was_studied else _known_hours(subject))
             reinstated.add(subject)
-            entry = {"concept": subject, "hours": hours, "original_hours": 0.0, "adapted": hours != 0.0, "importance": None, "reinstated": True, "before": dependent}
+            entry = {"concept": subject, "hours": hours, "original_hours": 0.0, "adapted": hours != 0.0, "importance": importance.get(subject) if was_studied else None, "reinstated": True, "before": dependent, **({"studied": True} if was_studied else {})}
             plan.append(entry)
+            claim = f"you marked {subject} studied" if was_studied else f"you said you know {subject}"
             adjustments.append({"concept": subject, "action": "reinstate", "original_hours": 0.0, "adjusted_hours": hours, "overridden": overridden, "can_override": True, "evidence": dict(found or {}), "before": dependent,
-                                "reason": f"you said you know {subject}, but you are struggling with {dependent}, which needs it, and no assessed answers show {subject}: it is planned again before {dependent} (a quick check will confirm it)."})
+                                **({"studied": True} if was_studied else {}),
+                                "reason": f"{claim}, but you are struggling with {dependent}, which needs it, and no assessed answers show {subject}: it is planned again before {dependent} (a quick check will confirm it)."})
     plan = _in_dependency_order(plan)  # every subject planned again goes before the first step that builds on it, and after what it builds on itself
     position = {item["concept"]: i for i, item in enumerate(plan)}
     adjustments.sort(key=lambda a: (1, position[a["concept"]]) if a["action"] == "reinstate" else (0, 0))  # the changes to the plan's own steps, then the reinstated ones in study order
