@@ -627,7 +627,7 @@ class RuleBasedTutor(BaseTutor):
                 return f"The PDF's metadata lists only {names}: {', '.join(listed)}."
             return f"The first {wanted} authors (as listed in the PDF's metadata) are {', '.join(listed[:wanted])}."
         word = match.group("which").lower()
-        position = count if word == "last" else _AUTHOR_ORDINALS[word]
+        position = count if word == "last" else _AUTHOR_ORDINALS.get(word) or int("".join(ch for ch in word if ch.isdigit()) or 0)
         if position > count:
             return f"The PDF's metadata lists only {names}, so there is no {word} author."
         return f"The {word} author (as listed in the PDF's metadata, {position} of {count}) is {listed[position - 1]}."
@@ -813,6 +813,16 @@ class RuleBasedTutor(BaseTutor):
         equations = [item for item in getattr(paper, "equations", None) or [] if str(getattr(item, "expression", "")).strip()]
         if not equations:
             return ""
+        nth = _NTH_EQUATION.search(question)
+        if nth:  # "What is the second equation?": the paper's equation 2 when it numbers its equations, else the second in reading order (27 Dec 2026)
+            word = nth.group("nth").lower()
+            place = len(equations) if word == "last" else _AUTHOR_ORDINALS.get(word) or int("".join(ch for ch in word if ch.isdigit()) or 0)
+            if word != "last" and any(getattr(item, "tag", "") for item in equations):
+                numbered = [item for item in equations if str(getattr(item, "tag", "") or "") == str(place)]
+                return RuleBasedTutor._describe_equation(paper, numbered[0], also=numbered[1:]) if numbered else f"I did not extract an equation numbered {place} from this paper."
+            if 1 <= place <= len(equations):
+                return RuleBasedTutor._describe_equation(paper, equations[place - 1])
+            return f"I extracted only {len(equations)} equation{'s' if len(equations) != 1 else ''} from this paper, so there is no {word} one."
         number = _EQUATION_NUMBER.search(question)
         if number:
             wanted = number.group(1)
@@ -867,7 +877,8 @@ class RuleBasedTutor(BaseTutor):
         from backend.parsing.equation_structure import is_reliable
 
         link = equation_links.link(paper).get(equation.equation_id, {})
-        label = f"Equation {equation.tag}" if getattr(equation, "tag", "") else f"Equation (unnumbered, id {equation.equation_id})"
+        place = next((i for i, item in enumerate(getattr(paper, "equations", None) or [], 1) if item is equation), None)
+        label = f"Equation {equation.tag}" if getattr(equation, "tag", "") else (f"Equation (unnumbered ({_ordinal(place)}))" if place else f"Equation (unnumbered, id {equation.equation_id})")  # the list's own label (27 Dec 2026)
         where = ", ".join(part for part in (f"page {equation.page_number}" if equation.page_number else "", f"section {equation.section}" if equation.section else "") if part)
         text = f"{label}{f' ({where})' if where else ''}: {' '.join((getattr(equation, 'rendered', '') or equation.expression).split())}"
         references = sorted(link.get("references") or [], key=lambda item: abs((item.get("page_number") or equation.page_number or 0) - (equation.page_number or 0)))
@@ -1065,7 +1076,8 @@ _AUTHOR_ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5
 _AUTHOR_COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 # "Who is the first author?", "Who is the paper's last author?", "Who are the first three authors?"; "author" must follow, so "Who is the first expert chosen?" is not one (26 Dec 2026)
 _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe\s+(?:paper'?s\s+)?(?:(?P<which>" + "|".join(_AUTHOR_ORDINALS)
-                                      + r")|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
+                                      + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
+_NTH_EQUATION = re.compile(r"\bthe\s+(?P<nth>" + "|".join(_AUTHOR_ORDINALS) + r"|\d{1,3}(?:st|nd|rd|th))\s+(?:equation|formula)\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
 _EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)
 _OBJECTIVE_QUESTION = re.compile(r"^\s*(?:(?:what|which)\s+(?:is|are)\s+|(?:show|give|state|explain|write|tell)\s+(?:me\s+)?)(?:the\s+)?(?:(?P<named>.+?)\s+(?:loss|objective)(?:\s+function)?|(?:loss|objective)(?:\s+function)?\s+(?:of|for|in|used\s+by)\s+(?P<method>.+?))\s*[?.!]?\s*$", re.IGNORECASE)  # "What is the DPO loss?", "What is the objective of DPO?"; not "How does X relate to the DPO loss?"
