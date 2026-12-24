@@ -912,6 +912,8 @@ def assess(answer, passages, known_text=""):
         if len(terms) < MIN_TERMS:  # a short claim whose predicate the passage states the opposite of ("deterministic" against "stochastic"): the opposition rules below, not coverage, decide
             in_passages |= {t for t in terms if t in _opposed_in(claim, support)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
+        if any(_same_comparison(claim, s) for s in every):  # "performs better than B" restates "outperforms B": the comparison words are the rules' to compare, not terms to repeat
+            in_passages, covered = in_passages | terms, covered | terms
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
             fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
             continue
@@ -1494,7 +1496,7 @@ def _registry_names():
 # Comparisons (17 Dec 2026): "A is simpler than B", "A outperforms B", "A is closer to B than to C". A claim that names the same pair as the passage sentence, with the same comparison, but in the
 # opposite roles says the opposite. Structural: the two arguments are aligned by their words (model names with digits included); no list of particular comparisons is involved.
 _COMPARATIVE = re.compile(r"\b(?:(?P<be>is|are|was|were|be|being|remains?)\s+)?(?:(?P<degree>more|less)\s+(?P<base>[a-z]+)|(?P<er>[a-z]{2,}er)|(?P<irr>better|worse))(?P<mid>(?:\s+(?!than\b)[\w-]+){0,7}?)\s+than\b(?P<to>\s+to\b)?", re.IGNORECASE)
-_BEATS = re.compile(r"\b(?P<verb>outperform|outperforms|outperformed|outperforming|beat|beats|beaten|exceed|exceeds|exceeded|surpass|surpasses|surpassed|underperform|underperforms|underperformed)\b", re.IGNORECASE)
+_BEATS = re.compile(r"\b(?P<verb>outperform|outperforms|outperformed|outperforming|beat|beats|beaten|exceed|exceeds|exceeded|surpass|surpasses|surpassed|underperform|underperforms|underperformed|trail|trails|trailed)\b", re.IGNORECASE)
 _NOT_ER = frozenset("other either neither whether rather after over under number layer paper together however never ever per inner outer upper lower order water matter later".split())
 _IRREGULAR = {"better": ("good", 1), "worse": ("good", -1)}
 _ARG_STOP = frozenset("a an the its their our this that these those of in on at for by with and or than to as".split())
@@ -1514,8 +1516,8 @@ def _comparison(sentence):
     if match and (match.group("er") or "").lower() in _NOT_ER:
         match = None
     if match:
-        if match.group("irr"):
-            kind, sign = _IRREGULAR[match.group("irr").lower()]
+        if (match.group("irr") or match.group("er") or "").lower() in _IRREGULAR:  # "better" also fits the "-er" form; it is the comparative of "good" (27 Dec 2026)
+            kind, sign = _IRREGULAR[(match.group("irr") or match.group("er")).lower()]
         elif match.group("degree"):
             kind, sign = _stem(match.group("base").lower()), (1 if match.group("degree").lower() == "more" else -1)
         else:
@@ -1532,7 +1534,7 @@ def _comparison(sentence):
             left = inner.group(1)
             kind = kind + " to"
         else:
-            if not match.group("be") and not match.group("irr"):
+            if not match.group("be") and not match.group("irr") and kind != "good":
                 return None  # "uses more heads than ...": not a comparison of the subject itself
             left = text[:match.start()]
         left = re.split(r"[,;:]|\b(?:that|which|because|while|when|whereas)\b", left)[-1]
@@ -1550,7 +1552,7 @@ def _comparison(sentence):
         a, b = _arg_key(left), _arg_key(right)
         if passive:
             a, b = b, a
-        return (a, b, "outperform", -1 if verb.group("verb").lower().startswith("under") else 1) if a and b else None
+        return (a, b, "outperform", -1 if verb.group("verb").lower().startswith(("under", "trail")) else 1) if a and b else None
     return None
 
 
@@ -1558,9 +1560,25 @@ def _same_argument(x, y):
     return bool(x and y) and (x == y or (len(x & y) >= max(1, min(len(x), len(y)) - 0) and (x <= y or y <= x)))
 
 
+def _performance_comparison(sentence):
+    """_comparison with "better/worse than" and the outperform verbs read as one comparison (27 Dec 2026): "performs worse than B" says what "underperforms B" says, the opposite of
+    "outperforms B"."""
+    found = _comparison(sentence)
+    return (found[0], found[1], "outperform", found[3]) if found and found[2] == "good" else found
+
+
+def _same_comparison(claim, best):
+    """True when claim and passage sentence compare the same two things the same way, the claim in "better/worse than" or outperform-verb wording: the comparison words then need not
+    be repeated for the claim to be covered."""
+    mine, theirs = _performance_comparison(claim), _performance_comparison(best)
+    if not mine or not theirs or mine[2] != "outperform" or theirs[2] != "outperform" or _same_argument(mine[0], mine[1]):
+        return False
+    return (_same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1])) or (_same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0]))
+
+
 def _comparison_reversal(claim, best):
     """"A is more X than B" against "B is more X than A" (or "A is less X than B" against "A is more X than B"): a description of the clash, or ""."""
-    mine, theirs = _comparison(claim), _comparison(best)
+    mine, theirs = _performance_comparison(claim), _performance_comparison(best)
     if not mine or not theirs or mine[2] != theirs[2]:
         return ""
     (a, b, kind, sign), (c, d, _, other) = mine, theirs
