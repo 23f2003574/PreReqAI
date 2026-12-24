@@ -576,6 +576,27 @@ class RuleBasedTutor(BaseTutor):
         return "From the paper's first page: " + "; ".join(parts) + "."
 
     @staticmethod
+    def _author_ordinal_answer(paper, match, cite):
+        """The first, second, ..., last or first N authors, read from the PDF's metadata list in its order (26 Dec 2026); never guessed from the text."""
+        metadata = getattr(paper, "metadata", None)
+        listed = [name.strip() for name in re.split(r",\s*(?:and\s+)?|;\s*|\s+and\s+", (getattr(metadata, "author", "") or "").strip()) if name.strip()]
+        if not listed:
+            return "The PDF's metadata lists no authors, and I do not guess them from the text."
+        cite("metadata~authors", ", ".join(listed), None, "PDF metadata")
+        count = len(listed)
+        names = f"{count} author{'s' if count != 1 else ''}"
+        if match.group("many"):
+            wanted = _AUTHOR_COUNT_WORDS.get(match.group("many").lower()) or int(match.group("many"))
+            if wanted > count:
+                return f"The PDF's metadata lists only {names}: {', '.join(listed)}."
+            return f"The first {wanted} authors (as listed in the PDF's metadata) are {', '.join(listed[:wanted])}."
+        word = match.group("which").lower()
+        position = count if word == "last" else _AUTHOR_ORDINALS[word]
+        if position > count:
+            return f"The PDF's metadata lists only {names}, so there is no {word} author."
+        return f"The {word} author (as listed in the PDF's metadata, {position} of {count}) is {listed[position - 1]}."
+
+    @staticmethod
     def _citation_answer(paper, question):
         """Questions the bibliography and the paper's metadata answer: 'Which paper introduced PPO?' / 'Who proposed the Bradley-Terry model?' (the work cited beside the name in the paper's own sentence, resolved to its
         parsed reference), 'What is reference 46?' and 'Who are the authors of this paper?' (the PDF's metadata). A marker whose number the bibliography lacks is reported as unresolved; nothing is invented."""
@@ -589,6 +610,9 @@ class RuleBasedTutor(BaseTutor):
             if described:
                 _cite(f"reference~{n}", described, None, "References", reference=n)
             return f"Reference [{n}] is {described}." if described else f"This paper's parsed bibliography has no reference [{n}]."
+        ordinal = _AUTHOR_ORDINAL_QUESTION.search(text)
+        if ordinal:
+            return RuleBasedTutor._author_ordinal_answer(paper, ordinal, _cite)
         if _AUTHORS_QUESTION.search(text):
             metadata = getattr(paper, "metadata", None)
             authors = (getattr(metadata, "author", "") or "").strip()
@@ -987,6 +1011,11 @@ def _tabular(text):
 
 _ASKS_A_SETTING = re.compile(r"\b(?:size|sizes|rate|rates|length|lengths|number|count|dimension|dimensions|value|values|ratio|threshold|width|depth)\s*(?:of\s+(?:the\s+)?[\w\- ]+?)?\s*$", re.IGNORECASE)  # what a measure word ends: "window size", "number of layers"
 _AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
+_AUTHOR_ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "last": 0}
+_AUTHOR_COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+# "Who is the first author?", "Who is the paper's last author?", "Who are the first three authors?"; "author" must follow, so "Who is the first expert chosen?" is not one (26 Dec 2026)
+_AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe\s+(?:paper'?s\s+)?(?:(?P<which>" + "|".join(_AUTHOR_ORDINALS)
+                                      + r")|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
 _EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)
 _OBJECTIVE_QUESTION = re.compile(r"^\s*(?:(?:what|which)\s+(?:is|are)\s+|(?:show|give|state|explain|write|tell)\s+(?:me\s+)?)(?:the\s+)?(?:(?P<named>.+?)\s+(?:loss|objective)(?:\s+function)?|(?:loss|objective)(?:\s+function)?\s+(?:of|for|in|used\s+by)\s+(?P<method>.+?))\s*[?.!]?\s*$", re.IGNORECASE)  # "What is the DPO loss?", "What is the objective of DPO?"; not "How does X relate to the DPO loss?"
