@@ -426,9 +426,13 @@ def quantity_phrases(sentence):
     return [phrase for _, phrase in _phrase_spans(sentence)]
 
 
+# "the top-2 experts" (24 Dec 2026): the number after "top-" counts the noun that follows, unless that noun is a metric ("top-1 accuracy" is a measure, not one accuracy)
+_TOP_N = re.compile(r"\b(top)-(?=\d+\s+(?!(?:accuracy|error|errors|score|scores|precision|recall|performance|rate|rates)\b)[a-z])", re.IGNORECASE)
+
+
 def _phrase_spans(sentence):
     """quantity_phrases with the (start, end) of each number in the whitespace-normalised sentence."""
-    text, found = " ".join(str(sentence).split()), []
+    text, found = _TOP_N.sub(r"\1 ", " ".join(str(sentence).split())), []  # "top-2 experts" counts 2 experts, like "top 2 experts" (same length, so the spans still fit the sentence)
     for match in _NUMBER.finditer(text):
         value = _value(match)
         if value is None or (value == 1 and match.group(0).lower() == "one") or (match.group("u") or "").strip():
