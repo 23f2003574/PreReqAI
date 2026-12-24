@@ -131,7 +131,7 @@ def get_session(session_id: str):
         "plan_start": session.plan_start_date().isoformat(),
         "study_progress": adapted.get("study_progress", []),  # a studied subject that assessed answers call back is shown as not complete
 
-        "readiness": session.report.get("readiness"),
+        "readiness": adapted.get("readiness"),  # counted over the adapted steps: a subject planned again keeps the paper from being ready
 
         "next_resources": _next_resources(session.report),
 

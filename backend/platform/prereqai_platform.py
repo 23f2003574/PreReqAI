@@ -565,10 +565,20 @@ class PreReqAIPlatform:
         session = session_manager.get(session_id)
         if session is None or session.paper is None:
             return None
+        from backend import adaptive_plan
+        from backend.models.paper import StudyProgress
+
         planned = {_concept_key(item.concept): item.concept for item in session.paper.study_progress}
+        again = {_concept_key(step["concept"]): step["concept"] for step in adaptive_plan.session_report(session).get("learning_plan", []) if step.get("reinstated")}
+        own = {_concept_key(step.concept) for step in session.paper.learning_plan}
+        planned.update({key: name for key, name in again.items() if key not in planned})  # a known subject that assessed answers planned again is a step of the plan too (24 Dec 2026)
         if _concept_key(concept) not in planned:  # matched like --studied and question topics: case-insensitively
             raise ValueError(f"'{concept}' is not a concept in this session's study plan ({', '.join(planned.values()) or 'it is empty'})")
         concept = planned[_concept_key(concept)]
+        if _concept_key(concept) not in own:  # a step planned again, outside the analysis's own plan: its studied mark is a progress item of its own
+            session.paper.study_progress = [item for item in session.paper.study_progress if _concept_key(item.concept) != _concept_key(concept)]
+            if studied:  # unmarking removes the item, so the adapted plan schedules the step again rather than a stale unstudied item blocking readiness
+                session.paper.study_progress.append(StudyProgress(concept=concept, completed=True, progress_percent=100))
         tracker = StudyProgressTracker()
         (tracker.complete if studied else tracker.reset)(session.paper, concept)
         fresh = self._refresh_progress(session.paper, session.report)
