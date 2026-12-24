@@ -34,7 +34,8 @@ def plan_markdown(report, start=None):
         lines += [f"{ticked} of {len(steps)} studied, about {left:g}h left" + (f" ({maths:g}h of it mathematics)." if maths else "."), ""]
     from backend.platform.prereqai_platform import KNOWN_REASON
 
-    known = [item["concept"] for item in report.get("missing_prerequisites", []) if item.get("reason") == KNOWN_REASON]
+    again = {step["concept"] for step in steps if step.get("reinstated")}  # called known, then planned again by the learner's assessed answers: to be studied, not known (24 Dec 2026)
+    known = [item["concept"] for item in report.get("missing_prerequisites", []) if item.get("reason") == KNOWN_REASON and item["concept"] not in again]
     if known:  # kept in the file so `--resume` does not put concepts the learner already knows back into the plan
         lines += [f"Already known: {'; '.join(_one_line(name) for name in known)}", ""]
     study_time = report.get("study_time") or {}
