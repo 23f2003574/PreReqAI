@@ -271,11 +271,30 @@ def _names_a_value(sentence):
     return named
 
 
-def claims_of(answer):
+def claims_of(answer, support=""):
     """The sentences of an answer that make a claim: not a question, and with at least MIN_TERMS content terms, or at least MIN_QUANTITY_TERMS when the sentence counts something (a short quantitative claim is
     specific enough to check) or names a value (a member of a closed family such as an optimizer, or an activation: "The optimizer is RMSprop." is a claim); a short sentence naming nothing stays too vague to judge."""
     return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?")
-            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence) or _names_a_value(sentence) or _states_a_ratio(sentence))))]
+            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence) or _names_a_value(sentence) or _states_a_ratio(sentence)
+                                                                                    or _opposed_in(sentence, support))))]
+
+
+_PREFIXES = ("un", "in", "im", "ir", "il", "non-", "non")
+
+
+def _opposites(word):
+    """The words that say the opposite of `word`: its ANTONYMS partners, the word without its negating prefix ("unstable": stable) and the word with one ("stable": unstable)."""
+    found = {b if a == word else a for a, b in ANTONYMS if word in (a, b)}
+    found.add(_prefix_opposites(word))
+    found.update(prefix + word for prefix in _PREFIXES if _prefix_opposites(prefix + word) == word)
+    return found - {""}
+
+
+def _opposed_in(claim, support):
+    """The content terms of `claim` whose opposite word occurs in `support`. A two-term sentence with such a term ("The policy is deterministic." against a passage saying
+    "stochastic") is a claim the passages can contradict (24 Dec 2026: it was never assessed, so it was accepted); any other two-term sentence stays too vague to judge."""
+    there = set(re.findall(r"[a-z][a-z-]*", support.lower()))
+    return {term for word in set(re.findall(r"[a-z][a-z-]*", claim.lower())) if _opposites(word) & there for term in _terms(word)}
 
 
 def _states_a_ratio(sentence):
@@ -804,7 +823,7 @@ def assess(answer, passages, known_text=""):
     registry = _registry_names()
     aliases = [(c.name, c.aliases) for c in _registry()]
     every = [s for passage in passages for s in split_sentences(" ".join(passage.split()))]
-    for claim in claims_of(answer):
+    for claim in claims_of(answer, support):
         terms = _terms(without_comparators(claim)) or _terms(claim)  # "fewer than 10 examples": the bound is the quantity rules' to compare, not a term the passage must repeat (23 Dec 2026)
         if len(terms) > 2:
             terms = {t for t in terms if not (t in _NUMBER_WORDS and t not in support_terms)} or terms  # "eight experts" for "8 experts": the number is the quantity rules' to compare, not a term the passage must spell the same way
@@ -824,6 +843,8 @@ def assess(answer, passages, known_text=""):
         in_passages = {t for t in terms if _present(t, support_terms, synonyms)}
         if _FROM_TO.search(claim) and _FROM_TO.search(support):  # "increased from 60% to 70%" against "decreased from 70% to 60%" (24 Dec 2026): the opposite direction word is the
             in_passages |= {t for t in terms if _opposed_direction(t, support_terms)}  # same term read the other way, so the ends of the change, not coverage, decide
+        if len(terms) < MIN_TERMS:  # a short claim whose predicate the passage states the opposite of ("deterministic" against "stochastic"): the opposition rules below, not coverage, decide
+            in_passages |= {t for t in terms if t in _opposed_in(claim, support)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
             fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
@@ -958,7 +979,7 @@ def assess(answer, passages, known_text=""):
     for item in failed.values():
         if item["verdict"] == INSUFFICIENT and _opposes(item["claim"], sentences):
             item["verdict"] = CONTRADICTED  # the claim was first stopped for want of coverage, but the passage sentence it overlaps most says the opposite: that is a contradiction, not a gap
-    return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
+    return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer, support)]
 
 
 _FIXED_WORDS = re.compile(r"\b(?:frozen|fixed|held\s+fixed|kept\s+fixed|static|untrained)\b", re.IGNORECASE)
@@ -1131,6 +1152,9 @@ def _same_bearer(a, b):
 _OPPOSITE_PREFIX = re.compile(r"^(?:(?P<n>non-?|un)(?P<a>[a-z\-]{4,})|(?:in|im|ir|il)(?P<b>[a-z]{2,}(?:ent|ant|able|ible|ably|ibly|ently|antly|ate|ately|ete|etely|ect|ectly|ite|itely|ive|ively|al|ally|ar|arly|ency|ance|ence|acy|ity|cise|cisely|id)))$")
 _NOT_OPPOSITES = frozenset("""invariant invariance invariants invariably indifferent inflammable invaluable invaluably intense intensive instance inherent inherently intent incident incidence import important impressive improvement impact unique uniform union universal
 universe universally unit until unless unlike under understanding unfold imminent immanent instant instantly intuitive include implant instate inordinate""".split())  # the prefix of these is part of the word, or the word does not say the opposite ("invariant" is not the opposite of "variant")
+
+
+_ANTONYM_WORDS = frozenset(word for pair in ANTONYMS for word in pair)
 
 
 def _prefix_opposites(word):
