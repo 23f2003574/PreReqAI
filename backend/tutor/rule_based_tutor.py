@@ -601,6 +601,8 @@ class RuleBasedTutor(BaseTutor):
                 continue
             values = cells[1:] if len(cells) == len(headers) + 1 else cells
             for header, value in zip(headers, values):
+                if _GENERIC_HEADER.match(key(header)) or key(value) == key(label) or _BARE_SIZE.match(str(value).strip()):
+                    continue  # the row-label column ("Model") or the model's size ("13B") is not a result (27 Dec 2026)
                 if key(header) and f" {key(header)} " in asked and key(header) != key(label) and re.search(r"\d", str(value)):
                     found.append((-len(key(label)) - len(key(header)), row, header, value))
         if not found:
@@ -1077,6 +1079,8 @@ _AUTHOR_COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "se
 # "Who is the first author?", "Who is the paper's last author?", "Who are the first three authors?"; "author" must follow, so "Who is the first expert chosen?" is not one (26 Dec 2026)
 _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe\s+(?:paper'?s\s+)?(?:(?P<which>" + "|".join(_AUTHOR_ORDINALS)
                                       + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
+_GENERIC_HEADER = re.compile(r"^(?:models?|methods?|names?|systems?|approach(?:es)?|settings?|column \d+|size|params?|parameters?|#\s*params?)$")
+_BARE_SIZE = re.compile(r"^~?\d+(?:\.\d+)?\s*[BMKT]$", re.IGNORECASE)
 _NTH_EQUATION = re.compile(r"\bthe\s+(?P<nth>" + "|".join(_AUTHOR_ORDINALS) + r"|\d{1,3}(?:st|nd|rd|th))\s+(?:equation|formula)\b", re.IGNORECASE)
 _INTRODUCED_QUESTION = re.compile(r"^\s*(?:(?:which|what)\s+(?:paper|work|study|article|reference|publication)\s+(?:first\s+)?|who\s+(?:first\s+)?)(?:introduced|proposed|presented|developed|invented|created|came up with)\s+(?P<subject>.+?)\s*\??\s*$", re.IGNORECASE)
 _EQUATION_NUMBER = re.compile(r"\b(?:eqs?|equations?|formulas?|formulae)\b\.?\s*(?:no\.?\s*|number\s*|#\s*)?\(?\s*(\d{1,3})\s*\)?(?![\d.]*\d)", re.IGNORECASE)
