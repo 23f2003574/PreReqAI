@@ -1,11 +1,15 @@
 """Subjects planned again are laid out foundations first: after what they build on and before what builds on them, in the proposal, in the adapted plan and on the calendar."""
 from datetime import date
+import re
 
 import pytest
+from fastapi.testclient import TestClient
 
-from backend import adaptive_plan, study_calendar
+from backend import adaptive_plan, mastery_model, study_calendar
+from backend.main import app
 from backend.prerequisites.prerequisite_learning_planner import PrerequisiteLearningPlanner
 from backend.prerequisites.prerequisite_paths import KNOWN_REASON
+from backend.tutor.quiz_session import _lookup
 
 pytestmark = pytest.mark.prereqai
 GRAPH = PrerequisiteLearningPlanner._needs()
@@ -75,3 +79,57 @@ def test_a_rejected_step_stays_listed_without_time_and_off_the_calendar():
     paper = report(["Neural Networks"], ["Calculus"])
     proposal, adapted, days = orders(paper, misses("Neural Networks"), {"Calculus": "reject"})
     assert proposal.index("Calculus") < proposal.index("Neural Networks") and "Calculus" not in adapted and "Calculus" not in days
+
+
+# The same order in every list of a session (audit 27 Dec 2026): Neural Networks, planned again, was step 3 of the adapted plan but last in study_progress, and plan.md renumbered
+# it from 3 to 5 once it was marked studied, while next_resources and the tutor listed it third.
+_PDF = "backend/prereqai_eval/benchmark/pdfs/mixtral.pdf"
+_ORDER = ["Linear Algebra", "Attention", "Neural Networks", "Transformer", "Softmax"]
+
+
+@pytest.fixture
+def api_client(monkeypatch, tmp_path):
+    monkeypatch.setenv("PREREQAI_SESSION_DIR", str(tmp_path / "sessions"))
+    monkeypatch.delenv("PREREQAI_PROFILE_DIR", raising=False)
+    monkeypatch.setattr(mastery_model, "RAPID_GUESS_SECONDS", 0)
+    return TestClient(app, base_url="http://localhost")
+
+
+def _api_analyse(api_client, **data):
+    with open(_PDF, "rb") as handle:
+        return api_client.post("/api/prerequisites/analyze", files={"paper": ("p.pdf", handle, "application/pdf")}, data=data).json()["session_id"]
+
+
+def _api_fail(api_client, session, concept):
+    for _ in range(3):
+        question = api_client.get(f"/api/session/{session}/diagnostic/question", params={"concept": concept}).json()
+        right = _lookup(question["question_id"])[2]["answer"]
+        wrong = next(i for i, option in enumerate(question["options"]) if option != right)
+        api_client.post(f"/api/session/{session}/diagnostic/answer", json={"question_id": question["question_id"], "choice": wrong, "confidence": "high"})
+
+
+def _api_orders(api_client, session):
+    view = api_client.get(f"/api/session/{session}").json()
+    plan = re.findall(r"^- \[[ x]\] (\d+)\. (.+?) \(~", api_client.get(f"/api/session/{session}/plan").text, re.MULTILINE)
+    answer = api_client.post(f"/api/session/{session}/question", json={"question": "What should I study before reading this paper?"}).json()["responses"][0]["answer"]
+    told = sorted((answer.find(name), name) for name in _ORDER if name in answer)
+    return [item["concept"] for item in view["study_progress"]], [name for _, name in plan], dict((name, int(n)) for n, name in plan), [name for _, name in told], view["next_resources"]
+
+
+def test_the_planned_again_step_has_one_place_before_and_after_studying(api_client):
+    session = _api_analyse(api_client, known="Neural Networks")
+    _api_fail(api_client, session, "Neural Networks")
+    progress, plan, numbers, told, resources = _api_orders(api_client, session)
+    assert progress == plan == told == _ORDER and [r["concept"] for r in resources] == _ORDER and numbers["Neural Networks"] == 3
+    api_client.post(f"/api/prerequisites/sessions/{session}/studied", params={"concept": "Neural Networks"})
+    progress, plan, numbers, _, resources = _api_orders(api_client, session)
+    assert progress == plan == _ORDER and numbers["Neural Networks"] == 3
+    assert [r["concept"] for r in resources] == [name for name in _ORDER if name != "Neural Networks"]
+    api_client.delete(f"/api/prerequisites/sessions/{session}/studied", params={"concept": "Neural Networks"})
+    assert _api_orders(api_client, session)[2]["Neural Networks"] == 3
+
+
+def test_an_unadapted_plan_keeps_its_order(api_client):
+    session = _api_analyse(api_client)
+    progress, plan, numbers, _, _ = _api_orders(api_client, session)
+    assert progress == plan and sorted(plan) == sorted(_ORDER) and list(numbers.values()) == [1, 2, 3, 4, 5]

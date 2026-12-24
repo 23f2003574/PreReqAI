@@ -362,8 +362,15 @@ def adapted_report(report, attempts, overrides=None, profile=None):
         following = set(order[order.index(name) + 1:])
         at = next((i for i, s in enumerate(steps) if s["concept"] in following), len(steps))
         steps.insert(at, {"concept": name, "estimated_hours": reinstated[name], "original_hours": 0.0, "adapted": True, "reinstated": True, "reason": why.get(name, "")})
-    steps += [{"concept": name, "estimated_hours": _known_hours(name), "original_hours": 0.0, "adapted": True, "reinstated": True, "studied": True,
-               "reason": "you said you know this, then your assessed answers planned it again and you marked it studied"} for name in done_again]
+    before: list = []
+    if done_again:  # where the proposal put it before it was studied, so its number does not change when it is ticked (27 Dec 2026)
+        unticked = {**report, "study_progress": [{**item, "completed": False} if item["concept"] in done_again else item for item in report.get("study_progress", [])]}
+        before = [item["concept"] for item in propose(unticked, attempts, overrides, None, profile)["plan"]]
+    for name in done_again:
+        following = set(before[before.index(name) + 1:]) if name in before else set()
+        at = next((i for i, s in enumerate(steps) if s["concept"] in following), len(steps))
+        steps.insert(at, {"concept": name, "estimated_hours": _known_hours(name), "original_hours": 0.0, "adapted": True, "reinstated": True, "studied": True,
+                          "reason": "you said you know this, then your assessed answers planned it again and you marked it studied"})
     if any(s.get("reinstated") and "step" not in s for s in steps):  # a step planned again has no number of its own: number the plan again in its new order (the plan file lists by number)
         steps = [{**s, "step": i} for i, s in enumerate(steps, 1)]
     found = {**report, "learning_plan": steps, "adapted_concepts": sorted(changed)}
@@ -376,6 +383,9 @@ def adapted_report(report, attempts, overrides=None, profile=None):
     missing = [s["concept"] for s in steps if s.get("reinstated") and s["concept"] not in {item["concept"] for item in progress}]
     if missing:  # a known subject planned again is a step to study: it is in the progress list, unstudied, until the learner marks it studied (24 Dec 2026)
         found["study_progress"] = [*progress, *({"concept": name, "completed": False, "progress_percent": 0, "reinstated": True} for name in missing)]
+    if found.get("study_progress"):  # the progress list in the plan's order, a step planned again in its place rather than last (27 Dec 2026)
+        place = {step["concept"]: i for i, step in enumerate(steps)}
+        found["study_progress"] = sorted(found["study_progress"], key=lambda item: place.get(item["concept"], len(place)))
     if again or missing:
         found["readiness"] = _adapted_readiness(report.get("readiness"), found["study_progress"])
     if report.get("study_time"):  # the hours, days and day-by-day schedule of the adapted plan, so the page, the plan file and the calendar give one figure
