@@ -140,7 +140,7 @@ class RuleBasedTutor(BaseTutor):
         source, answer = "", ""
         for source, produce in (
             ("quiz", lambda: self._quiz_answer(paper, session, question)),
-            ("time", lambda: self._concept_time_answer(paper, question)),
+            ("time", lambda: self._concept_time_answer(_adapted_paper(paper, session), question)),
             ("resources", lambda: self._resources_answer(paper, question)),
             ("prerequisites", lambda: self._concept_prerequisites_answer(paper, question)),
             ("symbol", lambda: self._symbol_answer(paper, question)),
@@ -435,7 +435,8 @@ class RuleBasedTutor(BaseTutor):
             pattern = _name_pattern(step.concept, plural=False)
             if re.search(pattern, text):
                 done = " You have already studied it." if step.concept in RuleBasedTutor._studied(paper) else ""
-                return f"{step.concept}: about {step.estimated_hours} hours of study.{done}"
+                again = " It is planned again: you said you know it, but your assessed answers showed gaps." if getattr(step, "reinstated", False) else ""
+                return f"{step.concept}: about {step.estimated_hours} hours of study.{again}{done}"
         # A concept the learner already knows (or the paper covers) is not in the plan, so it has no hours: say so rather than
         # falling through to its definition, which does not answer "how long".
         satisfied = sorted(
@@ -905,6 +906,8 @@ class RuleBasedTutor(BaseTutor):
             if estimate.total_hours == 0 or (plan and all(step.concept in done for step in plan)):
                 return "You have studied every planned prerequisite; no preparation time is left."
             hours = sum(step.estimated_hours for step in plan if step.concept not in done) if plan else estimate.total_hours
+            if getattr(paper, "adapted_remaining_hours", None) is not None:
+                hours = paper.adapted_remaining_hours  # the session view's remaining hours, mathematics steps included (27 Dec 2026)
             days = max(1, estimate.recommended_days)  # the estimate already schedules only the steps that are not studied
             return (
                 f"Plan about {hours} hours of preparation, roughly "
@@ -1104,8 +1107,13 @@ class _AdaptedPaper:
 
         self._paper = paper
         steps = [step for step in report.get("learning_plan", []) if not step.get("skipped")]
-        self.learning_plan = [SimpleNamespace(concept=step["concept"], order=step.get("step", position), estimated_hours=step["estimated_hours"])
+        self.learning_plan = [SimpleNamespace(concept=step["concept"], order=step.get("step", position), estimated_hours=step["estimated_hours"], reinstated=bool(step.get("reinstated")))
                               for position, step in enumerate(steps, 1)]
+        time = report.get("study_time")
+        if isinstance(time, dict) and time.get("adapted"):  # the adapted hours and days the session view gives, not the analysis's base estimate (27 Dec 2026)
+            self.study_time = SimpleNamespace(total_hours=time.get("total_hours", 0), recommended_days=time.get("recommended_days", 1),
+                                              average_hours_per_day=time.get("hours_per_day", 0), daily_hours=time.get("daily_hours"), schedule=time.get("schedule", []))
+            self.adapted_remaining_hours = round(float(time.get("remaining_hours", 0)), 1)
         self.study_progress = [SimpleNamespace(concept=item["concept"], completed=bool(item.get("completed"))) for item in report.get("study_progress", [])]
         readiness = report.get("readiness")
         self.readiness = SimpleNamespace(**readiness) if isinstance(readiness, dict) else getattr(paper, "readiness", None)
