@@ -984,10 +984,14 @@ def assess(answer, passages, known_text=""):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
+        if ((clash and "/" in clash) or flipped) and _clausewise_agrees(plain, plain_best):
+            clash, flipped = None, None  # "improves accuracy but hurts perplexity" restates "hurts perplexity but improves accuracy" clause by clause, in the other order (27 Dec 2026)
+        if not clash and not flipped:
+            clash = _clausewise_effect_clash(plain, plain_best) or None  # "reduces overfitting but increases training time" against the swapped sentence (27 Dec 2026)
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
-        reversal = _order_reversal(plain, plain_best) or _comparison_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
+        reversal = (not _clausewise_agrees(plain, plain_best) and _order_reversal(plain, plain_best)) or _comparison_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
             continue
@@ -1151,6 +1155,46 @@ def _substitution(claim, best, available, synonyms):
     if (interior or edge) and len(blocks) == 1 and len(found) == 1 and len(found[0][0]) <= MAX_SUBSTITUTED and len(found[0][1]) <= MAX_REPLACED:  # the claim copies the sentence except for that one block: a rewording that moves terms is not a substitution
         return [_surface(claim, t) for t in found[0][0]], [_surface(best, t) for t in found[0][1]]
     return None
+
+
+_COMPARATIVE_WORDS = frozenset("less more fewer higher lower larger smaller better worse greater faster slower above below most least".split())
+_EFFECT_OBJECT = re.compile(r"\b(?=(?P<effect>[a-z]+)\s+(?:the\s+|its\s+|their\s+)?(?P<object>[a-z][a-z-]*))", re.IGNORECASE)
+
+
+def _clause_effects(sentence):
+    """{object term: effect word} for each clause of `sentence` that applies an effect word with a direction (an ANTONYMS member, or an up/down word) to an object: "reduces overfitting but
+    increases training time" -> {overfit: reduces, train: increases}. An object with two effects in the sentence is left out (it is not one claim about it)."""
+    opposed = {w for pair in ANTONYMS for w in pair} | _UP | _DOWN
+    opposed = {w for w in opposed if len(w) > 3 and w.endswith(("s", "ed")) and w not in _COMPARATIVE_WORDS}  # an effect verb ("reduces", "hurt"s), not a comparative ("less") or a noun
+    found: dict = {}
+    for clause in _CLAUSE_SPLIT.split(sentence):
+        for match in _EFFECT_OBJECT.finditer(clause or ""):
+            effect = match.group("effect").lower()
+            terms = _terms(match.group("object"))
+            if effect in opposed and terms and match.group("object").lower() not in _STOP_WORDS:
+                for term in terms:
+                    found[term] = None if term in found and found[term] != effect else effect
+    return {term: effect for term, effect in found.items() if effect}
+
+
+def _opposite_effects(a, b):
+    return a != b and ((a, b) in ANTONYMS or (b, a) in ANTONYMS or (a in _UP and b in _DOWN) or (a in _DOWN and b in _UP))
+
+
+def _clausewise_effect_clash(claim, best):
+    """"effect/opposite" when a clause of the claim applies an effect to an object that a clause of the passage sentence applies the opposite effect to, else "". Each object is compared
+    with its own clause, so words of the pair standing elsewhere in either sentence (the other clause's effect) cancel nothing (27 Dec 2026)."""
+    mine, theirs = _clause_effects(claim), _clause_effects(best)
+    for term, effect in mine.items():
+        if term in theirs and _opposite_effects(effect, theirs[term]):
+            return f"{effect}/{theirs[term]}"
+    return ""
+
+
+def _clausewise_agrees(claim, best):
+    """True when the claim applies effects to two or more objects and the passage sentence applies the same effect to each of them, clause by clause."""
+    mine, theirs = _clause_effects(claim), _clause_effects(best)
+    return len(set(mine.values())) >= 2 and all(theirs.get(term) == effect for term, effect in mine.items())
 
 
 def _coordinated(sentence, a, b):
