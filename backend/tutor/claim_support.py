@@ -2045,7 +2045,7 @@ def _universal_clash(claim, best):
 
 # "only X" against "X and Y" (26 Dec 2026): "The method is only evaluated on summarization." against "The method is evaluated on summarization and dialogue." The claim restricts a verb's object to one item that
 # the passage sentence lists with others after the same preposition and the same verb. A passage naming X alone neither confirms nor rules out "only X", and "only two experts" (a count) is left to the quantity rules.
-_ONLY_OBJECT = re.compile(r"\b(?:only\s+(?P<verb1>[a-z]+(?:ed|en))|(?P<verb2>[a-z]+(?:ed|en))\s+only)\s+(?P<prep>on|with|to|for|in|from)\s+(?:the\s+)?(?P<obj>[a-z][\w-]*(?:\s+[a-z][\w-]*)?)\s*(?=[.;]|$)",
+_ONLY_OBJECT = re.compile(r"\b(?:only\s+(?P<verb1>[a-z]+(?:ed|en)|[a-z]{3,}s)|(?P<verb2>[a-z]+(?:ed|en)|[a-z]{3,}s)\s+only)\s+(?P<prep>on|with|to|for|in|from)\s+(?:the\s+)?(?P<obj>[a-z][\w-]*(?:\s+[a-z][\w-]*)?)\s*(?=[.;]|$)",
                           re.IGNORECASE)
 
 
@@ -2057,8 +2057,15 @@ def _only_list_clash(claim, best):
     verb, prep, obj = (match.group("verb1") or match.group("verb2")).lower(), match.group("prep").lower(), match.group("obj").lower()
     if not re.search(rf"\b{re.escape(verb[:max(5, len(verb) - 3)])}", best, re.IGNORECASE):
         return None
-    for listed in re.finditer(rf"\b{prep}\s+(?P<list>[^.;]*?\b{re.escape(obj)}\b[^.;]*|[^.;]*?\b{re.escape(obj)}\b)", best, re.IGNORECASE):
-        items = [item.strip() for item in re.split(r",\s*(?:and\s+|or\s+)?|\s+and\s+", listed.group("list")) if item.strip()]
+    words = obj.split()
+    for listed in re.finditer(rf"\b{prep}\s+(?P<list>[^.;]*?\b{re.escape(words[0])}\b[^.;]*|[^.;]*?\b{re.escape(words[0])}\b)", best, re.IGNORECASE):
+        text = listed.group("list")
+        if len(words) == 2 and not re.search(rf"\b{re.escape(obj)}\b", text, re.IGNORECASE):  # "only on English text" against "on English and French text" (27 Dec 2026): the head is shared
+            shared = re.match(rf"(?P<items>.*?\b{re.escape(words[0])}\b.*?)\s+{re.escape(words[1])}\b", text, re.IGNORECASE)
+            if not shared:
+                continue
+            text = ", ".join(item.strip() + " " + words[1] for item in re.split(r",\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+", shared.group("items")) if item.strip())
+        items = [item.strip() for item in re.split(r",\s*(?:and\s+|or\s+)?|\s+and\s+", text) if item.strip()]
         if len(items) > 1 and any(re.search(rf"\b{re.escape(obj)}\b", item, re.IGNORECASE) for item in items) and not re.search(r"\bor\b", listed.group("list"), re.IGNORECASE):
             return f"only {verb} {prep} {obj}", f"{prep} {listed.group('list').strip()}"
     return None
