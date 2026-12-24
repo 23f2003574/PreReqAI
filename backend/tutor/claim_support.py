@@ -114,9 +114,19 @@ _FAMILIES = {  # sets of alternatives that one model setting takes one of at a t
     "activation": ("activation|nonlinearity", {"ReLU": r"ReLU", "GELU": r"GELU", "SwiGLU": r"SwiGLU", "tanh": r"tanh", "sigmoid": r"sigmoid"}),
     "shot setting": ("shot", {"zero": r"(?:zero|0)[- ]shot", "one": r"(?:one|1|single)[- ]shot", "few": r"(?:few|two|three|four|five|[2-9]|\d\d+)[- ]shot"}),
     "policy regime": ("policy", {"on-policy": r"on[- ]policy", "off-policy": r"off[- ]policy"}),
+    "licence": ("licen[cs]e[sd]?|licen[cs]ing", {"MIT": r"MIT", "Apache": r"Apache(?:[- ]2(?:\.0)?)?", "BSD": r"BSD", "GPL": r"GPL(?:[- ]?v?[23](?:\.0)?)?", "LGPL": r"LGPL", "AGPL": r"AGPL",
+                                                 "Creative Commons": r"CC[- ]BY(?:[- ](?:SA|NC|ND))*(?:[- ]\d\.\d)?|Creative\s+Commons|CC0"}),  # 26 Dec 2026
     "granularity": ("per", {"token": r"per[- ]token", "sequence": r"per[- ]sequence", "layer": r"per[- ]layer", "example": r"per[- ](?:example|sample)", "batch": r"per[- ]batch", "head": r"per[- ]head"}),
 }
 _NEAR_PAIRS = (frozenset({"Adam", "AdamW"}),)  # variants of one another, not alternatives
+
+
+_LICENSED = {"model": r"models?|weights|checkpoints?", "data": r"data(?:sets?)?|corpus|corpora|benchmarks?", "code": r"code|implementation|software|library"}
+
+
+def _licensed_subjects(sentence):
+    """What a licence sentence is about: the model (its weights), the data, or the code; a dataset and a model can be released under different licences."""
+    return {name for name, pattern in _LICENSED.items() if re.search(rf"\b(?:{pattern})\b", sentence, re.IGNORECASE)}
 
 
 def _family_clash(claim, best):
@@ -127,6 +137,8 @@ def _family_clash(claim, best):
             continue
         mine = {name for name, pattern in members.items() if re.search(rf"(?<![A-Za-z])(?:{pattern})(?![A-Za-z])" if name not in ("Adam",) else r"(?<![A-Za-z])Adam(?![A-Za-z])", claim, re.IGNORECASE if name not in ("Adam", "Lion") else 0)}
         theirs = {name for name, pattern in members.items() if re.search(rf"(?<![A-Za-z])(?:{pattern})(?![A-Za-z])" if name not in ("Adam",) else r"(?<![A-Za-z])Adam(?![A-Za-z])", best, re.IGNORECASE if name not in ("Adam", "Lion") else 0)}
+        if family == "licence" and _licensed_subjects(claim) and _licensed_subjects(best) and not _licensed_subjects(claim) & _licensed_subjects(best):
+            continue  # the dataset's licence against the model's: two things, each with its own licence
         if mine and theirs and not (mine & theirs) and len(mine) == 1 and len(theirs) == 1 and frozenset(mine | theirs) not in _NEAR_PAIRS:
             return family, next(iter(mine)), next(iter(theirs))
     return None
