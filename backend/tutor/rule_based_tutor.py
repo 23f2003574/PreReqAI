@@ -148,6 +148,7 @@ class RuleBasedTutor(BaseTutor):
             ("metadata", lambda: self._paper_metadata_answer(paper, question)),
             ("citation", lambda: self._citation_answer(paper, question)),
             ("section", lambda: self._section_answer(paper, question)),
+            ("table", lambda: self._table_value_answer(paper, question)),
             ("built_in", lambda: self._built_in_answer(paper, context, question)),
             ("overview", lambda: self._overview_answer(paper, question)),
             ("plan", lambda: self._study_plan_answer(_adapted_paper(paper, session), question)),
@@ -161,7 +162,7 @@ class RuleBasedTutor(BaseTutor):
         from .grounding import asks_for_paper_value, asks_of_a_named_entity, binds_entities, verified_passages
 
         why: list[str] = []
-        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation", "metadata", "section", "symbol") else []  # the paper's own sentences that match the question, each verified against its page
+        grounded = verified_passages(paper, asked, why=why) if source not in ("quiz", "time", "resources", "plan", "pointer", "prerequisites", "equation", "citation", "metadata", "section", "symbol", "table") else []  # the paper's own sentences that match the question, each verified against its page
         if source in ("built_in", "overview") and not grounded and asks_of_a_named_entity(asked):  # "What is the batch size for DPO?" of a paper that never says: not the definition of DPO (21 Dec 2026)
             answer = ""
         if source in ("built_in", "overview") and ("entity" in why or (not grounded and binds_entities(asked))):  # a value asked of a model the paper does not speak about ("How many experts does GPT-4 use?"): the concept's generic definition is not an answer to it
@@ -186,7 +187,7 @@ class RuleBasedTutor(BaseTutor):
         if extractive:  # the sections the quoted passages come from, after any the retriever already named
             sections += [p["section"] for p in passages if p["section"] and p["section"] not in sections]
 
-        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation", "metadata", "section", "symbol") else [])
+        quoted = self._citations(passages) if extractive else (list(_EVIDENCE.get()) if answer and source in ("equation", "citation", "metadata", "section", "symbol", "table") else [])
         return TutorResponse(
             citations=quoted,
             grounding="extractive" if extractive and quoted else ("evidence" if quoted else ""),
@@ -574,6 +575,34 @@ class RuleBasedTutor(BaseTutor):
         if not parts:
             return "The paper's first pages state neither a venue nor a date, so I will not guess when it was published."
         return "From the paper's first page: " + "; ".join(parts) + "."
+
+    @staticmethod
+    def _table_value_answer(paper, question):
+        """A results-table figure asked of a named row and column (26 Dec 2026): "What does Mixtral 8x7B score on MMLU?" -> Table 2's row "Mixtral 8x7B", column "MMLU": 70.6%. Both the row's
+        label and the column's header must be named in the question (as whole words, a model's size included, so "LLaMA 2 7B" is not "LLaMA 2 70B"); a table given the other way round (a benchmark per
+        row, a model per column) is read the same way. Only rows table_search found and verified against the page are used; a benchmark the paper's tables lack gets '' (the other answers)."""
+        from backend import retrieval
+
+        def key(text):
+            return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", str(text)).replace("-", "").lower()))
+
+        asked = f" {key(question)} "
+        found = []
+        for row in retrieval.table_search(paper, question, limit=8):
+            label, headers, cells = row.get("row_label") or "", row.get("headers") or [], row.get("cells") or []
+            if not key(label) or f" {key(label)} " not in asked or len(cells) != len(headers) + 1 and len(cells) != len(headers):
+                continue
+            values = cells[1:] if len(cells) == len(headers) + 1 else cells
+            for header, value in zip(headers, values):
+                if key(header) and f" {key(header)} " in asked and key(header) != key(label) and re.search(r"\d", str(value)):
+                    found.append((-len(key(label)) - len(key(header)), row, header, value))
+        if not found:
+            return ""
+        _, row, header, value = min(found, key=lambda item: item[0])
+        label = re.sub(r"\s*\([^)]*\)", "", row["row_label"]).strip()
+        _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+        column = re.sub(r"\s*\([^)]*\)", "", header).strip()
+        return f"{value}: Table {row.get('table')} (page {row.get('page_number')}), row {label}, column {column}. The row reads: “{row['sentence']}”"
 
     @staticmethod
     def _author_ordinal_answer(paper, match, cite):
