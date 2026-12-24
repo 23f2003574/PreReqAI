@@ -102,12 +102,13 @@ def _next_resources(report):
     """Study links for the planned concepts not yet studied, in study order (same list as `analyze --resources`)."""
 
     done = studied_concepts(report)
-    order = {step["concept"]: step["step"] for step in report.get("learning_plan", [])}
-
-    return sorted(
-        (item for item in report.get("learning_resources", []) if item["concept"] not in done),
-        key=lambda item: order.get(item["concept"], len(order) + 1),
-    )
+    steps = [step for step in report.get("learning_plan", []) if not step.get("skipped")]
+    order = {step["concept"]: step.get("step", position) for position, step in enumerate(steps, 1)}
+    found = [item for item in report.get("learning_resources", []) if item["concept"] not in done and item["concept"] in order]
+    listed = {item["concept"] for item in found}
+    # a step with no curated resource (a known subject planned again) is still listed by name, so the next steps never read as finished while it is left (26 Dec 2026)
+    found += [{"concept": step["concept"], "title": step["concept"], "provider": None, "url": None} for step in steps if step["concept"] not in done and step["concept"] not in listed]
+    return sorted(found, key=lambda item: order.get(item["concept"], len(order) + 1))
 
 
 @router.get("/{session_id}")
@@ -133,7 +134,7 @@ def get_session(session_id: str):
 
         "readiness": adapted.get("readiness"),  # counted over the adapted steps: a subject planned again keeps the paper from being ready
 
-        "next_resources": _next_resources(session.report),
+        "next_resources": _next_resources(adapted),  # the adapted plan's unstudied steps, a step planned again included (26 Dec 2026)
 
         "study_time": adapted.get("study_time"),  # the adapted plan's hours and days, as the calendar and the plan file give them
 

@@ -150,7 +150,7 @@ class RuleBasedTutor(BaseTutor):
             ("section", lambda: self._section_answer(paper, question)),
             ("built_in", lambda: self._built_in_answer(paper, context, question)),
             ("overview", lambda: self._overview_answer(paper, question)),
-            ("plan", lambda: self._study_plan_answer(paper, question)),
+            ("plan", lambda: self._study_plan_answer(_adapted_paper(paper, session), question)),
             ("pointer", lambda: self._name_a_concept_answer(paper) if pointer and not topic else ""),
         ):
             answer = produce()
@@ -1024,3 +1024,31 @@ ANSWERABLE_HINT = ("Questions this release can answer: 'What is <concept>?' for 
                    "'How much have I completed?', 'Which prerequisites does <concept> need?', 'Which equations are in the paper?', "
                    "'What does Figure 1 show?', 'What does section 2 say?', 'Summarize this paper' and 'Quiz me'.")
 
+
+class _AdaptedPaper:
+    """`paper` seen through its session's adapted plan (adaptive_plan.session_report): the plan steps, study progress and readiness the session view, the calendar and the plan file
+    give, so the tutor never calls a paper ready while a step the learner's assessed answers planned again is unstudied (26 Dec 2026). Everything else is the paper's own."""
+
+    def __init__(self, paper, report):
+        from types import SimpleNamespace
+
+        self._paper = paper
+        steps = [step for step in report.get("learning_plan", []) if not step.get("skipped")]
+        self.learning_plan = [SimpleNamespace(concept=step["concept"], order=step.get("step", position), estimated_hours=step["estimated_hours"])
+                              for position, step in enumerate(steps, 1)]
+        self.study_progress = [SimpleNamespace(concept=item["concept"], completed=bool(item.get("completed"))) for item in report.get("study_progress", [])]
+        readiness = report.get("readiness")
+        self.readiness = SimpleNamespace(**readiness) if isinstance(readiness, dict) else getattr(paper, "readiness", None)
+
+    def __getattr__(self, name):
+        return getattr(self._paper, name)
+
+
+def _adapted_paper(paper, session):
+    """The paper as its session's adapted plan schedules it, or the paper itself when the session has no report or nothing was adapted."""
+    if session is None or not getattr(session, "report", None):
+        return paper
+    from backend import adaptive_plan
+
+    adapted = adaptive_plan.session_report(session)
+    return paper if adapted is session.report else _AdaptedPaper(paper, adapted)
