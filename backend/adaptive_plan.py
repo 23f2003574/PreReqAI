@@ -341,7 +341,11 @@ def adapted_report(report, attempts, overrides=None, profile=None):
     proposal = propose(report, attempts, overrides, None, profile)
     changed = {item["concept"]: item["hours"] for item in proposal["plan"] if item["adapted"]}
     reinstated = {item["concept"]: item["hours"] for item in proposal["plan"] if item.get("reinstated") and item["adapted"]}
-    if not changed:
+    completed = {item["concept"] for item in report.get("study_progress", []) if item.get("completed")}
+    own = {step["concept"] for step in report.get("learning_plan", [])}
+    # a known subject planned again and since marked studied (its progress item came with the studied mark): a completed step of the plan, not a known subject again (26 Dec 2026)
+    done_again = [concept for concept in claimed_known(report) if concept in completed and concept not in own and concept not in changed]
+    if not changed and not done_again:
         return report
     def adapt(step):
         if step["concept"] not in changed:
@@ -358,6 +362,8 @@ def adapted_report(report, attempts, overrides=None, profile=None):
         following = set(order[order.index(name) + 1:])
         at = next((i for i, s in enumerate(steps) if s["concept"] in following), len(steps))
         steps.insert(at, {"concept": name, "estimated_hours": reinstated[name], "original_hours": 0.0, "adapted": True, "reinstated": True, "reason": why.get(name, "")})
+    steps += [{"concept": name, "estimated_hours": _known_hours(name), "original_hours": 0.0, "adapted": True, "reinstated": True, "studied": True,
+               "reason": "you said you know this, then your assessed answers planned it again and you marked it studied"} for name in done_again]
     if any(s.get("reinstated") and "step" not in s for s in steps):  # a step planned again has no number of its own: number the plan again in its new order (the plan file lists by number)
         steps = [{**s, "step": i} for i, s in enumerate(steps, 1)]
     found = {**report, "learning_plan": steps, "adapted_concepts": sorted(changed)}
