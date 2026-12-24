@@ -303,6 +303,16 @@ from backend.evidence import row_words  # noqa: E402
 
 
 _ASKING_VERBS = "evaluated evaluate evaluates tested test tests measured measure measures compared compare compares reported report reports assessed assess benchmarked examined"
+_ASKING_VERB_PHRASE = re.compile(r"\b(?P<aux>is|are|was|were|been|be|being)\s+(?:" + "|".join(w for w in _ASKING_VERBS.split() if w.endswith("ed")) + r")\b", re.IGNORECASE)
+
+
+def _without_asking_verb(question):
+    """The question without the passive verb that only asks how the subject was studied ("Which languages are tested?" -> "Which languages are?"): the verb pulls a search towards "test set"
+    sentences instead of the one that names the languages. A noun use ("Which test sets are used?") and an active verb are kept; a question that is nothing but the verb is left whole."""
+    stripped = _ASKING_VERB_PHRASE.sub(lambda match: match.group("aux"), question)
+    return stripped if stripped != question and re.search(r"[A-Za-z]{3,}", _ASKING_VERB_PHRASE.sub("", question)) else question
+
+
 _REPORTS_A_RESULT = re.compile(r"\b(?:outperform\w*|evaluat\w*|benchmark\w*|compar\w*|measur\w*|test(?:s|ed|ing)?|scores?|accuracy|results?|performance|perform(?:s|ed)?|surpass\w*|"
                                r"match(?:es|ed)?|beats?|exceeds?)\b", re.IGNORECASE)
 
@@ -391,7 +401,8 @@ def verified_passages(paper, question, limit=4, why=None):
 
     if not getattr(paper, "pages", None):  # no page text to verify a quotation against (a session saved before pages were recorded): the paragraph-level retrieval answers instead
         return []
-    query, frequency = retrieval._query(paper, question), retrieval._index(paper)["frequency"]
+    searched = _without_asking_verb(question) if subject_words(question) else question  # "Which languages are tested?" is about the languages, not "test" sentences (26 Dec 2026)
+    query, frequency = retrieval._query(paper, searched), retrieval._index(paper)["frequency"]
     unknown = [term for term in query if not frequency.get(term)]
     if len(unknown) >= 2 and len(unknown) * 2 >= len(query):  # half or more of what the question is about never occurs in the paper ("football", "cup" and "won"): sentences that share only its other words are not an answer
         return []
@@ -407,7 +418,7 @@ def verified_passages(paper, question, limit=4, why=None):
     pages = {page.page_number: _norm(page.text) for page in getattr(paper, "pages", []) or []}
     checked: list[Any] = []
     for depth in (limit, limit * 2):  # a deeper search only when front-matter lines were left out, so an ordinary answer is ranked exactly as before
-        found, checked, skipped = hybrid_search(paper, question, depth), [], False
+        found, checked, skipped = hybrid_search(paper, searched, depth), [], False
         for passage in found:
             number = passage.get("page_number")
             if front_matter(paper, passage):
