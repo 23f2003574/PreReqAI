@@ -486,11 +486,55 @@ def _duration_backed(value, rel, head, modifiers, stated):
     return any(compare_quantities(claimed, (p[0] * other, p[1])) == "supports" for p in stated if not p[3] and (other := _unit_seconds(p[2])) is not None)
 
 
+def _between_ranges(sentence):
+    """[(low, high, head, modifiers)] for each "between A and B" a sentence states of a counted thing (26 Dec 2026): "a batch size between 32 and 128" bounds the batch size to [32, 128].
+    Both ends must be numbers, so "between the encoder and decoder" is no range."""
+    text, found = " ".join(str(sentence).split()), []
+    for match in re.finditer(r"\bbetween\s+", text, re.IGNORECASE):
+        low = _NUMBER.match(text, match.end())
+        joint = re.match(r"\s+and\s+", text[low.end():], re.IGNORECASE) if low else None
+        high = _NUMBER.match(text, low.end() + joint.end()) if joint else None
+        if low is None or high is None:
+            continue
+        a, b = _value(low), _value(high)
+        if a is None or b is None or a >= b or (low.group("u") or "").strip() or (high.group("u") or "").strip():
+            continue
+        head, modifiers = _phrase(text, high.start(), high.end())  # "between 32 and 128 tokens"
+        if not head:  # "a batch size between 32 and 128": read as "a batch size of 32"
+            written = low.group(0)
+            head, modifiers = _phrase(text[:match.start()] + "of " + written + text[high.end():], match.start() + 3, match.start() + 3 + len(written))
+        if head:
+            found.append((a, b, head, modifiers))
+    return found
+
+
+def _range_binding(claim, sentences):
+    """(verdict, reason) for a claimed count of a thing the passages bound with "between A and B": contradicted outside the range, insufficient_evidence inside it (the boundaries included), since a range
+    does not pin one value; None when no range of that thing is stated (26 Dec 2026)."""
+    ranges = [r for sentence in sentences for r in _between_ranges(sentence)]
+    if not ranges:
+        return None
+    for value, rel, head, modifiers in quantity_phrases(claim):
+        mine = [r for r in ranges if _same_word(r[2], head) and all(any(_same_word(m, n) for n in r[3]) for m in modifiers) and len(r[3]) == len(modifiers)]
+        if not mine:
+            continue
+        thing = " ".join([*modifiers, head])
+        span = ", ".join(f"between {show_number(low)} and {show_number(high)}" for low, high, _, _ in mine)
+        claimed = (value, rel, False)
+        if all(compare_quantities(claimed, (low, "ge")) == "contradicts" or compare_quantities(claimed, (high, "le")) == "contradicts" for low, high, _, _ in mine):
+            return CONTRADICTED, f"the claim says {_said(value, rel)} {thing} where the passages state {span}"
+        return INSUFFICIENT, f"the passages state {thing} {span}, which neither confirms nor rules out {_said(value, rel)}"
+    return None
+
+
 def quantity_binding(claim, sentences):
     """(verdict, reason) when a count the claim states is not backed by the same counted thing in the cited sentences, else None. A count is backed only by a stated count of the same head noun whose modifiers
     include the claim's ('8 heads' is backed by '8 key-value heads'); a number that occurs in the passage for another noun ('6 decoder layers' for '6 heads') backs nothing.
     * contradicted: the passages state that exact phrase with a value the claim's does not match;
     * insufficient_evidence: the passages count no such thing, count it only with other modifiers (6 heads against 8 key-value heads: the query heads are not stated), or give the number for something else."""
+    ranged = _range_binding(claim, sentences)
+    if ranged:
+        return ranged
     stated = [phrase for sentence in sentences for phrase in quantity_phrases(sentence)]
     for value, rel, head, modifiers in quantity_phrases(claim):
         claimed = (value, rel, False)
