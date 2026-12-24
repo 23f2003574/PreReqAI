@@ -365,17 +365,26 @@ def check(question, typed):
     return matches(typed, question["answer"], question.get("aliases", ()))
 
 
-def matches(typed, answer, aliases=()):
-    """Whether a typed attempt is the answer or one of its registry aliases: case, spacing, hyphens and a plural ("model" and "models") do not matter. A plural counts only when the shorter
-    word has at least four letters, so "bias" is never "bia" (the old trailing-"s" stripping made them equal)."""
-    def plain(text):
-        return re.sub(r"[\s\-]+", " ", str(text)).strip().lower()
+_DASHES = re.compile(r"[\s\-\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]+")  # every hyphen and dash, and the minus sign, typed between the words of a term
+_ARTICLE = re.compile(r"^(?:the|an|a)\s+")
 
-    def same(a, b):
+
+def matches(typed, answer, aliases=()):
+    """Whether a typed attempt is the answer or one of its registry aliases: case, spacing, hyphens of any kind (the en dash of "Bradley–Terry"), a leading article ("the Bradley-Terry
+    model"), a compound written as one word ("crossentropy") and a plural ("model" and "models") do not matter. A plural counts only when the shorter word has at least four letters, so
+    "bias" is never "bia" (the old trailing-"s" stripping made them equal). Every word of the answer is still needed: "Bradley Terry" is not "Bradley-Terry model"."""
+    def plain(text):
+        text = _DASHES.sub(" ", str(text)).strip().lower()
+        return " ".join(_ARTICLE.sub("", text).split()) or " ".join(text.split())
+
+    def one(a, b):
         if a == b:
             return True
         short, long = sorted((a, b), key=len)
         return len(short) >= 4 and long in (short + "s", short + "es")
+
+    def same(a, b):
+        return one(a, b) or one(a.replace(" ", ""), b.replace(" ", ""))
 
     attempt = plain(typed)
     return bool(attempt) and any(same(attempt, plain(candidate)) for candidate in (answer, *aliases))
