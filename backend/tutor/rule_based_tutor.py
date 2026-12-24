@@ -594,10 +594,30 @@ class RuleBasedTutor(BaseTutor):
             return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", str(text)).replace("-", "").lower()))
 
         asked = f" {key(question)} "
+        rows = retrieval.table_search(paper, question, limit=8)
+        comparing = bool(_TABLE_COMPARISON.search(question))
+        if comparing or _TABLE_LOOSE.search(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
+            from backend.evidence import table_row_passages, verify_table_row
+
+            seen = {row["passage_id"] for row in rows}
+            rows = rows + [row for row in table_row_passages(paper) if row["passage_id"] not in seen and verify_table_row(paper, row)]
+
+        def named(label, labels):
+            """The row label as the question names it: whole, or by a family name that begins exactly one label of the table ("Mixtral" -> "Mixtral 8x7B"); None otherwise."""
+            if f" {key(label)} " in asked:
+                return True
+            words = key(label).split()
+            prefixes = [" ".join(words[:n]) for n in range(len(words) - 1, 0, -1)]
+            hit = next((p for p in prefixes if len(p) > 2 and f" {p} " in asked), None)
+            return hit is not None and sum(key(other).startswith(hit + " ") or key(other) == hit for other in labels) == 1
+
         found = []
-        for row in retrieval.table_search(paper, question, limit=8):
+        for row in rows:
             label, headers, cells = row.get("row_label") or "", row.get("headers") or [], row.get("cells") or []
-            if not key(label) or f" {key(label)} " not in asked or len(cells) != len(headers) + 1 and len(cells) != len(headers):
+            if len(cells) != len(headers) + 1 and len(cells) != len(headers):
+                continue
+            labels = [r.get("row_label") or "" for r in rows if r.get("table") == row.get("table")]
+            if not key(label) or not named(label, labels):
                 continue
             values = cells[1:] if len(cells) == len(headers) + 1 else cells
             for header, value in zip(headers, values):
@@ -606,7 +626,24 @@ class RuleBasedTutor(BaseTutor):
                 if key(header) and f" {key(header)} " in asked and key(header) != key(label) and re.search(r"\d", str(value)):
                     found.append((-len(key(label)) - len(key(header)), row, header, value))
         if not found:
+            ambiguous = sorted({r["row_label"] for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and len(p) > 2
+                                and f" {p} " in asked and any(f" {key(h)} " in asked for h in r.get("headers") or [] if key(h) and not _GENERIC_HEADER.match(key(h)))})
+            if len(ambiguous) > 1 and not any(f" {key(a)} " in asked for a in ambiguous):
+                return f"The paper's tables have several rows that match: {', '.join(ambiguous)}. Which one do you mean?"
             return ""
+        entries = {(row["row_label"], header): (row, header, value) for _, row, header, value in sorted(found, key=lambda item: item[0])}
+        if comparing and len(entries) >= 2:
+            first = next(iter(entries.values()))[0].get("table")
+            listed = [entry for entry in entries.values() if entry[0].get("table") == first]  # one table's figures: a second table may measure the benchmark another way
+            numbers = [(_cell_number(value), row, header, value) for row, header, value in listed]
+            if len(numbers) >= 2 and all(number is not None for number, *_ in numbers):
+                for _, row, _, _ in numbers:
+                    _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+                best = max(numbers, key=lambda item: item[0])
+                parts = "; ".join(f"{_plain(row['row_label'])}, {_plain(header)}: {value} (Table {row.get('table')}, page {row.get('page_number')})" for _, row, header, value in numbers)
+                top = _plain(best[1]["row_label"] if len({r["row_label"] for _, r, _, _ in numbers}) > 1 else best[2])
+                tied = sum(item[0] == best[0] for item in numbers) > 1
+                return f"{parts}. {'They are tied.' if tied else f'{top} is higher.'}"
         _, row, header, value = min(found, key=lambda item: item[0])
         label = re.sub(r"\s*\([^)]*\)", "", row["row_label"]).strip()
         _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
@@ -1084,6 +1121,21 @@ _AUTHOR_COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "se
 # "Who is the first author?", "Who is the paper's last author?", "Who are the first three authors?"; "author" must follow, so "Who is the first expert chosen?" is not one (26 Dec 2026)
 _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe\s+(?:paper'?s\s+)?(?:(?P<which>" + "|".join(_AUTHOR_ORDINALS)
                                       + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
+_TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperforms?)\b", re.IGNORECASE)
+_TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
+
+
+def _plain(label):
+    """A table label without its parenthesised note: "MMLU (MCQ in 57 subjects)" -> "MMLU"."""
+    return re.sub(r"\s*\([^)]*\)", "", str(label)).strip()
+
+
+def _cell_number(value):
+    """The number a single-value cell holds ("70.6%" -> 70.6), None for an empty or multi-value cell."""
+    parts = str(value).replace("%", "").split()
+    return float(parts[0]) if len(parts) == 1 and re.fullmatch(r"[-+]?\d+(?:\.\d+)?", parts[0]) else None
+
+
 _GENERIC_HEADER = re.compile(r"^(?:models?|methods?|names?|systems?|approach(?:es)?|settings?|column \d+|size|params?|parameters?|#\s*params?)$")
 _BARE_SIZE = re.compile(r"^~?\d+(?:\.\d+)?\s*[BMKT]$", re.IGNORECASE)
 _NTH_EQUATION = re.compile(r"\bthe\s+(?P<nth>" + "|".join(_AUTHOR_ORDINALS) + r"|\d{1,3}(?:st|nd|rd|th))\s+(?:equation|formula)\b", re.IGNORECASE)
