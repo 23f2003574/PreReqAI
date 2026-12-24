@@ -1276,8 +1276,14 @@ def _pair_of_facts(claim, best, pair):
     opposed = {w for a, b in ANTONYMS for w in (a, b)}
     claim_words = re.findall(r"[a-z]+", claim.lower())
     predicates = {w for w in claim_words if w != mine[0] and (w in opposed or any(a.search(w) or b.search(w) for a, b in _RELATION_PATTERNS))}  # what the claim says of its member
-    for clause in re.split(r"\b(?:while|whereas|but|and|whilst)\b|[,;]", best, flags=re.IGNORECASE):
+    clauses = re.split(r"\b(?:while|whereas|but|and|whilst)\b|[,;]", best, flags=re.IGNORECASE)
+    # the object the claim's member acts on ("hurts accuracy"): a clause that gives the member another object, while the opposite word's clause has this one, is no clause of the claim's (26 Dec 2026)
+    after = re.search(rf"\b{mine[0]}\s+(?:the\s+|its\s+|their\s+)?(?P<object>[a-z][a-z-]*)", claim, re.IGNORECASE)
+    target = _terms(after.group("object")) if after and after.group("object").lower() not in _STOP_WORDS else set()
+    for clause in clauses:
         found = re.findall(r"[a-z]+", clause.lower())
+        if target and not target & _terms(clause) and any(other in re.findall(r"[a-z]+", c.lower()) and target & _terms(c) for c in clauses):
+            continue
         if mine[0] in found and other not in found and len(rest & _terms(clause)) >= min(2, len(rest)) and predicates <= set(found):
             return True
     return False
