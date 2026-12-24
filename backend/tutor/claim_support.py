@@ -1684,10 +1684,17 @@ _QUALIFIER_WORDS = re.compile(r"\b(?:" + "|".join(sorted((re.escape(w) for w in 
 
 
 def _other_qualifier(value, claim, stated, sentence):
-    """Whether a claimed value and a stated one carry different qualifiers (total, active, trainable...): both are qualified and they share none, so they measure different things."""
+    """Whether a claimed value and a stated one carry different qualifiers (total, active, trainable...): both are qualified and they share none, so they measure different things. A count
+    qualified as a part of the whole (13B active, 12B trainable parameters) against one with no qualifier ("Mixtral has 47B parameters") is a different measure too (24 Dec 2026): the bare
+    figure may be the total, so it neither confirms nor rules out the part, either way round."""
     mine = set().union(*[found for v, found in _qualified_values(claim) if v == value])
     theirs = set().union(*[found for v, found in _qualified_values(sentence) if v == stated])
+    if bool(mine) != bool(theirs):
+        return bool((mine or theirs) & _PART_QUALIFIERS)
     return bool(mine and theirs and not mine & theirs)
+
+
+_PART_QUALIFIERS = {"active", "trainable", "per token", "shared"}  # qualifiers that count a part of a whole, which a bare count may not be
 
 
 def _qualified_values(sentence):
