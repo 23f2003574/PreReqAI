@@ -45,6 +45,7 @@ def _bag(text):
 def named_concepts(paper_concepts, question):
     """The detected concepts a question names, by the concept's name or any alias ("What is DPO?" names Direct Preference Optimization), in the paper's order."""
     registry = {c.name: c for c in ConceptRegistry().all()}
+    question = without_versioned_models(question)
     return [name for name in paper_concepts if name in registry and _pattern(registry[name]).search(question)]
 
 
@@ -343,6 +344,15 @@ def _speaks_to(passages, question, frequency):
 
 _MODEL_FAMILY = r"(?:GPT|ChatGPT|InstructGPT|Llama|LLaMA|PaLM|Claude|Gemini|Gemma|BERT|RoBERTa|T5|FLAN|Mistral|Mixtral|Falcon|Pythia|Vicuna|Alpaca|OPT|BLOOM|Chinchilla|Gopher|Codex|Qwen|Phi|DeepSeek|Yi)"
 _ENTITY = re.compile(rf"(?<![A-Za-z0-9])(?i:{_MODEL_FAMILY})(?![A-Za-z0-9])(?:[\s\-]+(?:\d+(?:\.\d+)?(?:x\d+)?[A-Za-z]?|[A-Z]{{1,3}}|XL|Base|Large|Chat|Instruct)(?![A-Za-z0-9]))*")
+_VERSIONED_MODEL = re.compile(rf"(?<![A-Za-z0-9])(?i:{_MODEL_FAMILY})(?:[\s-]+(?i:\d[\w.]*|base|large|small|xl|tiny|chat|instruct|turbo))+(?![A-Za-z0-9])")
+
+
+def without_versioned_models(text):
+    """`text` without the models it names with a version or size ("GPT-3.5", "BERT-base", "Llama 2 70B"): such a name is that model, not the concept a registry alias of its family
+    stands for ("GPT" and "BERT" are aliases of Large Language Model), so it must not make the question about that concept (27 Dec 2026)."""
+    return _VERSIONED_MODEL.sub(" ", text)
+
+
 _ENTITY_SKIP = re.compile(r"^(?:opt|phi|yi|t5)$", re.IGNORECASE)  # words that are also ordinary text unless they are followed by a number or a size ("opt", "phi")
 _ENTITY_TOKEN = re.compile(r"[a-z0-9]+(?:\.\d+)?")
 

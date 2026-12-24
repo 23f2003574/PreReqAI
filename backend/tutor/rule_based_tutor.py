@@ -50,10 +50,13 @@ def _alias_spellings():
 def _canonical_question(question):
     """The question with registry alias spellings (SGD, backprop, RNN...) replaced by the concept's own name, so every
     matching rule (quiz, time, prerequisites, definitions) understands them as the detector does."""
-    text = question
+    from .grounding import _VERSIONED_MODEL
+
+    kept = _VERSIONED_MODEL.findall(question)  # "GPT-3.5" names a model, not the concept the alias "GPT" stands for: it is left as written (27 Dec 2026)
+    text = _VERSIONED_MODEL.sub(lambda match: f"\x00{kept.index(match.group(0))}\x00", question)
     for pattern, name in _alias_spellings():
         text = pattern.sub(name, text)
-    return text
+    return re.sub("\x00(\\d+)\x00", lambda match: kept[int(match.group(1))], text)
 
 
 PREREQUISITE_DEFINITIONS = {
@@ -337,6 +340,9 @@ class RuleBasedTutor(BaseTutor):
             if concept.name in spellings:
                 spellings.update({alias: concept.name for alias in concept.aliases})
 
+        from .grounding import without_versioned_models
+
+        text = without_versioned_models(text)  # "GPT-3.5" is a model, not the concept the alias "GPT" stands for (27 Dec 2026)
         for spelling in sorted(spellings, key=len, reverse=True):
             name = spellings[spelling]
             pattern = _name_pattern(spelling)
