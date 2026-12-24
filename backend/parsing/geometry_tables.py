@@ -1,4 +1,5 @@
 from typing import Any
+import re
 """Table rows recovered from word positions, for tables drawn without ruling lines (most ML-paper tables).
 
 Only a table the paper CAPTIONS is searched for, in the region next to its caption (below it, else above it, within the caption's own text column). Words are grouped into lines by vertical position and each line into cells
@@ -184,6 +185,41 @@ def _gutter_refine(run, words):
     return refined if _modal(refined) > _modal(run) else run
 
 
+def _split_spanning(run, columns, words):
+    """`run` with each cell that runs over several columns split at them, when every word of the cell lies inside one column and the words fall in at least two (24 Dec 2026): tightly set
+    figures ("83.6% 83.1% 59.7% 30.6%") and their headers ("MMLU HellaS WinoG PIQA") sit closer than CELL_GAP, so a line was one cell where the table's other lines have four. A cell
+    whose words straddle a column boundary (a header centred over two columns, a long row label) is kept whole."""
+    def column_of(word):
+        width = max(word[2] - word[0], 1e-6)
+        best = max(range(len(columns)), key=lambda i: max(0.0, min(word[2], columns[i][1]) - max(word[0], columns[i][0])))
+        inside = max(0.0, min(word[2], columns[best][1]) - max(word[0], columns[best][0]))
+        return best if inside >= 0.5 * width else None
+
+    out = []
+    for cells in run:
+        made: list[Any] = []
+        for cell in cells:
+            x0, x1, _, y0, y1 = cell
+            inner = sorted((w for w in words if x0 - 0.5 <= w[0] and w[2] <= x1 + 0.5 and y0 - 1 <= w[1] and w[3] <= y1 + 1), key=lambda w: w[0])
+            placed = [column_of(w) for w in inner]
+            if len(inner) < 2 or None in placed or 0 in placed or len(set(placed)) < 2 or placed != sorted(placed):  # the label column is never split off a value
+                made.append(cell)
+                continue
+            groups: list[Any] = []
+            for word, index in zip(inner, placed):
+                if groups and groups[-1][0] == index:
+                    _, (gx0, _, text, gy0, gy1) = groups[-1]
+                    groups[-1] = (index, (gx0, word[2], f"{text} {word[4]}", min(gy0, word[1]), max(gy1, word[3])))
+                else:
+                    groups.append((index, (word[0], word[2], word[4], word[1], word[3])))
+            if not all(" " not in text or re.search(r"\d", text) for _, (_, _, text, _, _) in groups):  # a part of several words without a figure ("Prior best N/A", "Chain of") is a label
+                made.append(cell)  # that wraps or a phrase, not a cell of its own: kept whole as before
+                continue
+            made.extend(group for _, group in groups)
+        out.append(made)
+    return out
+
+
 def _fit(cells, columns):
     row = [""] * len(columns)
     for x0, x1, text, _, _ in cells:
@@ -213,6 +249,7 @@ def table_below_or_above(words, caption_bbox, page_width):
                 run = _stack_labels(run)
                 run = _gutter_refine(run, words_in)
                 columns = _columns(run)
+                run = _split_spanning(run, columns, words_in)
                 rows = [_fit(cells, columns) for cells in run]
                 provenance = [{"bbox": (min(c[0] for c in cells), min(c[3] for c in cells), max(c[1] for c in cells), max(c[4] for c in cells))} for cells in run]
                 return _flag_duplicates(rows, provenance)
