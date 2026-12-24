@@ -32,7 +32,9 @@ ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("incr
             ("stable", "unstable"), ("deterministic", "stochastic"), ("synchronous", "asynchronous"),
             # 24 Dec 2026: the direction of an effect ("improves accuracy" against "hurts accuracy"), and a collapse against a stable run
             ("improves", "hurts"), ("improve", "hurt"), ("improved", "hurt"), ("improves", "worsens"), ("improve", "worsen"), ("improved", "worsened"), ("helps", "harms"), ("help", "harm"),
-            ("helped", "harmed"), ("collapses", "stable"), ("collapse", "stable"), ("collapsed", "stable"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
+            ("helped", "harmed"), ("collapses", "stable"), ("collapse", "stable"), ("collapsed", "stable"),
+            # 24 Dec 2026: a term added to a quantity against one subtracted from (or removed from) it ("the KL penalty is added to the reward")
+            ("added", "subtracted"), ("add", "subtract"), ("adds", "subtracts"), ("adding", "subtracting"), ("added", "removed"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
 
 
 # Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
