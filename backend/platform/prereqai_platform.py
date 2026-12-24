@@ -581,9 +581,11 @@ class PreReqAIPlatform:
                 session.paper.study_progress.append(StudyProgress(concept=concept, completed=True, progress_percent=100))
         tracker = StudyProgressTracker()
         (tracker.complete if studied else tracker.reset)(session.paper, concept)
-        fresh = self._refresh_progress(session.paper, session.report)
+        self._refresh_progress(session.paper, session.report)
         session_manager.save(session)
-        return {"study_progress": fresh["study_progress"], "readiness": fresh["readiness"], "study_time": fresh["study_time"]}
+        # the adapted view, as GET /api/session/{id} gives it (26 Dec 2026): the page shows this response, so a step the assessed answers planned again keeps the paper from reading as ready
+        adapted = adaptive_plan.session_report(session)
+        return {"study_progress": adapted.get("study_progress", []), "readiness": adapted.get("readiness"), "study_time": adapted.get("study_time")}
 
     def _refresh_progress(self, paper, report) -> dict:
         """Re-evaluate readiness after the paper's study progress changed and copy the parts of a freshly
