@@ -611,6 +611,11 @@ class RuleBasedTutor(BaseTutor):
         label = re.sub(r"\s*\([^)]*\)", "", row["row_label"]).strip()
         _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
         column = re.sub(r"\s*\([^)]*\)", "", header).strip()
+        pairs = (row.get("values") or {}).get(header)
+        if pairs:  # a cell with one value per sub-column ("standard CoT"): each value with its condition, never the two run together (27 Dec 2026)
+            value = " and ".join(f"{number} ({condition})" for condition, number in pairs)
+        elif len(str(value).split()) > 1:
+            value = f"{len(str(value).split())} values, {', '.join(str(value).split())}, whose sub-columns the table extraction could not identify"
         return f"{value}: Table {row.get('table')} (page {row.get('page_number')}), row {label}, column {column}. The row reads: “{row['sentence']}”"
 
     @staticmethod

@@ -175,6 +175,21 @@ _SIZE_ONLY = re.compile(rf"^{_SIZE}$", re.IGNORECASE)
 _SIZED_LABEL = re.compile(rf"^(?P<family>[A-Za-z][\w.\-]*(?:\s+[A-Za-z][\w.\-]*)*?)\s+(?:{_SIZE}|-)$", re.IGNORECASE)
 
 
+_NUMBER_CELL = re.compile(r"^[-+]?\d+(?:\.\d+)?%?$")
+
+
+def _subheaders(header, second):
+    """{header: [sub-column names]} when the row under the header row names the same k >= 2 sub-columns under every column and holds no number ("standard CoT standard CoT ...",
+    chain-of-thought Table 2), else {}: the layout reader puts a two-level header's lower line in one row."""
+    names = [h for h in header[1:] if h]
+    words = " ".join(cell for cell in second[1:] if cell).split()
+    if not names or not words or any(re.search(r"\d", w) for w in words) or len(words) % len(names) or len(words) // len(names) < 2:
+        return {}
+    k = len(words) // len(names)
+    groups = [words[i * k:(i + 1) * k] for i in range(len(names))]
+    return dict(zip(names, groups)) if all(group == groups[0] for group in groups) else {}
+
+
 def table_row_passages(paper):
     """One evidence passage per data row of every table whose rows were extracted: [{passage_id, sentence, page_number, section, concepts, kind="table_row", table, row_label, cells}]. `sentence` is
     "Table N (caption) row <label>: <column>: <value>; ..." built only from the extracted cells and the caption, so it is a stored text a citation can be checked against, and `cells` lists every cell value used.
@@ -189,6 +204,7 @@ def table_row_passages(paper):
         header = rows[0]
         caption = _flat(table.caption)[:140]
         family = ""
+        subheaders = _subheaders(header, rows[1])  # "standard CoT" under each benchmark: the two values of a cell are those two conditions (27 Dec 2026)
         for row in rows[1:]:
             label = row[0] if row else ""
             sized = _SIZED_LABEL.match(label)
@@ -202,14 +218,16 @@ def table_row_passages(paper):
             values = [(header[i] if i < len(header) and header[i] else f"column {i}", v) for i, v in enumerate(row) if i and v]
             if not label or not any(re.search(r"\d", v) for _, v in values):
                 continue
-            text = f"Table {table.label} ({caption}) row {label}: " + "; ".join(f"{h}: {v}" for h, v in values)
+            split = {h: list(zip(subheaders.get(h, []), v.split())) for h, v in values if len(v.split()) > 1 and len(v.split()) == len(subheaders.get(h, [])) and all(_NUMBER_CELL.match(x) for x in v.split())}
+            text = f"Table {table.label} ({caption}) row {label}: " + "; ".join(f"{h} ({' / '.join(subheaders[h])}): {v}" if h in split else f"{h}: {v}" for h, v in values)
             pair = f"{label} {row[1]}" if len(row) == 2 and len(header) == 2 and header[0].lower() in KEY_VALUE_HEADERS and row[1] else ""
             if pair and pair in _page_lines(paper, table.page_number):  # a parameter/value table the layout reader joined row by row (pdf_ingestion_engine._join_table_rows): the row is quoted as the page line it is
                 passages.append({"passage_id": passage_id(f"Table {table.label}", pair), "sentence": pair, "page_number": table.page_number, "section": f"Table {table.label}: {caption.split(':', 1)[-1].strip(' .')}"[:90],
                                  "concepts": [], "kind": "table_row", "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [label, row[1]]})
                 continue
             passages.append({"passage_id": passage_id(f"Table {table.label}", text), "sentence": text, "page_number": table.page_number, "section": f"Table {table.label}", "concepts": [], "kind": "table_row",
-                             "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [raw, *[v for _, v in values]]})  # the cells as printed, so the page check still finds them
+                             "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [raw, *[v for _, v in values]],
+                             "values": {h: [(condition, value) for condition, value in pairs] for h, pairs in split.items()}})  # the cells as printed, so the page check still finds them
     return passages
 
 
