@@ -509,6 +509,77 @@ def _between_ranges(sentence):
     return found
 
 
+_STATED_SPAN = re.compile(r"\b(?:(?P<between>between)|(?P<from>(?:(?:ranges?|ranging|varies|vary|varying)\s+)?from))\s+", re.IGNORECASE)
+_SPAN_BOUND = re.compile(r"\b(?P<rel>more\s+than|greater\s+than|over|above|at\s+least|fewer\s+than|less\s+than|under|below|at\s+most|up\s+to)\s+(?=\d)", re.IGNORECASE)
+_SPAN_RELATIONS = {"more than": "gt", "greater than": "gt", "over": "gt", "above": "gt", "at least": "ge", "fewer than": "lt", "less than": "lt", "under": "lt", "below": "lt", "at most": "le", "up to": "le"}
+_SPAN_LEAD = re.compile(r"\s+(?:is|are|was|were|lies|lie|ranges?|varies|vary)\s*$|\s+(?:ranging|varying)\s*$", re.IGNORECASE)
+
+
+def _span_phrase(text, start, end, high_start, high_end):
+    """(head, modifiers) of what a stated span or bound counts: the noun after its last number ("between 4 and 16 experts"), else the noun phrase before it ("the batch size is between")."""
+    head, modifiers = _phrase(text, high_start, high_end) if re.match(r"\s*[A-Za-z]", text[high_end:]) else ("", ())
+    if head:
+        return head, modifiers
+    lead = _SPAN_LEAD.sub(" is", text[:start].rstrip()) + " "
+    lead = lead if re.search(r"\b(?:is|of)\s*$", lead) else lead.rstrip() + " of "
+    return _phrase(lead + "1", len(lead), len(lead) + 1)
+
+
+def _stated_spans(sentence):
+    """[(interval, head, modifiers, is a span)] for each number a sentence gives of a counted thing (27 Dec 2026): "between A and B", "from A to B" and "ranges from A to B" are the
+    interval [A, B]; "more than N", "at most N" and the like are open intervals; a bare N is the point [N, N]. "between the encoder and decoder" names no numbers and is no span."""
+    text, found, used = " ".join(str(sentence).split()), [], []
+    for match in _STATED_SPAN.finditer(text):
+        low = _NUMBER.match(text, match.end())
+        joint = re.match(r"\s+(?:and|to)\s+" if match.group("between") else r"\s+to\s+", text[low.end():], re.IGNORECASE) if low else None
+        high = _NUMBER.match(text, low.end() + joint.end()) if low and joint else None
+        if low is None or high is None:
+            continue
+        a, b = _value(low), _value(high)
+        if a is None or b is None or a >= b or (low.group("u") or "").strip() or (high.group("u") or "").strip():
+            continue
+        head, modifiers = _span_phrase(text, match.start(), match.end(), high.start(), high.end())
+        if head:
+            found.append(((a, True, b, True), head, modifiers, True))
+        used.append((match.start(), high.end()))
+    for match in _SPAN_BOUND.finditer(text):
+        number = _NUMBER.match(text, match.end())
+        value = _value(number) if number else None
+        if number is None or value is None or any(a <= match.start() < b for a, b in used):
+            continue
+        head, modifiers = _span_phrase(text, match.start(), match.end(), number.start(), number.end())
+        if head:
+            found.append((_interval(value, _SPAN_RELATIONS[" ".join(match.group("rel").lower().split())]), head, modifiers, False))
+        used.append((match.start(), number.end()))
+    for number in _NUMBER.finditer(text):
+        value = _value(number)
+        if value is None or not number.group("d") or any(a <= number.start() < b for a, b in used):
+            continue
+        head, modifiers = _span_phrase(text, number.start(), number.start(), number.start(), number.end())
+        if head:
+            found.append(((value, True, value, True), head, modifiers, False))
+    return found
+
+
+def _span_verdict(claim, sentences):
+    """(verdict, reason) for a claim that states a span ("between 32 and 128", "from 32 to 128"), or a bound against a span the passages state, compared with the passages' span, bound or
+    value of the same counted thing (27 Dec 2026): what the passages allow lying inside the claim's span supports it, nothing in common contradicts it, a partial overlap is insufficient
+    evidence. None when the claim states no span, no bound against a span, or the passages give nothing of that thing."""
+    mine = _stated_spans(claim)
+    theirs = [span for sentence in sentences for span in _stated_spans(sentence)]
+    for interval, head, modifiers, is_span in mine:
+        same = [t for t in theirs if _same_word(t[1], head) and all(any(_same_word(m, n) for n in t[2]) for m in modifiers)]
+        if not same or not (is_span or (interval[0] != interval[2] and any(t[3] for t in same))):
+            continue
+        thing = " ".join([*modifiers, head])
+        if any(_within(t[0], interval) for t in same):
+            return SUPPORTED, f"the passages' {thing} lies within the claim's"
+        if all(_apart(t[0], interval) for t in same):
+            return CONTRADICTED, f"the claim's {thing} has no value in common with the passages'"
+        return INSUFFICIENT, f"the passages' {thing} only partly overlaps the claim's"
+    return None
+
+
 def _range_binding(claim, sentences):
     """(verdict, reason) for a claimed count of a thing the passages bound with "between A and B": contradicted outside the range, insufficient_evidence inside it (the boundaries included), since a range
     does not pin one value; None when no range of that thing is stated (26 Dec 2026)."""
@@ -912,6 +983,12 @@ def assess(answer, passages, known_text=""):
         if len(terms) < MIN_TERMS:  # a short claim whose predicate the passage states the opposite of ("deterministic" against "stochastic"): the opposition rules below, not coverage, decide
             in_passages |= {t for t in terms if t in _opposed_in(claim, support)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
+        spanned = _span_verdict(claim, every)
+        if spanned and spanned[0] != SUPPORTED:
+            fail(spanned[0], f"{claim!r}: {spanned[1]}")
+            continue
+        if spanned:  # "between 32 and 128" backed by a batch size of 64: the ends of the span are the span rules' to compare, not terms or names the passage must repeat
+            in_passages, covered = in_passages | terms, covered | terms
         if any(_same_comparison(claim, s) for s in every):  # "performs better than B" restates "outperforms B": the comparison words are the rules' to compare, not terms to repeat
             in_passages, covered = in_passages | terms, covered | terms
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
@@ -922,7 +999,7 @@ def assess(answer, passages, known_text=""):
         if not conflict:
             close = [sentence for sentence in every if len(terms & _terms(sentence)) >= min(2, len(terms))]  # "The learning rate is 3e-4." names two terms: enough to say which value the sentence states
             conflict = next((reason for reason in (_scientific_conflict(claim, sentence) for sentence in (overlapping or close)) if reason), "")
-        if conflict:
+        if conflict and not spanned:
             fail("contradicted", f"{claim!r}: {conflict}")
             continue
         shared_best = max([s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support], key=lambda s: len(terms & _terms(s)))
@@ -939,14 +1016,14 @@ def assess(answer, passages, known_text=""):
             covered = covered | {t for a, b in held for t in _terms(claim[a:b])}
         every_sentence = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] + split_sentences(" ".join(known_text.split()))
         bound = None if any(_qualified_backed(claim, s) for s in every_sentence) or _notation_backed(claim, every_sentence) else quantity_binding(claim, every_sentence)  # "47B in total" backs "47B parameters in total": the qualifier is its binding
-        if bound:
+        if bound and not spanned:
             fail(bound[0], f"{claim!r}: {bound[1]}")
             continue
         stated = _stated_values(support + " " + known_text)
         restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(same_number(_value(m), _kilo(m), v) for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
         known_scientific = _scientific(support + " " + known_text) | _decimals(support + " " + known_text)
         restated += [m.span() for m in _SCIENTIFIC.finditer(claim) if _scientific(m.group(0)) <= known_scientific]  # 3e-4 is not a name when the passage states 3e-4 or 3 x 10^-4 (19 Dec 2026)
-        restated += [span for span, _ in _phrase_spans(claim)] + held  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
+        restated += [span for span, _ in _phrase_spans(claim)] + held + ([m.span() for m in _NUMBER.finditer(claim)] if spanned else [])  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
         missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
         if missing:
