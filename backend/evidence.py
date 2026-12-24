@@ -170,6 +170,11 @@ def row_words(label):
     return f"{label} " + " ".join(_ROW_WORDS.get(word, word) for word in re.split(r"[_\-./ ]+", str(label).lower()) if word)
 
 
+_SIZE = r"~?\d+(?:\.\d+)?\s*[BMKT]"
+_SIZE_ONLY = re.compile(rf"^{_SIZE}$", re.IGNORECASE)
+_SIZED_LABEL = re.compile(rf"^(?P<family>[A-Za-z][\w.\-]*(?:\s+[A-Za-z][\w.\-]*)*?)\s+(?:{_SIZE}|-)$", re.IGNORECASE)
+
+
 def table_row_passages(paper):
     """One evidence passage per data row of every table whose rows were extracted: [{passage_id, sentence, page_number, section, concepts, kind="table_row", table, row_label, cells}]. `sentence` is
     "Table N (caption) row <label>: <column>: <value>; ..." built only from the extracted cells and the caption, so it is a stored text a citation can be checked against, and `cells` lists every cell value used.
@@ -183,8 +188,17 @@ def table_row_passages(paper):
             continue  # an example box ([label, passage] rows, backend/parsing/record_tables.py) has no header row and no figures to cite: its passages are prose the sentence search already quotes
         header = rows[0]
         caption = _flat(table.caption)[:140]
+        family = ""
         for row in rows[1:]:
             label = row[0] if row else ""
+            sized = _SIZED_LABEL.match(label)
+            if sized and sized.group("family").strip(" -"):
+                family = sized.group("family").strip(" -")  # "PaLM 8B": the rows below that give only a size ("62B", "540B") are PaLM's
+            elif _SIZE_ONLY.match(label) and family:
+                label = f"{family} {label}"  # a continuation row of a grouped table names its model by size alone (27 Dec 2026)
+            elif label and not _SIZE_ONLY.match(label):
+                family = ""
+            raw = row[0] if row else ""
             values = [(header[i] if i < len(header) and header[i] else f"column {i}", v) for i, v in enumerate(row) if i and v]
             if not label or not any(re.search(r"\d", v) for _, v in values):
                 continue
@@ -195,7 +209,7 @@ def table_row_passages(paper):
                                  "concepts": [], "kind": "table_row", "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [label, row[1]]})
                 continue
             passages.append({"passage_id": passage_id(f"Table {table.label}", text), "sentence": text, "page_number": table.page_number, "section": f"Table {table.label}", "concepts": [], "kind": "table_row",
-                             "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [label, *[v for _, v in values]]})
+                             "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [raw, *[v for _, v in values]]})  # the cells as printed, so the page check still finds them
     return passages
 
 
