@@ -781,9 +781,14 @@ class RuleBasedTutor(BaseTutor):
         if number:
             wanted = number.group(1)
             found = [item for item in equations if str(getattr(item, "tag", "") or "") == wanted]
+            if not found and not any(getattr(item, "tag", "") for item in equations) and 1 <= int(wanted) <= len(equations):
+                # the paper numbers none of its equations (Mixtral): say so, and give the one in that place in reading order, which the equation list calls "unnumbered (Nth)" (26 Dec 2026)
+                return (f"This paper does not number its equations, so there is no equation {wanted} in it; the {_ordinal(int(wanted))} equation I extracted (in reading order) is below.\n"
+                        + RuleBasedTutor._describe_equation(paper, equations[int(wanted) - 1]))
             if not found:
                 tags = sorted({str(getattr(item, "tag", "")) for item in equations if getattr(item, "tag", "")}, key=lambda t: (len(t), t))
-                known = f" Numbered equations I extracted: {', '.join(tags)}." if tags else ""
+                known = (f" Numbered equations I extracted: {', '.join(tags)}." if tags
+                         else f" The paper does not number its equations; I extracted {len(equations)}, unnumbered (1st to {_ordinal(len(equations))} in reading order).")
                 return f"I did not extract an equation numbered {wanted} from this paper.{known}"
             return RuleBasedTutor._describe_equation(paper, found[0], also=found[1:])
         asked = _OBJECTIVE_QUESTION.match(question)
@@ -905,7 +910,9 @@ class RuleBasedTutor(BaseTutor):
             equations = getattr(paper, "equations", [])
             if not equations:
                 return "No equations were extracted from this paper."
-            shown = "; ".join(f"({item.equation_id}) {' '.join(item.expression.split())} [{item.section}]" for item in equations[:5])
+            # the paper's own number when it gives one, which is what "equation 7" looks up; else its place in reading order, never the internal id (26 Dec 2026)
+            shown = "; ".join(f"({'Equation ' + str(item.tag) if getattr(item, 'tag', '') else f'unnumbered ({_ordinal(position)})'}) {' '.join(item.expression.split())} [{item.section}]"
+                              for position, item in enumerate(equations[:5], 1))
             more = f" and {len(equations) - 5} more" if len(equations) > 5 else ""
             return f"The paper has {len(equations)} extracted equation{'s' if len(equations) != 1 else ''}: {shown}{more}."
 
@@ -1011,6 +1018,11 @@ def _tabular(text):
 
 _ASKS_A_SETTING = re.compile(r"\b(?:size|sizes|rate|rates|length|lengths|number|count|dimension|dimensions|value|values|ratio|threshold|width|depth)\s*(?:of\s+(?:the\s+)?[\w\- ]+?)?\s*$", re.IGNORECASE)  # what a measure word ends: "window size", "number of layers"
 _AUTHORS_QUESTION = re.compile(r"\bwho\s+(?:are|is|were)\s+the\s+(?:paper'?s\s+)?authors?\b|\bwho\s+(?:wrote|authored)\s+(?:this|the)\s+(?:paper|article)\b|\bauthors?\s+of\s+(?:this|the)\s+(?:paper|article)\b", re.IGNORECASE)
+def _ordinal(n):
+    """1 -> '1st', 2 -> '2nd', 11 -> '11th', 23 -> '23rd'."""
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
 _AUTHOR_ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "last": 0}
 _AUTHOR_COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 # "Who is the first author?", "Who is the paper's last author?", "Who are the first three authors?"; "author" must follow, so "Who is the first expert chosen?" is not one (26 Dec 2026)

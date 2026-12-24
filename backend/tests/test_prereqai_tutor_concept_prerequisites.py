@@ -62,9 +62,10 @@ def test_equation_question_lists_extracted_equations():
     from backend.tutor.rule_based_tutor import RuleBasedTutor
 
     answer = RuleBasedTutor._study_plan_answer(_equation_paper(7), "Which equations are in the paper?")
-    assert answer == ("The paper has 7 extracted equations: (1) y_1 = softmax(x) [Method]; (2) y_2 = softmax(x) [Method]; "
-                      "(3) y_3 = softmax(x) [Method]; (4) y_4 = softmax(x) [Method]; (5) y_5 = softmax(x) [Method] and 2 more.")
-    assert RuleBasedTutor._study_plan_answer(_equation_paper(1), "show me the formula").startswith("The paper has 1 extracted equation: (1)")
+    # equations the paper does not number are labelled by their place in reading order, never by the internal id (26 Dec 2026)
+    assert answer == ("The paper has 7 extracted equations: (unnumbered (1st)) y_1 = softmax(x) [Method]; (unnumbered (2nd)) y_2 = softmax(x) [Method]; "
+                      "(unnumbered (3rd)) y_3 = softmax(x) [Method]; (unnumbered (4th)) y_4 = softmax(x) [Method]; (unnumbered (5th)) y_5 = softmax(x) [Method] and 2 more.")
+    assert RuleBasedTutor._study_plan_answer(_equation_paper(1), "show me the formula").startswith("The paper has 1 extracted equation: (unnumbered (1st))")
     assert RuleBasedTutor._study_plan_answer(_equation_paper(0), "What equations does it use?") == "No equations were extracted from this paper."
 
 
