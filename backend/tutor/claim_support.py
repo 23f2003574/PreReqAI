@@ -29,7 +29,10 @@ ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("incr
             ("requires", "eliminates"), ("requires", "avoids"), ("requires", "removes"), ("supervised", "unsupervised"),
             ("encourages", "prevents"), ("encourage", "prevent"), ("encourages", "discourages"), ("cause", "correlated"), ("causes", "correlated"), ("caused", "correlated"),
             # 21 Dec 2026: stability and timing (whether a thing is tuned or frozen, trained from scratch or pretrained, and who wrote it depends on which thing is meant: see _state_clash)
-            ("stable", "unstable"), ("deterministic", "stochastic"), ("synchronous", "asynchronous"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
+            ("stable", "unstable"), ("deterministic", "stochastic"), ("synchronous", "asynchronous"),
+            # 24 Dec 2026: the direction of an effect ("improves accuracy" against "hurts accuracy"), and a collapse against a stable run
+            ("improves", "hurts"), ("improve", "hurt"), ("improved", "hurt"), ("improves", "worsens"), ("improve", "worsen"), ("improved", "worsened"), ("helps", "harms"), ("help", "harm"),
+            ("helped", "harmed"), ("collapses", "stable"), ("collapse", "stable"), ("collapsed", "stable"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
 
 
 # Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
@@ -1105,7 +1108,8 @@ def _clause_explains(claim, best, mine, theirs):
     clauses = [c for c in _CLAUSE_SPLIT.split(best) if c and c.strip()]
     if len(clauses) < 2:
         return False
-    verb = _AUX.search(clauses[0])
+    # the subject ends at the first auxiliary, or else at the pair's own verb ("The auxiliary loss hurts perplexity but improves accuracy", 24 Dec 2026)
+    verb = _AUX.search(clauses[0]) or re.search(r"\b(?:" + "|".join(map(re.escape, sorted(mine | theirs))) + r")\b", clauses[0], re.IGNORECASE)
     subject = _terms(clauses[0][:verb.start()]) if verb else set()
     shared = _terms(claim) & _terms(best)
     for clause in clauses:
