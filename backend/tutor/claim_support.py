@@ -1154,6 +1154,13 @@ def _same_bearer(a, b):
 
 
 _OPPOSITE_PREFIX = re.compile(r"^(?:(?P<n>non-?|un)(?P<a>[a-z\-]{4,})|(?:in|im|ir|il)(?P<b>[a-z]{2,}(?:ent|ant|able|ible|ably|ibly|ently|antly|ate|ately|ete|etely|ect|ectly|ite|itely|ive|ively|al|ally|ar|arly|ency|ance|ence|acy|ity|cise|cisely|id)))$")
+_DIS_MIS = re.compile(r"^(?:dis|mis)-?(?P<base>[a-z]{3,})$")
+# the bases whose dis-/mis- form says their opposite: a closed list, since "discuss", "distribution", "display", "dispatch", "mission", "missing" and "mistake" are not opposites of anything
+_DIS_MIS_BASES = frozenset("""agree agrees agreed agreement agreements similar similarity similarities aligned alignment align aligns classified classify classifies classification
+classifications continuous continuity connected connect connects joint advantage advantages advantageous abled able proportionate proportionately entangled entangle
+favored favoured favor favour trust trusted trusts interpret interprets interpreted interpretation labeled labelled label labels specified specification matched match
+matches use used uses understand understood understanding informed information calibrated calibration approve approved approves honest ordered order allowed allow
+allows enabled enable enables prove proves proved proven like likes liked satisfied satisfy obey obeys obeyed regard regards regarded""".split())
 _NOT_OPPOSITES = frozenset("""invariant invariance invariants invariably indifferent inflammable invaluable invaluably intense intensive instance inherent inherently intent incident incidence import important impressive improvement impact unique uniform union universal
 universe universally unit until unless unlike under understanding unfold imminent immanent instant instantly intuitive include implant instate inordinate""".split())  # the prefix of these is part of the word, or the word does not say the opposite ("invariant" is not the opposite of "variant")
 
@@ -1165,6 +1172,9 @@ def _prefix_opposites(word):
     """The word a prefixed word is the opposite of (inefficient: efficient; non-linear and nonlinear: linear; unbiased: biased; gradient-free: gradient-based), "" when it carries no such prefix."""
     if word.endswith("-free"):
         return word[:-5] + "-based"
+    match = _DIS_MIS.match(word)
+    if match and match.group("base") in _DIS_MIS_BASES:  # disagree: agree, misaligned: aligned (24 Dec 2026); only listed stems, as most dis-/mis- words are no opposite (discuss, mission)
+        return match.group("base")
     match = _OPPOSITE_PREFIX.match(word)
     return "" if match is None or word in _NOT_OPPOSITES else (match.group("a") or match.group("b"))
 
