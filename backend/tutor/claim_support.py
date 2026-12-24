@@ -925,7 +925,7 @@ def assess(answer, passages, known_text=""):
             continue
         shared_best = max([s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support], key=lambda s: len(terms & _terms(s)))
         held: list[Any] = []
-        universal = _universal_clash(without_comparators(claim), without_comparators(shared_best))  # before the share rules, which only call "all" unproven where "only the" says otherwise
+        universal = _universal_clash(without_comparators(claim), without_comparators(shared_best)) or _only_list_clash(claim, shared_best)  # before the share rules, which only call "all" unproven where "only the" says otherwise
         if universal:
             fail("contradicted", f"{claim!r} says {universal[0]} where the passage sentence {shared_best!r} says {universal[1]}")
             continue
@@ -1895,6 +1895,27 @@ def _universal_clash(claim, best):
         key = _noun_key(match.group("noun"))
         if key in restricted and key not in stated and not re.search(r"\bonly\b", claim, re.IGNORECASE):
             return (f"{match.group('q').lower()} {match.group('noun')}", restricted[key])
+    return None
+
+
+# "only X" against "X and Y" (26 Dec 2026): "The method is only evaluated on summarization." against "The method is evaluated on summarization and dialogue." The claim restricts a verb's object to one item that
+# the passage sentence lists with others after the same preposition and the same verb. A passage naming X alone neither confirms nor rules out "only X", and "only two experts" (a count) is left to the quantity rules.
+_ONLY_OBJECT = re.compile(r"\b(?:only\s+(?P<verb1>[a-z]+(?:ed|en))|(?P<verb2>[a-z]+(?:ed|en))\s+only)\s+(?P<prep>on|with|to|for|in|from)\s+(?:the\s+)?(?P<obj>[a-z][\w-]*(?:\s+[a-z][\w-]*)?)\s*(?=[.;]|$)",
+                          re.IGNORECASE)
+
+
+def _only_list_clash(claim, best):
+    """(claim's words, passage's list) when the claim says a verb applies "only" to one object that `best` lists with others for the same verb and preposition; else None."""
+    match = _ONLY_OBJECT.search(claim)
+    if not match or re.search(r"\b(?:and|or)\b|,", match.group("obj")):
+        return None
+    verb, prep, obj = (match.group("verb1") or match.group("verb2")).lower(), match.group("prep").lower(), match.group("obj").lower()
+    if not re.search(rf"\b{re.escape(verb[:max(5, len(verb) - 3)])}", best, re.IGNORECASE):
+        return None
+    for listed in re.finditer(rf"\b{prep}\s+(?P<list>[^.;]*?\b{re.escape(obj)}\b[^.;]*|[^.;]*?\b{re.escape(obj)}\b)", best, re.IGNORECASE):
+        items = [item.strip() for item in re.split(r",\s*(?:and\s+|or\s+)?|\s+and\s+", listed.group("list")) if item.strip()]
+        if len(items) > 1 and any(re.search(rf"\b{re.escape(obj)}\b", item, re.IGNORECASE) for item in items) and not re.search(r"\bor\b", listed.group("list"), re.IGNORECASE):
+            return f"only {verb} {prep} {obj}", f"{prep} {listed.group('list').strip()}"
     return None
 
 
