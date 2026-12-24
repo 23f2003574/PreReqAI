@@ -580,6 +580,57 @@ def _span_verdict(claim, sentences):
     return None
 
 
+_TABLE_ROW_SENTENCE = re.compile(r"^Table\s+(?P<table>\S+)\s+\((?P<caption>.*)\)\s+row\s+(?P<label>[^:]+):\s+(?P<cells>.+?)\.?$")
+_TABLE_CELL = re.compile(r"^(?P<header>[^:(]+?)(?:\s+\((?P<subs>[^)]*)\))?:\s+(?P<values>.+)$")
+_CELL_CLAIM = re.compile(r"^(?P<subject>.+?)\s+(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?:an?\s+)?(?:score\s+of\s+)?(?P<value>\d+(?:\.\d+)?)\s*%?"
+                         r"\s+(?:on|in)\s+(?:the\s+)?(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)(?P<rest>.*?)\.?$")
+
+
+def _table_rows(sentences):
+    """[(table, row label, {header: [(condition, value)]})] of the table-row sentences evidence.table_row_passages writes ("Table 2 (caption) row Mixtral 8x7B: MMLU: 70.6%; ..."): a
+    paired cell ("GSM8K (standard / CoT): 17.9 56.9") keeps each value with its condition; a cell whose values do not match its conditions one for one keeps them with no condition."""
+    rows = []
+    for sentence in sentences:
+        match = _TABLE_ROW_SENTENCE.match(" ".join(str(sentence).split()))
+        if not match:
+            continue
+        cells: dict[str, list] = {}
+        for cell in match.group("cells").split("; "):
+            parsed = _TABLE_CELL.match(cell.strip())
+            if not parsed:
+                continue
+            values = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", parsed.group("values"))]
+            subs = [sub.strip().lower() for sub in (parsed.group("subs") or "").split("/") if sub.strip()]
+            cells[parsed.group("header").strip().lower()] = list(zip(subs, values)) if subs and len(subs) == len(values) else [("", v) for v in values]
+        rows.append((match.group("table"), match.group("label").strip(), cells))
+    return rows
+
+
+def _table_cell_verdict(claim, sentences):
+    """(verdict, reason) for "X scores V on H" against the table-row sentences of the passages (27 Dec 2026): the row named X and the column H decide. The cell's value supports the
+    claim and another value contradicts it; a row with no column H, a model no row names, or a paired cell the claim names no condition of is insufficient evidence. None when the
+    claim is not of that form or the passages hold no table row."""
+    rows = _table_rows(sentences)
+    match = _CELL_CLAIM.match(" ".join(str(claim).split()).rstrip("."))
+    if not rows or not match:
+        return None
+    subject, header, value, rest = match.group("subject").lower(), match.group("header").lower(), float(match.group("value")), match.group("rest").lower()
+    named = [row for row in rows if re.search(rf"(?<![\w.]){re.escape(row[1].lower())}(?![\w.])", subject)]
+    if not named:
+        return INSUFFICIENT, f"no table row in the passages is the {match.group('subject')!r} row"
+    cells = [(row, row[2][header]) for row in named if header in row[2]]
+    if not cells:
+        return INSUFFICIENT, f"the {named[0][1]} row of Table {named[0][0]} has no {match.group('header')} column"
+    row, values = cells[0]
+    conditions = [v for v in values if v[0] and re.search(rf"(?<!\w){re.escape(v[0])}(?!\w)", rest)]
+    if len(values) > 1 and len(conditions) != 1:
+        return (INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {len(values)} {match.group('header')} values and the claim does not say which")
+    stated = (conditions or values)[0][1]
+    if abs(stated - value) < 1e-9:
+        return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {match.group('header')}"
+    return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {show_number(stated)} for {match.group('header')}, not {show_number(value)}"
+
+
 def _range_binding(claim, sentences):
     """(verdict, reason) for a claimed count of a thing the passages bound with "between A and B": contradicted outside the range, insufficient_evidence inside it (the boundaries included), since a range
     does not pin one value; None when no range of that thing is stated (26 Dec 2026)."""
@@ -983,7 +1034,7 @@ def assess(answer, passages, known_text=""):
         if len(terms) < MIN_TERMS:  # a short claim whose predicate the passage states the opposite of ("deterministic" against "stochastic"): the opposition rules below, not coverage, decide
             in_passages |= {t for t in terms if t in _opposed_in(claim, support)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
-        spanned = _span_verdict(claim, every)
+        spanned = _table_cell_verdict(claim, every) or _span_verdict(claim, every)
         if spanned and spanned[0] != SUPPORTED:
             fail(spanned[0], f"{claim!r}: {spanned[1]}")
             continue
