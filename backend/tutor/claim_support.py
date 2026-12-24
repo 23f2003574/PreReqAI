@@ -15,7 +15,8 @@ MIN_TERMS, MIN_COVERAGE, MAX_NOVEL = 3, 0.6, 0.25  # a claim may use words the p
 PREFIX = 5  # two terms that share their first 5 letters are one term (generalize, generalizes; evaluate, evaluated)
 EQUIVALENTS = (("help", "benefit", "assist"), ("learn", "train", "fit", "match"), ("prevent", "keep", "retain", "preserve"), ("send", "route", "direct"), ("little", "modest", "small", "slight"), ("one", "single", "same"),
                ("frozen", "freez", "fixed"), ("close", "closely", "near"), ("normal", "normalis", "normaliz"), ("add", "added", "adds", "extra"), ("through", "along", "via"), ("each", "every", "all"), ("highest", "best", "top"), ("inject", "add", "insert"), ("length", "size"), ("last", "lasts", "lasting", "train", "trains", "trained", "training"))
-_NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|fails?\s+to|unable|lack(?:s|ing)?|poorly|worse|unable|fails?|rather\s+than|instead\s+of)\b|n't\b", re.IGNORECASE)
+# "worse" is a comparative ("perform worse"), not a negation (26 Dec 2026); "poorly" stays: "generalizes poorly" restates "does not generalize"
+_NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|fails?\s+to|unable|lack(?:s|ing)?|poorly|unable|fails?|rather\s+than|instead\s+of)\b|n't\b", re.IGNORECASE)
 _SCOPE = re.compile(r"\b(?:always|everything|none|nothing|guarantee[sd]?|impossible|proves?|entirely|completely|solely|best|(?<!not )(?<!not just )only(?!\s+(?:\d|one\b|two\b|a\s+(?:few|little|bit|handful)|slightly|marginally|modestly\b)))\b", re.IGNORECASE)
 _ENTITY = re.compile(r"\b[A-Z]{2,}[A-Za-z]*\b|\b[A-Za-z]*\d[A-Za-z0-9]*\b")
 _CAPITALISED = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+(?:-[A-Z][a-z]+)*\b")
@@ -493,7 +494,7 @@ def _between_ranges(sentence):
     for match in re.finditer(r"\bbetween\s+", text, re.IGNORECASE):
         low = _NUMBER.match(text, match.end())
         joint = re.match(r"\s+and\s+", text[low.end():], re.IGNORECASE) if low else None
-        high = _NUMBER.match(text, low.end() + joint.end()) if joint else None
+        high = _NUMBER.match(text, low.end() + joint.end()) if low and joint else None
         if low is None or high is None:
             continue
         a, b = _value(low), _value(high)
