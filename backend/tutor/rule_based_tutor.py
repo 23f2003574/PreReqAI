@@ -600,7 +600,7 @@ class RuleBasedTutor(BaseTutor):
         if superlative:  # "Which is best on GSM8K?", "Which model benefits most from chain of thought on GSM8K?" (25 Dec 2026)
             return RuleBasedTutor._table_superlative_answer(paper, question, superlative, asked, key)
         rows = retrieval.table_search(paper, question, limit=8)
-        comparing = bool(_TABLE_COMPARISON.search(question))
+        comparing = bool(_TABLE_COMPARISON.search(question) or _TABLE_DIFFERENCE.search(question))
         if comparing or _TABLE_LOOSE.search(question) or _TABLE_DELTA.search(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
             from backend.evidence import table_row_passages, verify_table_row
 
@@ -717,7 +717,8 @@ class RuleBasedTutor(BaseTutor):
                     return (f"The paper evaluates {bench} {', '.join(f'{n}-shot' for n in sorted(said))}, not {', '.join(f'{n}-shot' for n in sorted(shots))}, "
                             "so its table has no figure for the setting you asked about.")
             found.sort(key=lambda item: (len(missing(item)), unasked(item), item[0]))
-            if _TABLE_DELTA.search(question):  # "How much does chain of thought improve PaLM 540B on GSM8K?": the change between two conditions of one figure (25 Dec 2026)
+            between_models = bool(_TABLE_DIFFERENCE.search(question)) and not (_qualifier_words(question) & {"cot", "standard", "extcalc"})  # "How many points lower is Mistral 7B than Mixtral?": two models, not two conditions (29 Dec 2026)
+            if _TABLE_DELTA.search(question) and not between_models:  # "How much does chain of thought improve PaLM 540B on GSM8K?": the change between two conditions of one figure (25 Dec 2026)
                 pool = list(found)
                 for r in every:  # each condition's figure, in whichever table the search did not return
                     cells_of = r.get("cells") or []
@@ -771,8 +772,9 @@ class RuleBasedTutor(BaseTutor):
                     figures = [(float(dict(pairs)[condition]), row, header) for row, header, pairs in paired]
                     top = max(figures, key=lambda item: item[0])
                     tied = sum(item[0] == top[0] for item in figures) > 1
+                    gap = f" by {_shown_figure(abs(figures[0][0] - figures[1][0]))} points" if len(figures) == 2 and not tied and _TABLE_DIFFERENCE.search(question) else ""
                     sentences.append("; ".join(f"{_plain(row['row_label'])}, {_plain(header)} ({condition}): {dict(pairs)[condition]} (Table {row.get('table')}, page {row.get('page_number')})"
-                                               for row, header, pairs in paired) + f". {'They are tied' if tied else _plain(top[1]['row_label']) + ' is higher'}{'' if asked_for else ' with ' + condition}.")
+                                               for row, header, pairs in paired) + f". {'They are tied' if tied else _plain(top[1]['row_label']) + ' is higher'}{gap}{'' if asked_for else ' with ' + condition}.")
                 for row, _, _ in paired:
                     _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
                 return " ".join(sentences)
@@ -784,6 +786,8 @@ class RuleBasedTutor(BaseTutor):
                 parts = "; ".join(f"{_plain(row['row_label'])}, {_plain(header)}: {value} (Table {row.get('table')}, page {row.get('page_number')})" for _, row, header, value in numbers)
                 top = _plain(best[1]["row_label"] if len({r["row_label"] for _, r, _, _ in numbers}) > 1 else best[2])
                 tied = sum(item[0] == best[0] for item in numbers) > 1
+                if _TABLE_DIFFERENCE.search(question) and len(numbers) == 2:  # "How many points higher is Mixtral than Mistral 7B on MMLU?": the two figures and what separates them (29 Dec 2026)
+                    return f"{parts}. {_difference_told(numbers, top, tied)}"
                 return f"{parts}. {'They are tied.' if tied else f'{top} is higher.'}"
         _, row, header, value = found[0] if wanted else min(found, key=lambda item: item[0])
         label = row["row_label"] if re.search(r"\((?:standard|chain of thought|\+ ext\. calc)\)$", row["row_label"]) else re.sub(r"\s*\([^)]*\)", "", row["row_label"]).strip()
@@ -1378,6 +1382,24 @@ _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe
 _MODEL_SIZE = re.compile(r"^(?:\d+(?:\.\d+)?[bmkt]|\d+x\d+(?:\.\d+)?[bmkt]|v\d+(?:\.\d+)?)$")
 _TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperforms?)\b", re.IGNORECASE)
 _TABLE_SUPERLATIVE = re.compile(r"\bwhich\b(?:(?!\bor\b).)*?\b(?:(?P<best>best|highest|top)|(?P<worst>worst|lowest)|benefits?\s+(?:the\s+)?(?P<most>most|least)\b)", re.IGNORECASE)
+_TABLE_DIFFERENCE = re.compile(r"\bhow\s+(?:many|much)\b[^?]*\b(?:higher|lower|better|worse|more|less)\b|\bdifference\b|\bgap\b", re.IGNORECASE)
+
+
+def _shown_figure(number):
+    return f"{number:.2f}".rstrip("0").rstrip(".")
+
+
+def _difference_told(numbers, top, tied):
+    """The sentence that tells the difference of two compared table figures [(number, row, header, shown)], in the unit they share: percentage points for two percentages, points for two plain
+    scores; a percentage against a plain score is not a difference, and none is given (29 Dec 2026)."""
+    kinds = {"%" in str(shown) for *_, shown in numbers}
+    if len(kinds) > 1:
+        return "One figure is a percentage and the other is not, so I give no difference between them."
+    unit = "percentage points" if kinds == {True} else "points"
+    gap = abs(numbers[0][0] - numbers[1][0])
+    return "They are tied: the difference is 0." if tied else f"{top} is higher by {_shown_figure(gap)} {unit} (+{_shown_figure(gap)})."
+
+
 _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
 
 
