@@ -69,7 +69,7 @@ def test_next_resources_lists_the_steps_still_planned(client, reinstated):
 
 
 def test_a_fully_studied_adapted_plan_is_ready(client, reinstated):
-    _study(client, reinstated, "Neural Networks", "Linear Algebra")
+    _study(client, reinstated, *[step["concept"] for step in client.get(f"/api/session/{reinstated}").json()["study_time"]["step_hours"] if step["concept"].startswith("Math: ")], "Neural Networks", "Linear Algebra")  # the paper's mathematics steps count in readiness too (25 Dec 2026)
     assert _ask(client, reinstated, READY).startswith("You are ready to read the paper.")
     assert client.get(f"/api/session/{reinstated}").json()["next_resources"] == []
 
@@ -78,7 +78,7 @@ def test_without_adaptation_the_answers_are_unchanged(client):
     session = _analyse(client)
     assert "Linear Algebra" in _ask(client, session, STUDY)
     assert _ask(client, session, READY).startswith("You are not ready to read the paper yet.")
-    _study(client, session, *BASE, "Neural Networks")
+    _study(client, session, *BASE, "Neural Networks", *[step["concept"] for step in client.get(f"/api/session/{session}").json()["study_time"]["step_hours"] if step["concept"].startswith("Math: ")])  # the paper's mathematics steps count in readiness too (25 Dec 2026)
     assert _ask(client, session, READY).startswith("You are ready to read the paper.")
     resources = client.get(f"/api/session/{session}").json()["next_resources"]
     assert resources == [] or all(item["url"] for item in resources)

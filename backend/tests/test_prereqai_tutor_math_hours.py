@@ -36,7 +36,7 @@ def test_a_fresh_session_counts_its_mathematics_steps(client):
 
 def test_a_finished_plan_still_has_nothing_left(client):
     session = _analyse(client, "mixtral")
-    for concept in ("Linear Algebra", "Neural Networks", "Attention", "Transformer", "Softmax"):
+    for concept in ("Linear Algebra", "Neural Networks", "Attention", "Transformer", "Softmax", *[step["concept"] for step in client.get(f"/api/session/{session}").json()["study_time"]["step_hours"] if step["concept"].startswith("Math: ")]):  # the paper's mathematics steps count in readiness too (25 Dec 2026)
         client.post(f"/api/prerequisites/sessions/{session}/studied", params={"concept": concept})
     assert _ask(client, session, "How long will it take me to study this paper?") == "You have studied every planned prerequisite; no preparation time is left."
 

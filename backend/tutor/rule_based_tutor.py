@@ -1043,7 +1043,8 @@ class RuleBasedTutor(BaseTutor):
                 return NO_CONCEPTS_ANSWER
             if not plan and estimate.total_hours == 0:  # nothing was planned (e.g. everything marked known), so nothing was studied either
                 return "There are no prerequisites left to study, so no preparation time is left."
-            if estimate.total_hours == 0 or (plan and all(step.concept in done for step in plan)):
+            maths_left = [step for step in getattr(paper, "math_steps", None) or [] if step.concept not in done]  # a mathematics step still to study keeps time left (25 Dec 2026)
+            if estimate.total_hours == 0 or (plan and all(step.concept in done for step in plan) and not maths_left):
                 return "You have studied every planned prerequisite; no preparation time is left."
             hours = sum(step.estimated_hours for step in plan if step.concept not in done) if plan else estimate.total_hours
             if getattr(paper, "adapted_remaining_hours", None) is not None:
@@ -1070,11 +1071,12 @@ class RuleBasedTutor(BaseTutor):
                 return NO_CONCEPTS_ANSWER if RuleBasedTutor._nothing_detected(paper) else ""
             done = RuleBasedTutor._studied(paper)
             todo = [step for step in steps if step.concept not in done]
-            if not todo:
+            maths = [step for step in getattr(paper, "math_steps", None) or [] if step.concept not in done]  # a studied mathematics step is not listed again (25 Dec 2026)
+            if not todo and not maths:
                 return "You have studied every planned prerequisite; you are ready to read the paper."
             listed = "; ".join(
                 [f"{step.order}. {step.concept} (~{step.estimated_hours} h)" for step in todo]
-                + [f"{len(steps) + n}. {step.concept} (~{step.estimated_hours} h)" for n, step in enumerate(getattr(paper, "math_steps", None) or [], 1)]
+                + [f"{len(steps) + n}. {step.concept} (~{step.estimated_hours} h)" for n, step in enumerate(maths, 1)]
             )  # the mathematics steps too, which the time answer counts (28 Dec 2026)
             finished = f" Already studied: {', '.join(c for c in (s.concept for s in steps) if c in done)}." if done else ""
             return f"Study these in order before the paper: {listed}.{finished}"

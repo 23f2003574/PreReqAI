@@ -74,7 +74,7 @@ def test_the_paper_is_not_ready_while_the_reinstated_step_is_unstudied(client, s
 def test_the_reinstated_step_can_be_marked_studied_and_then_the_paper_is_ready(client, session):
     response = _mark(client, session, "neural networks")  # matched case-insensitively, like the plan's own steps
     assert response.status_code == 200
-    for concept in BASE:
+    for concept in [*BASE, *[step["concept"] for step in client.get(f"/api/session/{session}").json()["study_time"]["step_hours"] if step["concept"].startswith("Math: ")]]:  # the paper's mathematics steps count in readiness too (25 Dec 2026)
         _mark(client, session, concept)
     view = _view(client, session)
     assert view["readiness"]["ready_to_read"] is True and view["readiness"]["status"] == "Ready to Read"
@@ -104,6 +104,6 @@ def test_a_known_subject_that_was_not_failed_stays_out_of_the_plan(client):
     assert _mark(client, found, "Neural Networks").status_code == 422
     view = _view(client, found)
     assert "Neural Networks" not in [item["concept"] for item in view["study_progress"]]
-    for concept in BASE:
+    for concept in [*BASE, *[step["concept"] for step in client.get(f"/api/session/{found}").json()["study_time"]["step_hours"] if step["concept"].startswith("Math: ")]]:  # the paper's mathematics steps count in readiness too (25 Dec 2026)
         _mark(client, found, concept)
     assert _view(client, found)["readiness"]["ready_to_read"] is True

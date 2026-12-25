@@ -68,6 +68,9 @@ def test_studying_lowers_the_hours_and_finishing_leaves_none(client, reinstated)
     assert _hours(after) == pytest.approx(client.get(f"/api/session/{reinstated}").json()["study_time"]["remaining_hours"]) and _hours(after) < before
     for concept in ("Linear Algebra", "Attention", "Transformer", "Softmax"):
         client.post(f"/api/prerequisites/sessions/{reinstated}/studied", params={"concept": concept})
+    assert _hours(_ask(client, reinstated, PLAN)) > 0  # the mathematics steps are still to study (25 Dec 2026)
+    for concept in [step["concept"] for step in client.get(f"/api/session/{reinstated}").json()["study_time"]["step_hours"] if step["concept"].startswith("Math: ")]:
+        client.post(f"/api/prerequisites/sessions/{reinstated}/studied", params={"concept": concept})
     assert _ask(client, reinstated, PLAN) == "You have studied every planned prerequisite; no preparation time is left."
 
 

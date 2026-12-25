@@ -572,6 +572,10 @@ class PreReqAIPlatform:
         again = {_concept_key(step["concept"]): step["concept"] for step in adaptive_plan.session_report(session).get("learning_plan", []) if step.get("reinstated")}
         own = {_concept_key(step.concept) for step in session.paper.learning_plan}
         planned.update({key: name for key, name in again.items() if key not in planned})  # a known subject that assessed answers planned again is a step of the plan too (24 Dec 2026)
+        from backend import math_plan
+
+        planned.update({_concept_key(step["concept"]): step["concept"] for step in math_plan.paper_steps(session.paper)
+                        if _concept_key(step["concept"]) not in planned})  # the paper's mathematics steps, which the plan schedules and readiness waits for (25 Dec 2026)
         if _concept_key(concept) not in planned:  # matched like --studied and question topics: case-insensitively
             raise ValueError(f"'{concept}' is not a concept in this session's study plan ({', '.join(planned.values()) or 'it is empty'})")
         concept = planned[_concept_key(concept)]

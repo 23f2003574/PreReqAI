@@ -70,7 +70,7 @@ def test_the_delete_response_is_the_adapted_view(client, reinstated):
 
 
 def test_both_report_ready_once_the_reinstated_step_is_studied(client, reinstated):
-    for concept in ("Neural Networks", *BASE):
+    for concept in (*[step["concept"] for step in client.get(f"/api/session/{reinstated}").json()["study_time"]["step_hours"] if step["concept"].startswith("Math: ")], "Neural Networks", *BASE):  # the paper's mathematics steps count in readiness too (25 Dec 2026)
         body = _mark(client, reinstated, concept)
     assert body["readiness"]["ready_to_read"] is True
     assert {key: body[key] for key in FIELDS} == _view(client, reinstated)
