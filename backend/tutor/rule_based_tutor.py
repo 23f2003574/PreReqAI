@@ -602,6 +602,11 @@ class RuleBasedTutor(BaseTutor):
             seen = {row["passage_id"] for row in rows}
             rows = rows + [row for row in table_row_passages(paper) if row["passage_id"] not in seen and verify_table_row(paper, row)]
 
+        def _other_size(prefix, label):
+            """True when the question names `prefix` followed by a size or version that differs from the one the label has after it."""
+            after = asked.split(f" {prefix} ", 1)[1].split()[:1] if f" {prefix} " in asked else []
+            return bool(after) and bool(_MODEL_SIZE.match(after[0])) and after[0] != (label[len(prefix):].split() or [""])[0]
+
         def named(label, labels):
             """The row label as the question names it: whole, or by a family name that begins exactly one label of the table ("Mixtral" -> "Mixtral 8x7B"); None otherwise."""
             if f" {key(label)} " in asked:
@@ -609,6 +614,8 @@ class RuleBasedTutor(BaseTutor):
             words = key(label).split()
             prefixes = [" ".join(words[:n]) for n in range(len(words) - 1, 0, -1)]
             hit = next((p for p in prefixes if len(p) > 2 and f" {p} " in asked), None)
+            if hit is not None and _other_size(hit, key(label)):
+                return False  # "Mixtral 8x22B" names a size the row "Mixtral 8x7B" does not have (28 Dec 2026)
             return hit is not None and sum(key(other).startswith(hit + " ") or key(other) == hit for other in labels) == 1
 
         found: list = []
@@ -662,6 +669,11 @@ class RuleBasedTutor(BaseTutor):
                         f"I found no row or column for that, so I will not give the unqualified figure as its answer.")
             found = [item for item in found if not missing(item)]
         if not found:
+            sized = sorted({r["row_label"] for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and len(p) > 2 and len(key(r.get("row_label", "")).split()) > n
+                            and _other_size(p, key(r.get("row_label", ""))) and not any(key(o.get("row_label", "")).startswith(p) and f" {key(o.get('row_label', ''))} " in asked for o in rows)})
+            if sized:
+                asked_name = next(f"{p} {asked.split(f' {p} ', 1)[1].split()[0]}" for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and r["row_label"] in sized and _other_size(p, key(r["row_label"])))
+                return f"The paper's tables have no row for {asked_name} (they have {', '.join(sized)}), so I will not give another model's figure for it."
             ambiguous = sorted({r["row_label"] for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and len(p) > 2
                                 and f" {p} " in asked and any(f" {key(h)} " in asked for h in r.get("headers") or [] if key(h) and not _GENERIC_HEADER.match(key(h)))})
             if len(ambiguous) > 1 and not any(f" {key(a)} " in asked for a in ambiguous):
@@ -1159,6 +1171,7 @@ _AUTHOR_COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "se
 # "Who is the first author?", "Who is the paper's last author?", "Who are the first three authors?"; "author" must follow, so "Who is the first expert chosen?" is not one (26 Dec 2026)
 _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe\s+(?:paper'?s\s+)?(?:(?P<which>" + "|".join(_AUTHOR_ORDINALS)
                                       + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
+_MODEL_SIZE = re.compile(r"^(?:\d+(?:\.\d+)?[bmkt]|\d+x\d+(?:\.\d+)?[bmkt]|v\d+(?:\.\d+)?)$")
 _TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperforms?)\b", re.IGNORECASE)
 _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
 
