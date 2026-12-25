@@ -227,6 +227,30 @@ def _spanning_header(rows):
     return None
 
 
+_CONDITION_SUFFIX = re.compile(r"\s+(?P<condition>standard(?:\s+prompting)?|chain[\s-]+of[\s-]+thought(?:\s+prompting)?)$", re.IGNORECASE)
+_CONDITION_START = re.compile(r"^(?P<condition>standard(?:\s+prompting)?|chain[\s-]+of[\s-]+thought(?:\s+prompting)?|\+\s*ext\.?\s*calc\.?)(?:\s+|$)", re.IGNORECASE)
+_DELTA = re.compile(r"\s*\((?:[+\-−]\s*\d+(?:\.\d+)?)\)")
+
+
+def _condition_row(row, model, width):
+    """(label, values) of a sub-row that gives one prompting condition of the model above it (28 Dec 2026, chain-of-thought Table 1): "UL2 20B Standard" is UL2 20B under standard
+    prompting; a row whose label cell is empty and whose first value starts "Chain of thought 4.4 (+0.3)" is that model with chain of thought, its numbers spread over the
+    columns in order once the "(+0.3)" gains over the row above are dropped; "+ ext. calc" is the model with an external calculator. None for any other row."""
+    label = row[0] if row else ""
+    suffix = _CONDITION_SUFFIX.search(label)
+    if suffix and label[:suffix.start()].strip():
+        return f"{label[:suffix.start()].strip()} ({suffix.group('condition').lower()})", None
+    cells = list(row[1:])
+    start = _CONDITION_START.match(label) if label else (_CONDITION_START.match(cells[0]) if cells and cells[0] else None)
+    if not start or not model:
+        return None
+    if not label:
+        cells[0] = cells[0][start.end():]
+    numbers = _DELTA.sub("", " ".join(c for c in cells if c)).split()
+    values = numbers if len(numbers) == width - 1 and all(_NUMBER_CELL.match(n) for n in numbers) else None
+    return f"{model} ({' '.join(start.group('condition').lower().split())})", values
+
+
 def table_row_passages(paper):
     """One evidence passage per data row of every table whose rows were extracted: [{passage_id, sentence, page_number, section, concepts, kind="table_row", table, row_label, cells}]. `sentence` is
     "Table N (caption) row <label>: <column>: <value>; ..." built only from the extracted cells and the caption, so it is a stored text a citation can be checked against, and `cells` lists every cell value used.
@@ -245,8 +269,20 @@ def table_row_passages(paper):
         caption = _flat(table.caption)[:140]
         family = ""
         subheaders = _subheaders(header, rows[first - 1] if spanning else rows[1])  # "standard CoT" under each benchmark: the two values of a cell are those two conditions (27 Dec 2026)
+        conditions = any(_CONDITION_SUFFIX.search(row[0]) for row in rows[first:] if row and row[0])
+        if conditions and header[0] == "" and len(header) > 1 and header[1].lower().startswith("prompting "):
+            header = ["", header[1][len("prompting "):], *header[2:]]  # the label column's own header ("Prompting") printed into the first benchmark's
+        model = ""
         for row in rows[first:]:
             label = row[0] if row else ""
+            condition = _condition_row(row, model, len(header)) if conditions else None
+            text_values = None
+            if condition:  # "UL2 20B Standard", then "Chain of thought ...", then "+ ext. calc": one model under each prompting condition (28 Dec 2026)
+                label = condition[0]
+                if _CONDITION_SUFFIX.search(row[0]):
+                    model = label.rsplit(" (", 1)[0]
+                if condition[1]:
+                    text_values = [(header[i] if i < len(header) and header[i] else f"column {i}", v) for i, v in enumerate(condition[1], start=1)]
             sized = _SIZED_LABEL.match(label)
             if sized and sized.group("family").strip(" -"):
                 family = sized.group("family").strip(" -")  # "PaLM 8B": the rows below that give only a size ("62B", "540B") are PaLM's
@@ -255,7 +291,7 @@ def table_row_passages(paper):
             elif label and not _SIZE_ONLY.match(label):
                 family = ""
             raw = row[0] if row else ""
-            values = [(header[i] if i < len(header) and header[i] else f"column {i}", v) for i, v in enumerate(row) if i and v]
+            values = text_values or [(header[i] if i < len(header) and header[i] else f"column {i}", _DELTA.sub("", v) if conditions else v) for i, v in enumerate(row) if i and v]
             if not label or not any(re.search(r"\d", v) for _, v in values):
                 continue
             split = {h: list(zip(subheaders.get(h, []), v.split())) for h, v in values if len(v.split()) > 1 and len(v.split()) == len(subheaders.get(h, [])) and all(_NUMBER_CELL.match(x) for x in v.split())}
@@ -266,7 +302,7 @@ def table_row_passages(paper):
                                  "concepts": [], "kind": "table_row", "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [label, row[1]]})
                 continue
             passages.append({"passage_id": passage_id(f"Table {table.label}", text), "sentence": text, "page_number": table.page_number, "section": f"Table {table.label}", "concepts": [], "kind": "table_row",
-                             "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [raw, *[v for _, v in values]],
+                             "table": table.label, "row_label": label, "headers": [h for h in header if h], "cells": [raw, *([c for c in row[1:] if c] if conditions else [v for _, v in values])],
                              "values": {h: [(condition, value) for condition, value in pairs] for h, pairs in split.items()}})  # the cells as printed, so the page check still finds them
     return passages
 
