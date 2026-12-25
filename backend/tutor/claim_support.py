@@ -670,8 +670,15 @@ def _table_cell_verdict(claim, sentences):
         return INSUFFICIENT, f"the {named[0][1]} row of Table {named[0][0]} has no {match.group('header')} column"
     row, values = cells[0]
     conditions = [v for v in values if v[0] and re.search(rf"(?<!\w){re.escape(v[0])}(?!\w)", rest)]
-    if len(values) > 1 and len(conditions) != 1:
-        return (INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {len(values)} {match.group('header')} values and the claim does not say which")
+    if len(values) > 1 and len(conditions) > 1:
+        return (INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {len(values)} {match.group('header')} values and the claim names more than one of their conditions")
+    if len(values) > 1 and not conditions:  # "PaLM 540B scores 56.9 on GSM8K" against "17.9 56.9" under "standard / CoT": a value of the cell, under the condition it has (25 Dec 2026)
+        listed = ", ".join(f"{show_number(v)}{f' ({c})' if c else ''}" for c, v in values)
+        hits = [(c, v) for c, v in values if abs(v - value) < 1e-9]
+        if hits:
+            under = " or ".join(sorted({c for c, _ in hits if c}))
+            return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {match.group('header')}{f' ({under})' if under else ''}; the claim names no condition"
+        return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {match.group('header')}, not {show_number(value)}"
     stated = (conditions or values)[0][1]
     if abs(stated - value) < 1e-9:
         return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {match.group('header')}"

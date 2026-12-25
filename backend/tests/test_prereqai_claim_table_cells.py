@@ -22,7 +22,7 @@ PAIRED = "Table 2 (Table 2: Standard prompting versus chain of thought prompting
     ("PaLM 540B scores 56.9 on GSM8K with CoT.", PAIRED, "supported"),
     ("PaLM 540B scores 17.9 on GSM8K with standard prompting.", PAIRED, "supported"),
     ("PaLM 540B scores 30.0 on GSM8K with CoT.", PAIRED, "contradicted"),
-    ("PaLM 540B scores 17.9 on GSM8K.", PAIRED, "insufficient_evidence"),
+    ("PaLM 540B scores 17.9 on GSM8K.", PAIRED, "supported"),  # a value of the paired cell, under the condition it has (25 Dec 2026; was insufficient evidence)
 ])
 def test_the_named_row_and_column_decide(claim, passage, expected):
     assert assess(claim, [passage])[0]["verdict"] == expected
