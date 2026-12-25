@@ -2219,7 +2219,7 @@ def _universal_clash(claim, best):
 
 # "only X" against "X and Y" (26 Dec 2026): "The method is only evaluated on summarization." against "The method is evaluated on summarization and dialogue." The claim restricts a verb's object to one item that
 # the passage sentence lists with others after the same preposition and the same verb. A passage naming X alone neither confirms nor rules out "only X", and "only two experts" (a count) is left to the quantity rules.
-_ONLY_OBJECT = re.compile(r"\b(?:only\s+(?P<verb1>[a-z]+(?:ed|en)|[a-z]{3,}s)|(?P<verb2>[a-z]+(?:ed|en)|[a-z]{3,}s)\s+only)\s+(?P<prep>on|with|to|for|in|from)\s+(?:the\s+)?(?P<obj>[a-z][\w-]*(?:\s+[a-z][\w-]*)?)\s*(?=[.;]|$)",
+_ONLY_OBJECT = re.compile(r"\b(?:only\s+(?P<verb1>[a-z]+(?:ed|en)|[a-z]{3,}s)|(?P<verb2>[a-z]+(?:ed|en)|[a-z]{3,}s)\s+only)\s+(?:(?P<prep>on|with|to|for|in|from)\s+)?(?:the\s+)?(?P<obj>[a-z][\w-]*(?:\s+[a-z][\w-]*)?)\s*(?=[.;]|$)",
                           re.IGNORECASE)
 
 
@@ -2228,11 +2228,14 @@ def _only_list_clash(claim, best):
     match = _ONLY_OBJECT.search(claim)
     if not match or re.search(r"\b(?:and|or)\b|,", match.group("obj")):
         return None
-    verb, prep, obj = (match.group("verb1") or match.group("verb2")).lower(), match.group("prep").lower(), match.group("obj").lower()
+    verb, prep, obj = (match.group("verb1") or match.group("verb2")).lower(), (match.group("prep") or "").lower(), match.group("obj").lower()
     if not re.search(rf"\b{re.escape(verb[:max(5, len(verb) - 3)])}", best, re.IGNORECASE):
         return None
     words = obj.split()
-    for listed in re.finditer(rf"\b{prep}\s+(?P<list>[^.;]*?\b{re.escape(words[0])}\b[^.;]*|[^.;]*?\b{re.escape(words[0])}\b)", best, re.IGNORECASE):
+    if not prep and (words[0] in _NUMBER_WORDS or words[0].isdigit() or words[0] in ("last", "first", "a", "an", "one", "few", "some")):
+        return None  # "uses only two experts" is a count, "only the last layer" a position: not one item of a list (28 Dec 2026)
+    lead = prep or rf"{re.escape(verb[:max(3, len(verb) - 2)])}\w*"  # "uses only English data" against "uses English and French data": the list is the verb's direct object (28 Dec 2026)
+    for listed in re.finditer(rf"\b{lead}\s+(?P<list>[^.;]*?\b{re.escape(words[0])}\b[^.;]*|[^.;]*?\b{re.escape(words[0])}\b)", best, re.IGNORECASE):
         text = listed.group("list")
         if len(words) == 2 and not re.search(rf"\b{re.escape(obj)}\b", text, re.IGNORECASE):  # "only on English text" against "on English and French text" (27 Dec 2026): the head is shared
             shared = re.match(rf"(?P<items>.*?\b{re.escape(words[0])}\b.*?)\s+{re.escape(words[1])}\b", text, re.IGNORECASE)
@@ -2241,7 +2244,7 @@ def _only_list_clash(claim, best):
             text = ", ".join(item.strip() + " " + words[1] for item in re.split(r",\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+", shared.group("items")) if item.strip())
         items = [item.strip() for item in re.split(r",\s*(?:and\s+|or\s+)?|\s+and\s+", text) if item.strip()]
         if len(items) > 1 and any(re.search(rf"\b{re.escape(obj)}\b", item, re.IGNORECASE) for item in items) and not re.search(r"\bor\b", listed.group("list"), re.IGNORECASE):
-            return f"only {verb} {prep} {obj}", f"{prep} {listed.group('list').strip()}"
+            return " ".join(w for w in ("only", verb, prep, obj) if w), " ".join(w for w in (prep, listed.group("list").strip()) if w)
     return None
 
 
