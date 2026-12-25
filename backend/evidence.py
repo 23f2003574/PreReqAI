@@ -190,6 +190,43 @@ def _subheaders(header, second):
     return dict(zip(names, groups)) if all(group == groups[0] for group in groups) else {}
 
 
+_VALUE_CELL = re.compile(r"^[-+]?\d+(?:\.\d+)?%?(?:\s+[-+]?\d+(?:\.\d+)?%?)*$")
+
+
+def _spanning_header(rows):
+    """(headers, index of the first data row) for a table whose header takes several rows and whose lowest named header row repeats the same sub-column names under each group
+    ("French | German" over "Arc-c HellaS MMLU" twice, "SingleOp | SingleEq" over "standard CoT ...") (28 Dec 2026): each column is named by its group and its sub-column ("French
+    Arc-c", "SingleOp (CoT)"). A group label printed over any column of its block names the whole block. None when the table has no such header."""
+    width = max(len(row) for row in rows)
+    rows = [row + [""] * (width - len(row)) for row in rows]
+    start = next((i for i, row in enumerate(rows) if [c for c in row[1:] if c] and sum(bool(_VALUE_CELL.match(c)) for c in row[1:] if c) * 2 >= len([c for c in row[1:] if c])), None)
+    if not start or start < 2 or width < 4:
+        return None
+    block = [list(row) for row in rows[:start]]
+    for row in block[1:]:  # "standard CoT standard CoT ..." printed in one cell over one value column each
+        words = " ".join(c for c in row[1:] if c).split()
+        if len(words) == width - 1 and sum(bool(c) for c in row[1:]) < width - 1 and not any(re.search(r"\d", w) for w in words):
+            row[1:] = words
+    for depth in range(len(block) - 1, 0, -1):
+        sub = block[depth]
+        for period, first in ((p, f) for f in range(1, width - 3) for p in range(2, 7)):
+            span = sub[first:first + period]
+            count = (width - first) // period
+            if count < 2 or not all(span) or any(sub[first + k * period:first + (k + 1) * period] != span for k in range(count)) or any(sub[first + count * period:]):
+                continue
+            groups = block[depth - 1]
+            headers = [" ".join(row[i] for row in block if row[i]) for i in range(width)]
+            for k in range(count):
+                columns = range(first + k * period, first + (k + 1) * period)
+                name = " ".join(groups[i] for i in columns if groups[i])
+                if not name:
+                    return None
+                for i in columns:
+                    headers[i] = f"{name} ({sub[i]})" if sub[i].lower() in ("standard", "cot") else f"{name} {sub[i]}"
+            return headers, start
+    return None
+
+
 def table_row_passages(paper):
     """One evidence passage per data row of every table whose rows were extracted: [{passage_id, sentence, page_number, section, concepts, kind="table_row", table, row_label, cells}]. `sentence` is
     "Table N (caption) row <label>: <column>: <value>; ..." built only from the extracted cells and the caption, so it is a stored text a citation can be checked against, and `cells` lists every cell value used.
@@ -201,11 +238,14 @@ def table_row_passages(paper):
             continue
         if any(p.get("layout") == "labelled_records" for p in getattr(table, "row_provenance", None) or [] if isinstance(p, dict)):
             continue  # an example box ([label, passage] rows, backend/parsing/record_tables.py) has no header row and no figures to cite: its passages are prose the sentence search already quotes
-        header = rows[0]
+        header, first = rows[0], 1
+        spanning = _spanning_header(rows)
+        if spanning:  # a group header over repeated sub-columns ("French" over "Arc-c HellaS MMLU"): each column named by both, not "column N" (28 Dec 2026)
+            header, first = spanning
         caption = _flat(table.caption)[:140]
         family = ""
-        subheaders = _subheaders(header, rows[1])  # "standard CoT" under each benchmark: the two values of a cell are those two conditions (27 Dec 2026)
-        for row in rows[1:]:
+        subheaders = _subheaders(header, rows[first - 1] if spanning else rows[1])  # "standard CoT" under each benchmark: the two values of a cell are those two conditions (27 Dec 2026)
+        for row in rows[first:]:
             label = row[0] if row else ""
             sized = _SIZED_LABEL.match(label)
             if sized and sized.group("family").strip(" -"):
