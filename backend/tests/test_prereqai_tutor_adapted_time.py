@@ -73,5 +73,6 @@ def test_studying_lowers_the_hours_and_finishing_leaves_none(client, reinstated)
 
 def test_an_unadapted_session_keeps_its_answers(client):
     session = _analyse(client)
-    assert _ask(client, session, PLAN) == "Plan about 47 hours of preparation, roughly 18 days at 2.9 hours a day."
+    # 51.8 h, not the 47 h this test pinned before 28 Dec 2026: the 47 h left out the 4.8 h of mathematics steps the session view counts (audit 28 Dec, task N1)
+    assert _ask(client, session, PLAN) == "Plan about 51.8 hours of preparation, roughly 18 days at 2.9 hours a day."
     assert _ask(client, session, "How long does Attention take?") == "Attention: about 8 hours of study."
