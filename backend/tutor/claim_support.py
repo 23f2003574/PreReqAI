@@ -1157,7 +1157,7 @@ def assess(answer, passages, known_text=""):
             clash = None  # the claim is a stretch of the passage sentence word for word: the opposite word stands in the rest of it, about something else
         if clash and "/" in clash and _pair_of_facts(plain, plain_best, clash.split("/")):
             clash = None  # "the encoder is frozen while the decoder is updated" states a fact about each member: a claim about one of them is checked against its own clause (23 Dec 2026)
-        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best)):
+        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best) or _mirrored_quantity(plain, plain_best)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
@@ -1168,7 +1168,7 @@ def assess(answer, passages, known_text=""):
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
-        reversal = (not _clausewise_agrees(plain, plain_best) and _order_reversal(plain, plain_best)) or _comparison_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
+        reversal = (not _clausewise_agrees(plain, plain_best) and _order_reversal(plain, plain_best)) or _comparison_reversal(plain, plain_best) or _quantity_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
             continue
@@ -1958,6 +1958,39 @@ def _preference_reversal(claim, best):
     (a, b, kind), (c, d, _) = mine, theirs
     if _same_argument(a, d) and _same_argument(b, c) and not _same_argument(a, b):
         return f"which side is {'preferred' if kind == 'preference' else 'higher'} ({' '.join(sorted(a))} against {' '.join(sorted(b))})"
+    return ""
+
+
+_QUANTITY_COMPARISON = re.compile(r"^(?P<a>.+?)\s+(?P<verb>[a-z]+)\s+(?P<dir>more|fewer|less)\s+(?P<noun>[a-z][a-z-]*(?:\s+[a-z][a-z-]*)?)\s+than\s+(?P<b>.+?)$", re.IGNORECASE)
+
+
+def _quantity_comparison(sentence):
+    """(left key, right key, verb, noun, sign) of "A uses more layers than B" (+1) or "A uses fewer layers than B" (-1), or None (28 Dec 2026): _comparison reads only "A is more X
+    than B", so this form had no sides to mirror."""
+    match = _QUANTITY_COMPARISON.match(" ".join(str(sentence).split()).rstrip("."))
+    if not match:
+        return None
+    a, b = _arg_key(match.group("a")), _arg_key(_ARG_END.split(" " + match.group("b") + " ", maxsplit=1)[0])
+    noun = " ".join(_noun_key(w) for w in match.group("noun").split())
+    return (a, b, _stem(match.group("verb").lower()), noun, 1 if match.group("dir").lower() == "more" else -1) if a and b else None
+
+
+def _mirrored_quantity(claim, best):
+    """True when "A uses more X than B" restates "B uses fewer X than A": the sides swapped and the direction turned say the same thing."""
+    mine, theirs = _quantity_comparison(claim), _quantity_comparison(best)
+    return bool(mine and theirs and mine[2:4] == theirs[2:4] and mine[4] != theirs[4] and _same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0])
+                and not _same_argument(mine[0], mine[1]))
+
+
+def _quantity_reversal(claim, best):
+    """"A uses more X than B" against "B uses more X than A" or "A uses fewer X than B": a description of the clash, or ""."""
+    mine, theirs = _quantity_comparison(claim), _quantity_comparison(best)
+    if not (mine and theirs and mine[2:4] == theirs[2:4]) or _same_argument(mine[0], mine[1]):
+        return ""
+    if _same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0]) and mine[4] == theirs[4]:
+        return f"the two sides of the comparison ({mine[3]})"
+    if _same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1]) and mine[4] != theirs[4]:
+        return f"the direction of the comparison ({mine[3]})"
     return ""
 
 
