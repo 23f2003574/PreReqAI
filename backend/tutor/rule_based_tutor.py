@@ -612,8 +612,18 @@ class RuleBasedTutor(BaseTutor):
             after = asked.split(f" {prefix} ", 1)[1].split()[:1] if f" {prefix} " in asked else []
             return bool(after) and bool(_MODEL_SIZE.match(after[0])) and after[0] != (label[len(prefix):].split() or [""])[0]
 
+        def _decimal_version(prefix):
+            """True when the question writes the version after `prefix` with a decimal point ("GPT-3.5" for the prefix "gpt3"): a version of its own, not the one `prefix` ends with (29 Dec 2026)."""
+            tail = re.search(r"\d+$", prefix)
+            if tail is None:
+                return False
+            letters = prefix[:tail.start()].replace(" ", "")
+            return bool(letters) and bool(re.search(rf"(?<![\w]){re.escape(letters)}[\s-]?{tail.group(0)}\.\d", question, re.IGNORECASE))
+
         def _other_version(prefix, label):
             """True when the question names `prefix` followed by a version number ("LLaMA 2") that differs from the one the label has after it ("LLaMA 1 33B") (25 Dec 2026)."""
+            if _decimal_version(prefix):
+                return True
             after = asked.split(f" {prefix} ", 1)[1].split()[:1] if f" {prefix} " in asked else []
             own = label[len(prefix):].split()[:1]
             return bool(after and own) and bool(re.fullmatch(r"\d+(?:\.\d+)?", after[0])) and bool(re.fullmatch(r"\d+(?:\.\d+)?", own[0])) and after[0] != own[0]
@@ -624,7 +634,7 @@ class RuleBasedTutor(BaseTutor):
             words = key(label).split()
             if len(words) != 2 or not _MODEL_SIZE.match(words[1]) or not re.fullmatch(r"[a-z]+", words[0]):
                 return False
-            hit = re.search(rf" {re.escape(words[0])}(\d+(?:\.\d+)?) {re.escape(words[1])} ", asked)
+            hit = re.search(rf" {re.escape(words[0])} ?(\d+(?:\.\d+)?) {re.escape(words[1])} ", asked)  # "GPT-3 175B", "GPT3 175B", "GPT 3 175B"
             if not hit or any(key(other).startswith(f"{words[0]}{hit.group(1)} ") for other in labels):
                 return False
             return _names_version(paper, words[0], hit.group(1))
@@ -638,6 +648,8 @@ class RuleBasedTutor(BaseTutor):
             hit = next((p for p in prefixes if len(p) > 2 and f" {p} " in asked), None)
             if hit is not None and _other_size(hit, key(label)):
                 return False  # "Mixtral 8x22B" names a size the row "Mixtral 8x7B" does not have (28 Dec 2026)
+            if hit is not None and _decimal_version(hit):
+                return False  # "GPT-3.5" is not the row "GPT-3 175B" (29 Dec 2026)
             if hit is not None and not re.search(r"\d", " ".join(words[len(hit.split()):])):
                 return False  # a family name leaves a size or a version ("Mixtral" -> "8x7B"); "ARC" does not name the row "ARC Challenge" (29 Dec 2026)
             return hit is not None and sum(key(other).startswith(hit + " ") or key(other) == hit for other in labels) == 1
