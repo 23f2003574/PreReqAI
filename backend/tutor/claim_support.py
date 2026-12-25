@@ -615,8 +615,17 @@ def _span_verdict(claim, sentences):
 
 _TABLE_ROW_SENTENCE = re.compile(r"^Table\s+(?P<table>\S+)\s+\((?P<caption>.*)\)\s+row\s+(?P<label>[^:]+):\s+(?P<cells>.+?)\.?$")
 _TABLE_CELL = re.compile(r"^(?P<header>[^:(]+?)(?:\s+\((?P<subs>[^)]*)\))?:\s+(?P<values>.+)$")
-_CELL_CLAIM = re.compile(r"^(?P<subject>.+?)\s+(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?:an?\s+)?(?:score\s+of\s+)?(?P<value>\d+(?:\.\d+)?)\s*%?"
+_CELL_CLAIM = re.compile(r"^(?P<subject>.+?)\s+(?:(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?:an?\s+)?(?:score\s+of\s+)?|(?:has|have|had)\s+an?\s+score\s+of\s+)(?P<value>\d+(?:\.\d+)?)\s*%?"
                          r"\s+(?:on|in)\s+(?:the\s+)?(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)(?P<rest>.*?)\.?$")
+
+
+_CELL_CLAIM_ORDERS = (re.compile(r"^(?P<subject>.+?)['’]s\s+(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)\s+(?:score|accuracy|result)\s+(?:is|was|of)\s+(?P<value>\d+(?:\.\d+)?)\s*%?(?P<rest>.*?)\.?$"),
+                      re.compile(r"^On\s+(?:the\s+)?(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)\s*,\s*(?P<subject>.+?)\s+(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?P<value>\d+(?:\.\d+)?)\s*%?(?P<rest>.*?)\.?$", re.IGNORECASE))
+
+
+def _cell_conditions(text):
+    """`text` with the prompting conditions spelled as a table's sub-columns spell them: "chain-of-thought" and "chain of thought" are "cot", "standard prompting" is "standard" (28 Dec 2026)."""
+    return re.sub(r"\bstandard\s+prompting\b", "standard", re.sub(r"chain[\s-]+of[\s-]+thought", "cot", text))
 
 
 def _table_rows(sentences):
@@ -644,10 +653,11 @@ def _table_cell_verdict(claim, sentences):
     claim and another value contradicts it; a row with no column H, a model no row names, or a paired cell the claim names no condition of is insufficient evidence. None when the
     claim is not of that form or the passages hold no table row."""
     rows = _table_rows(sentences)
-    match = _CELL_CLAIM.match(" ".join(str(claim).split()).rstrip("."))
+    text = " ".join(str(claim).split()).rstrip(".")
+    match = _CELL_CLAIM.match(text) or next((m for m in (order.match(text) for order in _CELL_CLAIM_ORDERS) if m), None)  # "X's MMLU score is V", "On MMLU, X scores V" (28 Dec 2026)
     if not rows or not match:
         return None
-    subject, header, value, rest = match.group("subject").lower(), match.group("header").lower(), float(match.group("value")), match.group("rest").lower()
+    subject, header, value, rest = match.group("subject").lower(), match.group("header").lower(), float(match.group("value")), _cell_conditions(match.group("rest").lower())
     named = [row for row in rows if re.search(rf"(?<![\w.]){re.escape(row[1].lower())}(?![\w.])", subject)]
     if not named:  # a table given the other way round, a benchmark per row and a model per column (Mixtral's Table 3) (28 Dec 2026)
         turned = [(row[0], column, {header: values}) for row in rows if re.sub(r"\s*\([^)]*\)", "", row[1]).strip().lower() == header
@@ -1113,7 +1123,7 @@ def assess(answer, passages, known_text=""):
         restated += [m.span() for m in _SCIENTIFIC.finditer(claim) if _scientific(m.group(0)) <= known_scientific]  # 3e-4 is not a name when the passage states 3e-4 or 3 x 10^-4 (19 Dec 2026)
         restated += [span for span, _ in _phrase_spans(claim)] + held + ([m.span() for m in re.finditer(r"[^\s,;]*\d[^\s,;]*", claim)] if spanned else [])  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
-        missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
+        missing = sorted(e for e in entities if not (spanned and _cell_conditions(e) in ("cot", "standard")) and e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
         if missing:
             fail("insufficient_evidence", f"{claim!r} names {', '.join(missing)}, which the cited passages do not mention")
             continue
