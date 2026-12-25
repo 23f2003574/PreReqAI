@@ -649,6 +649,10 @@ def _table_cell_verdict(claim, sentences):
         return None
     subject, header, value, rest = match.group("subject").lower(), match.group("header").lower(), float(match.group("value")), match.group("rest").lower()
     named = [row for row in rows if re.search(rf"(?<![\w.]){re.escape(row[1].lower())}(?![\w.])", subject)]
+    if not named:  # a table given the other way round, a benchmark per row and a model per column (Mixtral's Table 3) (28 Dec 2026)
+        turned = [(row[0], column, {header: values}) for row in rows if re.sub(r"\s*\([^)]*\)", "", row[1]).strip().lower() == header
+                  for column, values in row[2].items() if re.search(rf"(?<![\w.]){re.escape(column)}(?![\w.])", subject)]
+        named = turned
     if not named:
         return INSUFFICIENT, f"no table row in the passages is the {match.group('subject')!r} row"
     cells = [(row, row[2][header]) for row in named if header in row[2]]
