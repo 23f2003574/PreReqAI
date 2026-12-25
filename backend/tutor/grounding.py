@@ -386,6 +386,23 @@ def binds_entities(question):
     return bool(named_entities(question)) and bool(asks_for_paper_value(question) or _VALUE_WORD.search(question))
 
 
+_SIZE = re.compile(r"^(?:\d+x)?\d+(?:\.\d+)?[bmk]$", re.IGNORECASE)
+
+
+def _sized_subject(entity, sentences):
+    """True when `entity` is the paper's subject named with its size ("Mixtral 8x7B" in the Mixtral paper) (25 Dec 2026): the family name alone is in more than SUBJECT_SHARE of the
+    sentences and every size the paper prints after it is this one, so "Mixtral" in "Mixtral only uses 13B active parameters" is that model. A size the paper never prints after the
+    family ("Mixtral 8x22B") or a family the paper gives in several sizes ("Llama 2 7B", "Llama 2 70B") is not."""
+    words = [str(w) for w in entity] if isinstance(entity, (list, tuple)) else str(entity).split()
+    if len(words) < 2 or not _SIZE.match(words[-1]):
+        return False
+    family = " ".join(words[:-1])
+    if sum(bool(_mentions(sentence, words[:-1])) for sentence in sentences) <= SUBJECT_SHARE * len(sentences):
+        return False
+    sizes = {m.group(1).lower() for sentence in sentences for m in re.finditer(rf"\b{re.escape(family)}\s+(\S+?)[,.;:)]?(?=\s|$)", sentence, re.IGNORECASE) if _SIZE.match(m.group(1))}
+    return sizes == {words[-1].lower()}
+
+
 def bind_to_entities(paper, question, passages, frequency=None):
     """The passages that say something about the entity a value question names. For each model or system the question names (named_entities): when the paper never names it, nothing answers (None); otherwise
     only passages that name it are kept, so "How many parameters does Llama 2 70B have?" is not answered with Mixtral's 47B and a DPO learning rate is not an answer about GPT-4. An entity the paper is about
@@ -398,7 +415,7 @@ def bind_to_entities(paper, question, passages, frequency=None):
         mentions = sum(_mentions(sentence, entity) for sentence in sentences)
         if mentions == 0:
             return None  # the paper never names it: whatever it says about other models is not an answer
-        if mentions > SUBJECT_SHARE * len(sentences):
+        if mentions > SUBJECT_SHARE * len(sentences) or _sized_subject(entity, sentences):
             continue
         passages = [p for p in passages if _mentions(p["sentence"], entity) or _mentions(p.get("row_label", ""), entity)]
     return passages
