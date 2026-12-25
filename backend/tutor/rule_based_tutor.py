@@ -594,11 +594,11 @@ class RuleBasedTutor(BaseTutor):
             return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", str(text)).replace("-", "").lower()))
 
         asked = f" {key(question)} "
+        spoken = asked
+        asked, spelled_out = _with_header_aliases(paper, asked, key)
         superlative = _TABLE_SUPERLATIVE.search(question)
         if superlative:  # "Which is best on GSM8K?", "Which model benefits most from chain of thought on GSM8K?" (25 Dec 2026)
             return RuleBasedTutor._table_superlative_answer(paper, question, superlative, asked, key)
-        spoken = asked
-        asked, spelled_out = _with_header_aliases(paper, asked, key)
         rows = retrieval.table_search(paper, question, limit=8)
         comparing = bool(_TABLE_COMPARISON.search(question))
         if comparing or _TABLE_LOOSE.search(question) or _TABLE_DELTA.search(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
