@@ -596,7 +596,7 @@ class RuleBasedTutor(BaseTutor):
         asked = f" {key(question)} "
         rows = retrieval.table_search(paper, question, limit=8)
         comparing = bool(_TABLE_COMPARISON.search(question))
-        if comparing or _TABLE_LOOSE.search(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
+        if comparing or _TABLE_LOOSE.search(question) or _TABLE_DELTA.search(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
             from backend.evidence import table_row_passages, verify_table_row
 
             seen = {row["passage_id"] for row in rows}
@@ -663,6 +663,16 @@ class RuleBasedTutor(BaseTutor):
                 return bool(re.search(r"\([^)]*\)", item[1].get("row_label") or "")) and not (_qualifier_words(" ".join(re.findall(r"\(([^)]*)\)", item[1].get("row_label") or ""))) & wanted)
 
             found.sort(key=lambda item: (len(missing(item)), unasked(item), item[0]))
+            if _TABLE_DELTA.search(question):  # "How much does chain of thought improve PaLM 540B on GSM8K?": the change between two conditions of one figure (25 Dec 2026)
+                pool = list(found)
+                for r in every:  # each condition's figure, in whichever table the search did not return
+                    cells_of = r.get("cells") or []
+                    if not named(r.get("row_label") or "", [o.get("row_label") or "" for o in every if o.get("table") == r.get("table")]):
+                        continue
+                    for header, value in zip(r.get("headers") or [], cells_of[1:] if len(cells_of) == len(r.get("headers") or []) + 1 else []):
+                        if key(header) and f" {key(header)} " in asked and re.search(r"\d", str(value)) and not _GENERIC_HEADER.match(key(header)):
+                            pool.append((0, r, header, value))
+                return RuleBasedTutor._table_delta_answer(pool, wanted)
             if missing(found[0]):
                 row, header = found[0][1], found[0][2]
                 bare_header = re.sub(r"\s*\([^)]*\)", "", header).strip()
@@ -733,6 +743,39 @@ class RuleBasedTutor(BaseTutor):
         elif len(str(value).split()) > 1:
             value = f"{len(str(value).split())} values, {', '.join(str(value).split())}, whose sub-columns the table extraction could not identify"
         return f"{value}: Table {row.get('table')} (page {row.get('page_number')}), row {label}, column {column}. The row reads: “{row['sentence']}”"
+
+    @staticmethod
+    def _table_delta_answer(found, wanted):
+        """The change a prompting condition makes to one model's figure on one benchmark, from a cell that gives the figure under both conditions ("GSM8K (standard / CoT): 17.9 56.9")
+        or from the model's condition rows ("PaLM 540B (standard)", "PaLM 540B (chain of thought)"); both cells are cited. Without both figures in one table the answer says so."""
+        cells: dict = {}
+        for _, row, header, value in sorted(found, key=lambda item: item[0]):
+            base = re.sub(r"\s*\((?:standard|chain of thought|\+ ext\. calc)\)$", "", row["row_label"]).strip()
+            spot = cells.setdefault((row.get("table"), base, re.sub(r"\s*\([^)]*\)$", "", header).strip()), {})
+            pairs = (row.get("values") or {}).get(header) or []
+            if pairs:
+                spot.update({condition: (number, row) for condition, number in pairs})
+            elif (own := re.search(r"\((standard|chain of thought|\+ ext\. calc)\)$", row["row_label"])) and _cell_number(value) is not None:
+                spot[{"chain of thought": "CoT"}.get(own.group(1), own.group(1))] = (value, row)
+        for (table, base, column), conditions in cells.items():
+            if len(conditions) < 2:
+                continue
+            targets = [c for c in conditions if _qualifier_words(c) & wanted and c != "standard"] if wanted else [c for c in conditions if c != "standard"]
+            if len(targets) != 1 or "standard" not in conditions:
+                continue
+            (before, first), (after, second) = conditions["standard"], conditions[targets[0]]
+            places = max(len(str(n).split(".")[1]) if "." in str(n) else 0 for n in (before, after))
+            change = float(after) - float(before)
+            for row in {id(r): r for r in (first, second)}.values():
+                _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+            pages = sorted({str(r.get("page_number")) for r in (first, second)})
+            way = "raises" if change > 0 else "lowers" if change < 0 else "leaves unchanged"
+            named = {"CoT": "Chain of thought", "+ ext. calc": "An external calculator"}.get(targets[0], targets[0])
+            return (f"{named} {way} {_plain(base)}'s {_plain(column)} from {before} (standard) to {after} ({targets[0]}): {change:+.{places}f} "
+                    f"(Table {table}, page {', '.join(pages)}).")
+        row, header = found[0][1], found[0][2]
+        model, column = re.sub(r"\s*\([^)]*\)$", "", row["row_label"]), re.sub(r"\s*\([^)]*\)$", "", header)
+        return f"The paper's tables give {_plain(model)}'s {_plain(column)} under one condition only, so they do not show how much a condition changes it."
 
     @staticmethod
     def _author_ordinal_answer(paper, match, cite):
@@ -1209,7 +1252,10 @@ _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*
 
 
 _QUALIFIER_STOP = frozenset("""the a an of on in at for with to by and or what does do did is are was score scores scored how which who model models paper table tables value result results get gets
-got using use uses used than versus vs between compared higher lower better worse best worst""".split())
+got using use uses used than versus vs between compared higher lower better worse best worst much many
+improve improves improved increase increases increased raise raises raised boost boosts boosted help helps helped change changes changed hurt hurts lower lowers lowered
+reduce reduces reduced drop drops dropped""".split())
+_TABLE_DELTA = re.compile(r"\b(?:how\s+much|by\s+how\s+much|how\s+many\s+points)\b.*\b(?:improve|increase|raise|boost|help|change|hurt|lower|reduce|drop)(?:s|d|ed)?\b", re.IGNORECASE)
 
 
 def _qualifier_words(text):
