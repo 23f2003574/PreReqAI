@@ -611,7 +611,8 @@ class RuleBasedTutor(BaseTutor):
             hit = next((p for p in prefixes if len(p) > 2 and f" {p} " in asked), None)
             return hit is not None and sum(key(other).startswith(hit + " ") or key(other) == hit for other in labels) == 1
 
-        found = []
+        found: list = []
+        wanted: set = set()
         for row in rows:
             label, headers, cells = row.get("row_label") or "", row.get("headers") or [], row.get("cells") or []
             if len(cells) != len(headers) + 1 and len(cells) != len(headers):
@@ -625,6 +626,41 @@ class RuleBasedTutor(BaseTutor):
                     continue  # the row-label column ("Model") or the model's size ("13B") is not a result (27 Dec 2026)
                 if key(header) and f" {key(header)} " in asked and key(header) != key(label) and re.search(r"\d", str(value)):
                     found.append((-len(key(label)) - len(key(header)), row, header, value))
+        if found:  # "French Arc-c", "with an external calculator": a word of the question that names a table's group, condition or sub-column must be in the figure's own (28 Dec 2026)
+            from backend.evidence import table_row_passages, verify_table_row
+
+            every = [r for r in table_row_passages(paper) if verify_table_row(paper, r)]
+            vocabulary = set().union(*(_qualifier_words(" ".join([*re.findall(r"\(([^)]*)\)", r.get("row_label") or ""), *(r.get("headers") or []),
+                                                                  *(c for pairs in (r.get("values") or {}).values() for c, _ in pairs)])) for r in every)) if every else set()
+            vocabulary -= (set().union(*(_qualifier_words(re.sub(r"\([^)]*\)", "", r.get("row_label") or "")) for r in every)) if every else set()) - {"standard", "cot", "extcalc"}
+            wanted = _qualifier_words(question) & vocabulary
+            names = set().union(*(set(key(item[1].get("row_label") or "").split()) | set(key(item[2]).split()) for item in found))
+            before = {asked[:at].split()[-1] for item in found for part in (key(item[1].get("row_label") or ""), key(item[2])) if part and (at := asked.find(f" {part} ")) > 0}
+            wanted = (wanted - names) | {w for w in before if w not in _QUALIFIER_STOP and w not in names and not w.isdigit()}  # "Japanese MMLU": a word right before the benchmark qualifies it
+            if wanted:
+                labels_of = {(r.get("table"), r.get("row_label")) for r in rows}
+                for r in every:  # the qualified row or column may be in a table the search did not return
+                    if (r.get("table"), r.get("row_label")) in labels_of or not named(r.get("row_label") or "", [o.get("row_label") or "" for o in every if o.get("table") == r.get("table")]):
+                        continue
+                    values = (r.get("cells") or [])[1:] if len(r.get("cells") or []) == len(r.get("headers") or []) + 1 else []
+                    for header, value in zip(r.get("headers") or [], values):
+                        if key(header) and f" {key(header)} " in asked and re.search(r"\d", str(value)) and not _GENERIC_HEADER.match(key(header)):
+                            found.append((-len(key(r.get("row_label") or "")) - len(key(header)), r, header, value))
+
+            def missing(item):
+                row, header = item[1], item[2]
+                own = _qualifier_words(" ".join([row.get("row_label") or "", header, *(c for c, _ in (row.get("values") or {}).get(header, []))]))
+                return wanted - own
+
+            def unasked(item):
+                return bool(re.search(r"\([^)]*\)", item[1].get("row_label") or "")) and not (_qualifier_words(" ".join(re.findall(r"\(([^)]*)\)", item[1].get("row_label") or ""))) & wanted)
+
+            found.sort(key=lambda item: (len(missing(item)), unasked(item), item[0]))
+            if missing(found[0]):
+                row, header = found[0][1], found[0][2]
+                return (f"The paper's tables give {_plain(row['row_label'])}'s {re.sub(r'\s*\([^)]*\)', '', header).strip()} only without “{', '.join(sorted({'extcalc': 'external calculator', 'cot': 'chain of thought'}.get(w, w) for w in missing(found[0])))}”: "
+                        f"I found no row or column for that, so I will not give the unqualified figure as its answer.")
+            found = [item for item in found if not missing(item)]
         if not found:
             ambiguous = sorted({r["row_label"] for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and len(p) > 2
                                 and f" {p} " in asked and any(f" {key(h)} " in asked for h in r.get("headers") or [] if key(h) and not _GENERIC_HEADER.match(key(h)))})
@@ -644,11 +680,13 @@ class RuleBasedTutor(BaseTutor):
                 top = _plain(best[1]["row_label"] if len({r["row_label"] for _, r, _, _ in numbers}) > 1 else best[2])
                 tied = sum(item[0] == best[0] for item in numbers) > 1
                 return f"{parts}. {'They are tied.' if tied else f'{top} is higher.'}"
-        _, row, header, value = min(found, key=lambda item: item[0])
-        label = re.sub(r"\s*\([^)]*\)", "", row["row_label"]).strip()
+        _, row, header, value = found[0] if wanted else min(found, key=lambda item: item[0])
+        label = row["row_label"] if re.search(r"\((?:standard|chain of thought|\+ ext\. calc)\)$", row["row_label"]) else re.sub(r"\s*\([^)]*\)", "", row["row_label"]).strip()
         _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
-        column = re.sub(r"\s*\([^)]*\)", "", header).strip()
+        column = re.sub(r"\s*\((?!standard\)|CoT\))[^)]*\)", "", header).strip()
         pairs = (row.get("values") or {}).get(header)
+        if pairs and wanted and [p for p in pairs if _qualifier_words(p[0]) & wanted]:  # "with chain of thought": only the CoT value of a standard / CoT cell (28 Dec 2026)
+            pairs = [p for p in pairs if _qualifier_words(p[0]) & wanted]
         if pairs:  # a cell with one value per sub-column ("standard CoT"): each value with its condition, never the two run together (27 Dec 2026)
             value = " and ".join(f"{number} ({condition})" for condition, number in pairs)
         elif len(str(value).split()) > 1:
@@ -1123,6 +1161,19 @@ _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe
                                       + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
 _TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperforms?)\b", re.IGNORECASE)
 _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
+
+
+_QUALIFIER_STOP = frozenset("""the a an of on in at for with to by and or what does do did is are was score scores scored how which who model models paper table tables value result results get gets
+got using use uses used than versus vs between compared higher lower better worse best worst""".split())
+
+
+def _qualifier_words(text):
+    """The words of `text` that can qualify a table figure, its spellings made one ("chain of thought" is "cot", "external calculator" and "ext. calc" are "extcalc", "standard
+    prompting" is "standard") (28 Dec 2026)."""
+    text = re.sub(r"chain[\s-]+of[\s-]+thought", "cot", str(text).lower())
+    text = re.sub(r"\bext(?:ernal)?\.?\s*calc(?:ulator)?\.?(?![a-z])", "extcalc", text)
+    text = re.sub(r"\bstandard\s+prompting\b", "standard", text)
+    return {w for w in re.findall(r"[a-z][a-z0-9]*", text.replace("-", "")) if w not in _QUALIFIER_STOP}
 
 
 def _plain(label):
