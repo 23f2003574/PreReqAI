@@ -511,6 +511,18 @@ def _between_ranges(sentence):
 
 _STATED_SPAN = re.compile(r"\b(?:(?P<between>between)|(?P<from>(?:(?:ranges?|ranging|varies|vary|varying)\s+)?from))\s+", re.IGNORECASE)
 _SPAN_BOUND = re.compile(r"\b(?P<rel>more\s+than|greater\s+than|over|above|at\s+least|fewer\s+than|less\s+than|under|below|at\s+most|up\s+to)\s+(?=\d)", re.IGNORECASE)
+_SCI = r"\d+(?:\.\d+)?(?:[eE][-+]?\d+|\s*[x×]\s*10\^?[-−]?\d+)"
+_SCIENTIFIC_SPAN = re.compile(rf"\b(?:between|from)\s+(?P<low>{_SCI})\s+(?:and|to)\s+(?P<high>{_SCI})(?!\w|\.\d)|(?<![\w.])(?P<point>{_SCI})(?!\w|\.\d)")
+
+
+def _sci_value(text):
+    """The value of "5e-5" or "3 x 10^-4"."""
+    mantissa, exponent = re.split(r"\s*(?:[eE]|[x×]\s*10\^?)\s*", text.replace("−", "-"), maxsplit=1)
+    return float(mantissa) * 10 ** float(exponent)
+
+
+_DASHED_SPAN = re.compile(r"(?<![\w.\-–])(?P<low>\d+(?:\.\d+)?)\s*[-–]\s*(?P<high>\d+(?:\.\d+)?)(?!\w|\.\d|\s*[-–]\s*\d)")
+_NOT_A_SPAN = re.compile(r"\b(?:pages?|pp\.?|p\.|equations?|eqs?\.?|sections?|§|tables?|figures?|figs?\.?|lines?|chapters?|appendix|steps?|rows?|columns?|layers?\s+\d+\s*$)\s*\(?$", re.IGNORECASE)
 _SPAN_RELATIONS = {"more than": "gt", "greater than": "gt", "over": "gt", "above": "gt", "at least": "ge", "fewer than": "lt", "less than": "lt", "under": "lt", "below": "lt", "at most": "le", "up to": "le"}
 _SPAN_LEAD = re.compile(r"\s+(?:is|are|was|were|lies|lie|ranges?|varies|vary)\s*$|\s+(?:ranging|varying)\s*$", re.IGNORECASE)
 
@@ -542,6 +554,23 @@ def _stated_spans(sentence):
         if head:
             found.append(((a, True, b, True), head, modifiers, True))
         used.append((match.start(), high.end()))
+    for match in _SCIENTIFIC_SPAN.finditer(text):  # "between 1e-5 and 1e-4", "a learning rate of 5e-5" (28 Dec 2026)
+        low, high = match.group("low") or match.group("point"), match.group("high")
+        a_value, b_value = _sci_value(low), _sci_value(high) if high else _sci_value(low)
+        if any(a <= match.start() < b for a, b in used) or a_value > b_value:
+            continue
+        head, modifiers = _span_phrase(text, match.start(), match.end(), match.end(), match.end())
+        if head:
+            found.append(((a_value, True, b_value, True), head, modifiers, bool(high)))
+        used.append((match.start(), match.end()))
+    for match in _DASHED_SPAN.finditer(text):  # "a batch size of 32-128", "32–128 tokens": not pages, equations, sections or years (28 Dec 2026)
+        a_value, b_value = float(match.group("low")), float(match.group("high"))
+        if any(a <= match.start() < b for a, b in used) or a_value >= b_value or _NOT_A_SPAN.search(text[:match.start()]) or (a_value.is_integer() and 1800 <= a_value <= 2100 and 1800 <= b_value <= 2100):
+            continue
+        head, modifiers = _span_phrase(text, match.start(), match.start(), match.start("high"), match.end())
+        if head:
+            found.append(((a_value, True, b_value, True), head, modifiers, True))
+        used.append((match.start(), match.end()))
     for match in _SPAN_BOUND.finditer(text):
         number = _NUMBER.match(text, match.end())
         value = _value(number) if number else None
@@ -568,6 +597,10 @@ def _span_verdict(claim, sentences):
     mine = _stated_spans(claim)
     theirs = [span for sentence in sentences for span in _stated_spans(sentence)]
     for interval, head, modifiers, is_span in mine:
+        unit = _unit_seconds(head)
+        if unit is not None:  # "between 2 and 4 hours" against "150 minutes": durations are compared in seconds (28 Dec 2026)
+            interval = (interval[0] * unit, interval[1], interval[2] * unit, interval[3])
+            theirs = [((t[0][0] * other, t[0][1], t[0][2] * other, t[0][3]), head, t[2], t[3]) if (other := _unit_seconds(t[1])) is not None else t for t in theirs]
         same = [t for t in theirs if _same_word(t[1], head) and all(any(_same_word(m, n) for n in t[2]) for m in modifiers)]
         if not same or not (is_span or (interval[0] != interval[2] and any(t[3] for t in same))):
             continue
@@ -1018,7 +1051,8 @@ def assess(answer, passages, known_text=""):
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
             terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
         related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) or _names_a_value(claim) else 2)]
-        if any(_unit_clash(claim, s) or _split_clash(claim, s) for s in every if len(terms & _terms(s)) >= 1):
+        spanned = _table_cell_verdict(claim, every) or _span_verdict(claim, every)
+        if not spanned and any(_unit_clash(claim, s) or _split_clash(claim, s) for s in every if len(terms & _terms(s)) >= 1):
             fail("contradicted", f"{claim!r} gives a duration in a unit or a count for a dataset split that the passage states for something else")
             continue
         family = next((clash for clash in (_family_clash(claim, s) for s in related) if clash), None) or (_schedule_clash(claim, " ".join(related)) if related else None)  # every related sentence at once: a later "then decayed" sentence is another phase
@@ -1034,7 +1068,6 @@ def assess(answer, passages, known_text=""):
         if len(terms) < MIN_TERMS:  # a short claim whose predicate the passage states the opposite of ("deterministic" against "stochastic"): the opposition rules below, not coverage, decide
             in_passages |= {t for t in terms if t in _opposed_in(claim, support)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
-        spanned = _table_cell_verdict(claim, every) or _span_verdict(claim, every)
         if spanned and spanned[0] != SUPPORTED:
             fail(spanned[0], f"{claim!r}: {spanned[1]}")
             continue
@@ -1074,7 +1107,7 @@ def assess(answer, passages, known_text=""):
         restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(same_number(_value(m), _kilo(m), v) for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
         known_scientific = _scientific(support + " " + known_text) | _decimals(support + " " + known_text)
         restated += [m.span() for m in _SCIENTIFIC.finditer(claim) if _scientific(m.group(0)) <= known_scientific]  # 3e-4 is not a name when the passage states 3e-4 or 3 x 10^-4 (19 Dec 2026)
-        restated += [span for span, _ in _phrase_spans(claim)] + held + ([m.span() for m in _NUMBER.finditer(claim)] if spanned else [])  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
+        restated += [span for span, _ in _phrase_spans(claim)] + held + ([m.span() for m in re.finditer(r"[^\s,;]*\d[^\s,;]*", claim)] if spanned else [])  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
         missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
         if missing:
