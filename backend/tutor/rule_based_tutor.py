@@ -746,6 +746,21 @@ class RuleBasedTutor(BaseTutor):
                 return f"The paper's tables have no row for {asked_name} (they have {', '.join(sized)}), so I will not give another model's figure for it."
             ambiguous = sorted({r["row_label"] for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and len(p) > 2
                                 and f" {p} " in asked and not _other_version(p, key(r.get("row_label", ""))) and any(f" {key(h)} " in asked for h in r.get("headers") or [] if key(h) and not _GENERIC_HEADER.match(key(h)))})
+            asked_conditions = _conditions_named(question)
+            if asked_conditions and len(ambiguous) > 1 and not any(f" {key(a)} " in asked for a in ambiguous):  # "GPT-3 with chain of thought": the rows of other conditions are not candidates (29 Dec 2026)
+                def own_condition(label):
+                    tagged = _ROW_TAG.match(label)
+                    return {"chain of thought": "CoT", "standard": "standard", "+ ext. calc": "+ ext. calc"}[tagged.group("tag")] if tagged else None
+
+                ambiguous = [a for a in ambiguous if own_condition(a) in (None, *asked_conditions)] or ambiguous
+                models = {re.sub(r"\s+[-–]$", "", _ROW_TAG.sub(lambda m: m.group("base"), a)).strip() for a in ambiguous}
+                if len(models) == 1:
+                    model = next(iter(models))
+                    family = max((" ".join(key(model).split()[:n]) for n in range(1, len(key(model).split()) + 1) if f" {' '.join(key(model).split()[:n])} " in asked), key=len, default="")
+                    if family:
+                        rewritten = re.sub(r"[\s-]?".join(re.escape(c) for c in family.replace(" ", "")), model, question, count=1, flags=re.IGNORECASE)
+                        if rewritten != question:
+                            return RuleBasedTutor._table_value_answer(paper, rewritten)
             if len(ambiguous) > 1 and not any(f" {key(a)} " in asked for a in ambiguous):
                 return f"The paper's tables have several rows that match: {', '.join(ambiguous)}. Which one do you mean?"
             return ""
@@ -1515,6 +1530,7 @@ def _baseline_named(question):
     return "standard" if found.group("name").lower().startswith("standard") else "CoT"
 
 
+_ROW_TAG = re.compile(r"^(?P<base>.+?)\s*\((?P<tag>standard|chain of thought|\+ ext\. calc)\)$")
 _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
 
 
