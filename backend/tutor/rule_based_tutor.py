@@ -680,9 +680,23 @@ class RuleBasedTutor(BaseTutor):
                 return f"The paper's tables have several rows that match: {', '.join(ambiguous)}. Which one do you mean?"
             return ""
         entries = {(row["row_label"], header): (row, header, value) for _, row, header, value in sorted(found, key=lambda item: item[0])}
-        if comparing and len(entries) >= 2:
-            first = next(iter(entries.values()))[0].get("table")
-            listed = [entry for entry in entries.values() if entry[0].get("table") == first]  # one table's figures: a second table may measure the benchmark another way
+        if comparing:
+            tables: dict = {}
+            for row, header, value in entries.values():
+                tables.setdefault(row.get("table"), []).append((row, header, value))
+
+            def sides(listed):
+                """The models one table's entries compare: its row labels, or its column headers when the table gives a benchmark per row (Table 3 of Mixtral) (28 Dec 2026)."""
+                labels, headers = {r["row_label"] for r, _, _ in listed}, {h for _, h, _ in listed}
+                return headers if len(labels) == 1 and len(headers) > 1 else labels
+
+            chosen = max(tables.values(), key=lambda listed: len(sides(listed)))  # the table that holds the most of the models named, not merely the first (28 Dec 2026)
+            if len(sides(chosen)) < 2:
+                row, header, value = chosen[0]
+                _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+                return (f"Only {_plain(row['row_label'])} has a {_plain(header)} figure among the models you named ({value}, Table {row.get('table')}, page {row.get('page_number')}); "
+                        "no table of the paper gives the other one, so I cannot compare them.")
+            listed = chosen
             numbers = [(_cell_number(value), row, header, value) for row, header, value in listed]
             if len(numbers) >= 2 and all(number is not None for number, *_ in numbers):
                 for _, row, _, _ in numbers:
