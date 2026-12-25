@@ -657,7 +657,8 @@ class RuleBasedTutor(BaseTutor):
             for header, value in zip(headers, values):
                 if _GENERIC_HEADER.match(key(header)) or key(value) == key(label) or _BARE_SIZE.match(str(value).strip()):
                     continue  # the row-label column ("Model") or the model's size ("13B") is not a result (27 Dec 2026)
-                if key(header) and f" {key(header)} " in asked and key(header) != key(label) and re.search(r"\d", str(value)):
+                if key(header) and (f" {key(header)} " in asked or (comparing and re.search(r"\d", key(header)) and named(header, [h for h in headers if key(h)]) and _family_follows(asked, key(header)) and len(cells) == len(headers) + 1 and header not in label))\
+                        and key(header) != key(label) and re.search(r"\d", str(value)):  # a model per column (Mixtral's Table 3) is named by its family too: "Mixtral" is the column "Mixtral 8x7B" (29 Dec 2026)
                     found.append((-len(key(label)) - len(key(header)), row, header, value))
         if found:  # "French Arc-c", "with an external calculator": a word of the question that names a table's group, condition or sub-column must be in the figure's own (28 Dec 2026)
             from backend.evidence import table_row_passages, verify_table_row
@@ -757,6 +758,20 @@ class RuleBasedTutor(BaseTutor):
                 return headers if len(labels) == 1 and len(headers) > 1 else labels
 
             chosen = max(tables.values(), key=lambda listed: len(sides(listed)))  # the table that holds the most of the models named, not merely the first (28 Dec 2026)
+            benchmark = asked.rsplit(" on ", 1)[-1]
+
+            def model_of(row, header):
+                """The model of a figure: the row's label, or the column's header when the table gives a benchmark per row and the question names that benchmark."""
+                label = key(re.sub(r"\s*\([^)]*\)", "", row["row_label"]))
+                return key(header) if label and f" {benchmark.strip()} ".startswith(f" {label} ") else key(row["row_label"])
+
+            if len(sides(chosen)) < 2 and len({model_of(row, header) for listed in tables.values() for row, header, _ in listed}) >= 2:  # each model in a table of its own: their settings may differ, so no comparison (29 Dec 2026)
+                told = []
+                for table, listed in sorted(tables.items(), key=lambda item: str(item[0])):
+                    row, header, value = listed[0]
+                    _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+                    told.append(f"Table {table} (page {row.get('page_number')}), row {_plain(row['row_label'])}, column {_plain(header)}: {value}")
+                return "; ".join(told) + ". No single table gives all the models you named, and different tables can use different evaluation settings, so I do not compare them."
             if len(sides(chosen)) < 2:
                 row, header, value = chosen[0]
                 _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
@@ -787,7 +802,7 @@ class RuleBasedTutor(BaseTutor):
                 top = _plain(best[1]["row_label"] if len({r["row_label"] for _, r, _, _ in numbers}) > 1 else best[2])
                 tied = sum(item[0] == best[0] for item in numbers) > 1
                 sides_named = [_plain(r["row_label"]) if len({r2["row_label"] for _, r2, _, _ in numbers}) > 1 else _plain(h) for _, r, h, _ in numbers]
-                lead = _verdict_told(question, numbers, sides_named, spoken)  # "Does Mixtral beat LLaMA 2 70B on MMLU?": Yes or No first (29 Dec 2026)
+                lead = _verdict_told(question, numbers, sides_named, spoken, key)  # "Does Mixtral beat LLaMA 2 70B on MMLU?": Yes or No first (29 Dec 2026)
                 if _TABLE_DIFFERENCE.search(question) and len(numbers) == 2:  # "How many points higher is Mixtral than Mistral 7B on MMLU?": the two figures and what separates them (29 Dec 2026)
                     return f"{lead}{parts}. {_difference_told(numbers, top, tied)}"
                 return f"{lead}{parts}. {'They are tied.' if tied else f'{top} is higher.'}"
@@ -1406,14 +1421,12 @@ _YES_NO = re.compile(r"^\s*(?:does|do|did|is|are|was|were|has|have|can|could)\b"
 _LOWER_WORDS = re.compile(r"\b(?:lower|worse|behind|below|less)\b", re.IGNORECASE)
 
 
-def _verdict_told(question, numbers, names, spoken):
+def _verdict_told(question, numbers, names, spoken, key):
     """"Yes. " or "No. " for a yes-or-no comparison of two table figures ("Does Mixtral beat LLaMA 2 70B on MMLU?", "Is Mistral 7B lower than Mixtral on MMLU?"): the model the question names
     first is the subject, and it is asked to be higher unless the question says lower or behind. '' for any other question (29 Dec 2026)."""
     if not _YES_NO.match(question) or len(numbers) != 2:
         return ""
-    where = [spoken.find(f" {re.sub(r'[^a-z0-9]', '', name.lower().split()[0])} ") if name.split() else -1 for name in names]
-    if min(where) < 0:
-        where = [spoken.find(f" {' '.join(re.findall(r'[a-z0-9]+', name.lower())[:1])} ") for name in names]
+    where = [spoken.find(f" {key(name).split()[0]} ") if key(name).split() else -1 for name in names]
     if min(where) < 0:
         return ""
     subject = where.index(min(where))
@@ -1468,6 +1481,17 @@ def _cell_number(value):
 
 
 # The benchmark names a paper's table abbreviates in its headers (Mixtral's Table 2: HellaS, WinoG, Arc-e, Arc-c, NQ, TriQA, HumanE), by the header as `key` writes it (29 Dec 2026).
+def _family_follows(asked, name):
+    """Whether the question names the family that begins `name` without naming another size or version after it: "Mixtral" (then "better") is "Mixtral 8x7B", "LLaMA 1 33B" is not "LLaMA 2 70B"."""
+    words = name.split()
+    for n in range(len(words) - 1, 0, -1):
+        prefix = " ".join(words[:n])
+        if f" {prefix} " in asked:
+            after = asked.split(f" {prefix} ", 1)[1].split()[:1]
+            return not after or not re.match(r"\d", after[0]) or after[0] == words[n]
+    return True
+
+
 _HEADER_ALIASES = {"hellas": ("hellaswag",), "winog": ("winogrande",), "arce": ("arc easy", "arc e"), "arcc": ("arc challenge", "arc c"),
                    "nq": ("natural questions", "naturalquestions"), "triqa": ("trivia qa", "triviaqa"), "humane": ("human eval", "humaneval")}
 
