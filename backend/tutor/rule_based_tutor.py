@@ -594,6 +594,9 @@ class RuleBasedTutor(BaseTutor):
             return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", str(text)).replace("-", "").lower()))
 
         asked = f" {key(question)} "
+        superlative = _TABLE_SUPERLATIVE.search(question)
+        if superlative:  # "Which is best on GSM8K?", "Which model benefits most from chain of thought on GSM8K?" (25 Dec 2026)
+            return RuleBasedTutor._table_superlative_answer(paper, question, superlative, asked, key)
         rows = retrieval.table_search(paper, question, limit=8)
         comparing = bool(_TABLE_COMPARISON.search(question))
         if comparing or _TABLE_LOOSE.search(question) or _TABLE_DELTA.search(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
@@ -743,6 +746,78 @@ class RuleBasedTutor(BaseTutor):
         elif len(str(value).split()) > 1:
             value = f"{len(str(value).split())} values, {', '.join(str(value).split())}, whose sub-columns the table extraction could not identify"
         return f"{value}: Table {row.get('table')} (page {row.get('page_number')}), row {label}, column {column}. The row reads: “{row['sentence']}”"
+
+    @staticmethod
+    def _table_superlative_answer(paper, question, superlative, asked, key):
+        """The model a results table puts first (or last) on the benchmark the question names, from the verified rows of the table that reports the most models on it; with
+        "benefits most from <condition>", the largest change from the standard figure to that condition's. Figures of different settings (standard, chain of thought, ...) are
+        never ranked together: a setting the question names is ranked, else each setting on its own. Ties name every tied model. '' when no table has the benchmark."""
+        from backend.evidence import table_row_passages, verify_table_row
+
+        every = [r for r in table_row_passages(paper) if verify_table_row(paper, r)]
+        settings = {"cot": "CoT", "standard": "standard", "extcalc": "+ ext. calc"}
+        asked_settings = [settings[w] for w in _qualifier_words(question) if w in settings]
+        by_table: dict = {}
+        for row in every:
+            cells, headers = row.get("cells") or [], row.get("headers") or []
+            values = cells[1:] if len(cells) == len(headers) + 1 else cells if len(cells) == len(headers) else []
+            own = re.search(r"\((standard|chain of thought|\+ ext\. calc)\)$", row.get("row_label") or "")
+            model = re.sub(r"\s+[-–]$", "", re.sub(r"\s*\((?:standard|chain of thought|\+ ext\. calc)\)$", "", row.get("row_label") or "").strip())  # "Codex -": no size printed
+            for header, value in zip(headers, values):
+                column = re.sub(r"\s*\([^)]*\)$", "", header).strip()
+                if not key(column) or f" {key(column)} " not in asked or _GENERIC_HEADER.match(key(column)):
+                    continue
+                pairs = (row.get("values") or {}).get(header) or []
+                found = [(c, float(n), str(n)) for c, n in pairs if _cell_number(n) is not None] if pairs else []
+                in_header = re.search(r"\((standard|CoT)\)$", header)  # "SingleOp (standard)", "SingleOp (CoT)": one column per setting
+                if not pairs and _cell_number(value) is not None:
+                    setting = in_header.group(1) if in_header else ({"chain of thought": "CoT"}.get(own.group(1), own.group(1)) if own else "")
+                    found = [(setting, float(_cell_number(value) or 0), str(value).strip())]
+                for setting, number, shown in found:
+                    by_table.setdefault((row.get("table"), column), {}).setdefault(model, {})[setting] = (number, row, shown)
+        if not by_table:
+            return ""
+        (table, column), models = max(by_table.items(), key=lambda item: len(item[1]))
+        if len(models) < 2:
+            return ""
+        page = next(iter(next(iter(models.values())).values()))[1].get("page_number")
+        if superlative.group("most"):
+            target = (asked_settings or [""])[0]
+            changes = {m: v[target][0] - v["standard"][0] for m, v in models.items() if target in v and "standard" in v and target != "standard"}
+            if not changes:
+                return (f"Table {table} does not give each model's {_plain(column)} both with and without {target or 'the condition you named'}, "
+                        "so it does not show which model benefits most.")
+            pick = max if superlative.group("most").lower() == "most" else min
+            top = pick(changes.values())
+            winners = sorted(m for m, c in changes.items() if c == top)
+            for m in winners:
+                row = models[m][target][1]
+                _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+            places = 1
+            told = "; ".join(f"{_plain(m)} from {models[m]['standard'][2]} to {models[m][target][2]} ({changes[m]:+.{places}f})" for m in winners)
+            who = " and ".join(_plain(m) for m in winners)
+            verb = "gain" if top > 0 else "change"
+            return f"{who} {'benefit' if len(winners) > 1 else 'benefits'} {superlative.group('most').lower()} from {target} on {_plain(column)} in Table {table} (page {page}): {told}, the {'largest' if pick is max else 'smallest'} {verb} among the {len(changes)} models it lists."
+        pick = max if superlative.group("best") else min
+        groups: dict = {}
+        for m, values in models.items():
+            for setting, (number, row, shown) in values.items():
+                if not asked_settings or setting in asked_settings:
+                    groups.setdefault(setting, []).append((number, m, row, shown))
+        if not groups:
+            return f"Table {table} gives no {_plain(column)} figure under {', '.join(asked_settings)}, so I cannot say which model is {'best' if pick is max else 'lowest'} there."
+        sentences = []
+        for setting, listed in sorted(groups.items()):
+            top = pick(number for number, _, _, _ in listed)
+            winners = sorted(((m, row) for number, m, row, _ in listed if number == top), key=lambda item: item[0])
+            shown = next(text for number, _, _, text in listed if number == top)
+            for _, row in winners:
+                _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+            who = " and ".join(_plain(m) for m, _ in winners)
+            where = f" with {setting}" if setting else ""
+            sentences.append(f"{who} {'are tied' if len(winners) > 1 else 'is'} {'highest' if pick is max else 'lowest'} on {_plain(column)}{where} in Table {table} (page {page}), "
+                             f"at {shown}, among the {len(listed)} models it lists.")
+        return " ".join(sentences)
 
     @staticmethod
     def _table_delta_answer(found, wanted):
@@ -1248,6 +1323,7 @@ _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe
                                       + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
 _MODEL_SIZE = re.compile(r"^(?:\d+(?:\.\d+)?[bmkt]|\d+x\d+(?:\.\d+)?[bmkt]|v\d+(?:\.\d+)?)$")
 _TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperforms?)\b", re.IGNORECASE)
+_TABLE_SUPERLATIVE = re.compile(r"\bwhich\b(?:(?!\bor\b).)*?\b(?:(?P<best>best|highest|top)|(?P<worst>worst|lowest)|benefits?\s+(?:the\s+)?(?P<most>most|least)\b)", re.IGNORECASE)
 _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
 
 
