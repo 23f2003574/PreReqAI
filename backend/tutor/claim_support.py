@@ -1274,7 +1274,8 @@ def assess(answer, passages, known_text=""):
             clash = None  # the claim is a stretch of the passage sentence word for word: the opposite word stands in the rest of it, about something else
         if clash and "/" in clash and _pair_of_facts(plain, plain_best, clash.split("/")):
             clash = None  # "the encoder is frozen while the decoder is updated" states a fact about each member: a claim about one of them is checked against its own clause (23 Dec 2026)
-        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best) or _mirrored_quantity(plain, plain_best)):
+        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best) or _mirrored_quantity(plain, plain_best)
+                      or _mirrored_antonyms(plain, plain_best, clash)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
@@ -1284,6 +1285,10 @@ def assess(answer, passages, known_text=""):
             clash = _clausewise_effect_clash(plain, plain_best) or None  # "reduces overfitting but increases training time" against the swapped sentence (27 Dec 2026)
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
+            continue
+        attribute = _other_attribute(plain, plain_best)
+        if attribute:
+            fail("insufficient_evidence", f"{claim!r} compares {attribute[0]} where the passage sentence {best!r} compares {attribute[1]}")
             continue
         reversal = (not _clausewise_agrees(plain, plain_best) and _order_reversal(plain, plain_best)) or _comparison_reversal(plain, plain_best) or _quantity_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
         if reversal:
@@ -2109,6 +2114,35 @@ def _quantity_reversal(claim, best):
     if _same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1]) and mine[4] != theirs[4]:
         return f"the direction of the comparison ({mine[3]})"
     return ""
+
+
+def _mirrored_antonyms(claim, best, clash):
+    """True when "A is larger than B" restates "B is smaller than A" (25 Dec 2026): the two comparisons swap their sides and use the two words of the antonym pair `clash`
+    ("larger/smaller"), one in each, the same way round. Opposite words with the same sides, or comparisons of different things, are not a restatement."""
+    words = [w.strip().lower() for w in str(clash).split("/")]
+    mine, theirs = _comparison(claim), _comparison(best)
+    if len(words) != 2 or not (mine and theirs) or (mine[2] == theirs[2]) == (mine[3] == theirs[3]):
+        return False  # antonyms ("larger" / "smaller") or one word's two degrees ("better" / "worse", "more" / "less efficient"), one in each sentence
+    said = lambda sentence, word: re.search(rf"\b{re.escape(word)}\b", sentence, re.IGNORECASE)  # noqa: E731
+    if not ((said(claim, words[0]) and said(best, words[1])) or (said(claim, words[1]) and said(best, words[0]))):
+        return False
+    return _same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0]) and not _same_argument(mine[0], mine[1])
+
+
+def _other_attribute(claim, best):
+    """(claim's comparative, passage's) when both compare the same two things, either way round, by different attributes that are neither one word, synonyms nor antonyms
+    ("A is larger than B" against "B is slower than A"): neither confirms the other (25 Dec 2026). None otherwise."""
+    if not (re.search(r"\bthan\b", claim, re.IGNORECASE) and re.search(r"\bthan\b", best, re.IGNORECASE)):
+        return None  # "outperforms", "surpasses": a verb of comparison, which the direction rules read
+    mine, theirs = _comparison(claim), _comparison(best)
+    if not (mine and theirs) or mine[2] == theirs[2] or _same_word(mine[2], theirs[2]) or _same_argument(mine[0], mine[1]):
+        return None
+    if not ((_same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1])) or (_same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0]))):
+        return None
+    words = lambda sentence: {w.lower() for w in re.findall(r"[A-Za-z]+", sentence)}  # noqa: E731
+    if any((a in words(claim) and b in words(best)) or (b in words(claim) and a in words(best)) for a, b in ANTONYMS):
+        return None
+    return mine[2], theirs[2]
 
 
 def _same_sides(claim, best):
