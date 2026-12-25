@@ -786,9 +786,11 @@ class RuleBasedTutor(BaseTutor):
                 parts = "; ".join(f"{_plain(row['row_label'])}, {_plain(header)}: {value} (Table {row.get('table')}, page {row.get('page_number')})" for _, row, header, value in numbers)
                 top = _plain(best[1]["row_label"] if len({r["row_label"] for _, r, _, _ in numbers}) > 1 else best[2])
                 tied = sum(item[0] == best[0] for item in numbers) > 1
+                sides_named = [_plain(r["row_label"]) if len({r2["row_label"] for _, r2, _, _ in numbers}) > 1 else _plain(h) for _, r, h, _ in numbers]
+                lead = _verdict_told(question, numbers, sides_named, spoken)  # "Does Mixtral beat LLaMA 2 70B on MMLU?": Yes or No first (29 Dec 2026)
                 if _TABLE_DIFFERENCE.search(question) and len(numbers) == 2:  # "How many points higher is Mixtral than Mistral 7B on MMLU?": the two figures and what separates them (29 Dec 2026)
-                    return f"{parts}. {_difference_told(numbers, top, tied)}"
-                return f"{parts}. {'They are tied.' if tied else f'{top} is higher.'}"
+                    return f"{lead}{parts}. {_difference_told(numbers, top, tied)}"
+                return f"{lead}{parts}. {'They are tied.' if tied else f'{top} is higher.'}"
         _, row, header, value = found[0] if wanted else min(found, key=lambda item: item[0])
         label = row["row_label"] if re.search(r"\((?:standard|chain of thought|\+ ext\. calc)\)$", row["row_label"]) else re.sub(r"\s*\([^)]*\)", "", row["row_label"]).strip()
         _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
@@ -1380,9 +1382,9 @@ _AUTHOR_COUNT_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "se
 _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe\s+(?:paper'?s\s+)?(?:(?P<which>" + "|".join(_AUTHOR_ORDINALS)
                                       + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
 _MODEL_SIZE = re.compile(r"^(?:\d+(?:\.\d+)?[bmkt]|\d+x\d+(?:\.\d+)?[bmkt]|v\d+(?:\.\d+)?)$")
-_TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperforms?)\b", re.IGNORECASE)
+_TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperform(?:s|ed)?|beats?|ahead\s+of|behind|surpass(?:es|ed)?|exceeds?|exceeded)\b", re.IGNORECASE)
 _TABLE_SUPERLATIVE = re.compile(r"\bwhich\b(?:(?!\bor\b).)*?\b(?:(?P<best>best|highest|top)|(?P<worst>worst|lowest)|benefits?\s+(?:the\s+)?(?P<most>most|least)\b)", re.IGNORECASE)
-_TABLE_DIFFERENCE = re.compile(r"\bhow\s+(?:many|much)\b[^?]*\b(?:higher|lower|better|worse|more|less)\b|\bdifference\b|\bgap\b", re.IGNORECASE)
+_TABLE_DIFFERENCE = re.compile(r"\bhow\s+(?:many|much)\b[^?]*\b(?:higher|lower|better|worse|more|less|ahead|behind|beats?|outperform(?:s|ed)?|surpass(?:es|ed)?|exceeds?)\b|\bby\s+how\s+(?:many|much)\b|\bdifference\b|\bgap\b", re.IGNORECASE)
 
 
 def _shown_figure(number):
@@ -1400,13 +1402,34 @@ def _difference_told(numbers, top, tied):
     return "They are tied: the difference is 0." if tied else f"{top} is higher by {_shown_figure(gap)} {unit} (+{_shown_figure(gap)})."
 
 
+_YES_NO = re.compile(r"^\s*(?:does|do|did|is|are|was|were|has|have|can|could)\b", re.IGNORECASE)
+_LOWER_WORDS = re.compile(r"\b(?:lower|worse|behind|below|less)\b", re.IGNORECASE)
+
+
+def _verdict_told(question, numbers, names, spoken):
+    """"Yes. " or "No. " for a yes-or-no comparison of two table figures ("Does Mixtral beat LLaMA 2 70B on MMLU?", "Is Mistral 7B lower than Mixtral on MMLU?"): the model the question names
+    first is the subject, and it is asked to be higher unless the question says lower or behind. '' for any other question (29 Dec 2026)."""
+    if not _YES_NO.match(question) or len(numbers) != 2:
+        return ""
+    where = [spoken.find(f" {re.sub(r'[^a-z0-9]', '', name.lower().split()[0])} ") if name.split() else -1 for name in names]
+    if min(where) < 0:
+        where = [spoken.find(f" {' '.join(re.findall(r'[a-z0-9]+', name.lower())[:1])} ") for name in names]
+    if min(where) < 0:
+        return ""
+    subject = where.index(min(where))
+    mine, other = numbers[subject][0], numbers[1 - subject][0]
+    if mine == other:
+        return "No, they are tied. "
+    return "Yes. " if (mine < other if _LOWER_WORDS.search(question) else mine > other) else "No. "
+
+
 _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
 
 
 _QUALIFIER_STOP = frozenset("""the a an of on in at for with to by and or what does do did is are was score scores scored how which who model models paper table tables value result results get gets
 got using use uses used than versus vs between compared higher lower better worse best worst much many
 improve improves improved increase increases increased raise raises raised boost boosts boosted help helps helped change changes changed hurt hurts lower lowers lowered
-reduce reduces reduced drop drops dropped""".split())
+reduce reduces reduced drop drops dropped beat beats beaten ahead behind outperform outperforms outperformed surpass surpasses surpassed exceed exceeds exceeded point points percentage""".split())
 _TABLE_DELTA = re.compile(r"\b(?:how\s+much|by\s+how\s+much|how\s+many\s+points)\b.*\b(?:improve|increase|raise|boost|help|change|hurt|lower|reduce|drop)(?:s|d|ed)?\b", re.IGNORECASE)
 
 
