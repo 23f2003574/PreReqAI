@@ -719,7 +719,8 @@ class RuleBasedTutor(BaseTutor):
                             "so its table has no figure for the setting you asked about.")
             found.sort(key=lambda item: (len(missing(item)), unasked(item), item[0]))
             between_models = bool(_TABLE_DIFFERENCE.search(question)) and not (_qualifier_words(question) & {"cot", "standard", "extcalc"})  # "How many points lower is Mistral 7B than Mixtral?": two models, not two conditions (29 Dec 2026)
-            if _TABLE_DELTA.search(question) and not between_models:  # "How much does chain of thought improve PaLM 540B on GSM8K?": the change between two conditions of one figure (25 Dec 2026)
+            compared = _conditions_named(question) if comparing else []  # "Is chain of thought better than standard for PaLM 540B on GSM8K?": two conditions of one figure (29 Dec 2026)
+            if (_TABLE_DELTA.search(question) and not between_models) or len(compared) >= 2:  # "How much does chain of thought improve PaLM 540B on GSM8K?": the change between two conditions of one figure (25 Dec 2026)
                 pool = list(found)
                 for r in every:  # each condition's figure, in whichever table the search did not return
                     cells_of = r.get("cells") or []
@@ -728,6 +729,8 @@ class RuleBasedTutor(BaseTutor):
                     for header, value in zip(r.get("headers") or [], cells_of[1:] if len(cells_of) == len(r.get("headers") or []) + 1 else []):
                         if key(header) and f" {key(header)} " in asked and re.search(r"\d", str(value)) and not _GENERIC_HEADER.match(key(header)):
                             pool.append((0, r, header, value))
+                if len(compared) >= 2:
+                    return RuleBasedTutor._table_condition_comparison(pool, compared, question)
                 return RuleBasedTutor._table_delta_answer(pool, wanted)
             if missing(found[0]):
                 row, header = found[0][1], found[0][2]
@@ -893,20 +896,39 @@ class RuleBasedTutor(BaseTutor):
         return " ".join(sentences)
 
     @staticmethod
+    def _table_condition_comparison(found, conditions, question):
+        """Which of two prompting conditions gives the higher figure for one model on one benchmark, with both figures, their gap and both cells cited: "Is chain of thought better than standard
+        for PaLM 540B on GSM8K?" -> "Yes. ... CoT 56.9 versus standard 17.9 ...: CoT is higher by 39.0 (+39.0)". A tie says so. The model's table giving only one of the two conditions says that it
+        cannot compare them (29 Dec 2026)."""
+        first, second = conditions[0], conditions[1]
+        spoken = {"CoT": "chain of thought (CoT)", "standard": "standard prompting", "+ ext. calc": "an external calculator"}
+        cells, paired = _condition_cells(found)
+        for (table, base, column), values in sorted(cells.items(), key=lambda item: item[0] not in paired):
+            if first not in values or second not in values:
+                continue
+            (a, row_a), (b, row_b) = values[first], values[second]
+            for row in {id(r): r for r in (row_a, row_b)}.values():
+                _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+            pages = ", ".join(sorted({str(r.get("page_number")) for r in (row_a, row_b)}))
+            places = max(len(str(n).split(".")[1]) if "." in str(n) else 0 for n in (a, b))
+            gap = float(a) - float(b)
+            model = re.sub(r"\s+[-–]$", "", base)  # "Codex -": no size printed
+            where = f"for {_plain(model)}'s {_plain(column)} (Table {table}, page {pages})"
+            if gap == 0:
+                return f"{'No, they are tied. ' if _YES_NO.match(question) else ''}{first} and {second} are tied at {a} {where}."
+            holds = gap < 0 if _LOWER_WORDS.search(question) else gap > 0
+            lead = ("Yes. " if holds else "No. ") if _YES_NO.match(question) else ""
+            top, other = (first, second) if gap > 0 else (second, first)
+            return f"{lead}{first} {a} versus {second} {b} {where}: {top} is higher by {abs(gap):.{places}f} (+{abs(gap):.{places}f})."
+        row, header = found[0][1], found[0][2]
+        model, column = re.sub(r"\s*\([^)]*\)$", "", row["row_label"]), re.sub(r"\s*\([^)]*\)$", "", header)
+        return (f"The paper's tables do not give {_plain(model)}'s {_plain(column)} under both {spoken[first]} and {spoken[second]}, so I cannot compare the two conditions.")
+
+    @staticmethod
     def _table_delta_answer(found, wanted):
         """The change a prompting condition makes to one model's figure on one benchmark, from a cell that gives the figure under both conditions ("GSM8K (standard / CoT): 17.9 56.9")
         or from the model's condition rows ("PaLM 540B (standard)", "PaLM 540B (chain of thought)"); both cells are cited. Without both figures in one table the answer says so."""
-        cells: dict = {}
-        paired: set = set()  # one cell that holds both figures is the most direct evidence of the change
-        for _, row, header, value in sorted(found, key=lambda item: item[0]):
-            base = re.sub(r"\s*\((?:standard|chain of thought|\+ ext\. calc)\)$", "", row["row_label"]).strip()
-            spot = cells.setdefault((row.get("table"), base, re.sub(r"\s*\([^)]*\)$", "", header).strip()), {})
-            pairs = (row.get("values") or {}).get(header) or []
-            if pairs:
-                spot.update({condition: (number, row) for condition, number in pairs})
-                paired.add((row.get("table"), base, re.sub(r"\s*\([^)]*\)$", "", header).strip()))
-            elif (own := re.search(r"\((standard|chain of thought|\+ ext\. calc)\)$", row["row_label"])) and _cell_number(value) is not None:
-                spot[{"chain of thought": "CoT"}.get(own.group(1), own.group(1))] = (value, row)
+        cells, paired = _condition_cells(found)
         for (table, base, column), conditions in sorted(cells.items(), key=lambda item: item[0] not in paired):
             if len(conditions) < 2:
                 continue
@@ -1434,6 +1456,33 @@ def _verdict_told(question, numbers, names, spoken, key):
     if mine == other:
         return "No, they are tied. "
     return "Yes. " if (mine < other if _LOWER_WORDS.search(question) else mine > other) else "No. "
+
+
+def _condition_cells(found):
+    """({(table, model, benchmark): {condition: (figure, row)}}, the cells that hold both figures themselves) of the figures `found`, from paired cells ("GSM8K (standard / CoT): 17.9 56.9") and from
+    the model's condition rows ("PaLM 540B (standard)", "PaLM 540B (chain of thought)"). One cell that holds both figures is the most direct evidence of a change."""
+    cells: dict = {}
+    paired: set = set()
+    for _, row, header, value in sorted(found, key=lambda item: item[0]):
+        base = re.sub(r"\s*\((?:standard|chain of thought|\+ ext\. calc)\)$", "", row["row_label"]).strip()
+        spot = cells.setdefault((row.get("table"), base, re.sub(r"\s*\([^)]*\)$", "", header).strip()), {})
+        pairs = (row.get("values") or {}).get(header) or []
+        if pairs:
+            spot.update({condition: (number, row) for condition, number in pairs})
+            paired.add((row.get("table"), base, re.sub(r"\s*\([^)]*\)$", "", header).strip()))
+        elif (own := re.search(r"\((standard|chain of thought|\+ ext\. calc)\)$", row["row_label"])) and _cell_number(value) is not None:
+            spot[{"chain of thought": "CoT"}.get(own.group(1), own.group(1))] = (value, row)
+    return cells, paired
+
+
+_CONDITION_SPELLINGS = (("CoT", re.compile(r"chain[\s-]+of[\s-]+thought|\bcot\b", re.IGNORECASE)), ("standard", re.compile(r"\bstandard\b", re.IGNORECASE)),
+                        ("+ ext. calc", re.compile(r"external\s+calculator|\bext\.?\s*calc", re.IGNORECASE)))
+
+
+def _conditions_named(question):
+    """The prompting conditions the question names, in the order it names them: ["CoT", "standard"] for "Is chain of thought better than standard ...?" (29 Dec 2026)."""
+    hits = [(m.start(), name) for name, pattern in _CONDITION_SPELLINGS for m in [pattern.search(question)] if m]
+    return [name for _, name in sorted(hits)]
 
 
 _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
