@@ -665,7 +665,8 @@ class RuleBasedTutor(BaseTutor):
             found.sort(key=lambda item: (len(missing(item)), unasked(item), item[0]))
             if missing(found[0]):
                 row, header = found[0][1], found[0][2]
-                return (f"The paper's tables give {_plain(row['row_label'])}'s {re.sub(r'\s*\([^)]*\)', '', header).strip()} only without “{', '.join(sorted({'extcalc': 'external calculator', 'cot': 'chain of thought'}.get(w, w) for w in missing(found[0])))}”: "
+                bare_header = re.sub(r"\s*\([^)]*\)", "", header).strip()
+                return (f"The paper's tables give {_plain(row['row_label'])}'s {bare_header} only without “{', '.join(sorted({'extcalc': 'external calculator', 'cot': 'chain of thought'}.get(w, w) for w in missing(found[0])))}”: "
                         f"I found no row or column for that, so I will not give the unqualified figure as its answer.")
             found = [item for item in found if not missing(item)]
         if not found:
@@ -697,7 +698,7 @@ class RuleBasedTutor(BaseTutor):
                 return (f"Only {_plain(row['row_label'])} has a {_plain(header)} figure among the models you named ({value}, Table {row.get('table')}, page {row.get('page_number')}); "
                         "no table of the paper gives the other one, so I cannot compare them.")
             listed = chosen
-            paired = [(row, header, (row.get("values") or {}).get(header)) for row, header, _ in listed]
+            paired = [(row, header, (row.get("values") or {}).get(header) or []) for row, header, _ in listed]
             if all(pairs for _, _, pairs in paired):  # "17.9 56.9" under "standard / CoT": compared condition by condition, or in the one condition asked (28 Dec 2026)
                 common = [c for c, _ in paired[0][2] if all(c in dict(pairs) for _, _, pairs in paired)]
                 asked_for = [c for c in common if _qualifier_words(c) & wanted]

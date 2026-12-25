@@ -555,13 +555,13 @@ def _stated_spans(sentence):
             found.append(((a, True, b, True), head, modifiers, True))
         used.append((match.start(), high.end()))
     for match in _SCIENTIFIC_SPAN.finditer(text):  # "between 1e-5 and 1e-4", "a learning rate of 5e-5" (28 Dec 2026)
-        low, high = match.group("low") or match.group("point"), match.group("high")
-        a_value, b_value = _sci_value(low), _sci_value(high) if high else _sci_value(low)
+        low_text, high_text = match.group("low") or match.group("point"), match.group("high")
+        a_value, b_value = _sci_value(low_text), _sci_value(high_text) if high_text else _sci_value(low_text)
         if any(a <= match.start() < b for a, b in used) or a_value > b_value:
             continue
         head, modifiers = _span_phrase(text, match.start(), match.end(), match.end(), match.end())
         if head:
-            found.append(((a_value, True, b_value, True), head, modifiers, bool(high)))
+            found.append(((a_value, True, b_value, True), head, modifiers, bool(high_text)))
         used.append((match.start(), match.end()))
     for match in _DASHED_SPAN.finditer(text):  # "a batch size of 32-128", "32–128 tokens": not pages, equations, sections or years (28 Dec 2026)
         a_value, b_value = float(match.group("low")), float(match.group("high"))
