@@ -648,6 +648,18 @@ def _table_rows(sentences):
     return rows
 
 
+def _is_proportion(written, after=""):
+    """Whether a number as written is a proportion ("0.706"): a decimal below one with no percent sign after it."""
+    return bool(re.fullmatch(r"0?\.\d+", written)) and not after.lstrip().startswith(("%", "percent", "per cent"))
+
+
+def _percent_named(value, sentences):
+    """`value` x 100 when the sentences state that figure as a percentage ("0.706" and "70.6%" are one figure), else `value` (25 Dec 2026). Only a percentage the passages print is
+    matched, so a count or a plain score is never scaled."""
+    scaled = round(value * 100, 10)
+    return scaled if any(re.search(rf"(?<![\d.]){re.escape(show_number(scaled))}\s*(?:%|percent\b|per\s?cent\b)", str(s)) for s in sentences) else value
+
+
 def _table_cell_verdict(claim, sentences):
     """(verdict, reason) for "X scores V on H" against the table-row sentences of the passages (27 Dec 2026): the row named X and the column H decide. The cell's value supports the
     claim and another value contradicts it; a row with no column H, a model no row names, or a paired cell the claim names no condition of is insufficient evidence. None when the
@@ -658,6 +670,8 @@ def _table_cell_verdict(claim, sentences):
     if not rows or not match:
         return None
     subject, header, value, rest = match.group("subject").lower(), match.group("header").lower(), float(match.group("value")), _cell_conditions(match.group("rest").lower())
+    if _is_proportion(match.group("value"), text[match.end("value"):]):  # "0.706 on MMLU" against a "70.6%" cell: one figure written two ways (25 Dec 2026)
+        value = _percent_named(value, sentences)
     named = [row for row in rows if re.search(rf"(?<![\w.]){re.escape(row[1].lower())}(?![\w.])", subject)]
     if not named:  # a table given the other way round, a benchmark per row and a model per column (Mixtral's Table 3) (28 Dec 2026)
         turned = [(row[0], column, {header: values}) for row in rows if re.sub(r"\s*\([^)]*\)", "", row[1]).strip().lower() == header
@@ -713,7 +727,15 @@ def quantity_binding(claim, sentences):
     if ranged:
         return ranged
     stated = [phrase for sentence in sentences for phrase in quantity_phrases(sentence)]
+    proportions = {_value(m) for m in _NUMBER.finditer(str(claim)) if _value(m) is not None and _is_proportion(m.group(0).strip(), str(claim)[m.end():])}
     for value, rel, head, modifiers in quantity_phrases(claim):
+        if value in proportions and _percent_named(value, sentences) != value:  # "an accuracy of 0.706" against "an accuracy of 70.6%" (25 Dec 2026)
+            continue
+        if value in proportions:  # "an accuracy of 0.71" against "an accuracy of 70.6%": the passage's percentage of the same thing is another figure
+            given = [float(m.group(1)) for sentence in sentences if any(_same_word(w, head) for w in re.findall(r"[A-Za-z][\w-]*", str(sentence)))
+                     for m in re.finditer(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|percent\b|per\s?cent\b)", str(sentence))]
+            if given and rel == "eq":
+                return CONTRADICTED, f"the claim gives {head} as {show_number(value)} ({show_number(round(value * 100, 10))}%) where the passages state {', '.join(show_number(g) + '%' for g in given)}"
         claimed = (value, rel, False)
         peers = [p for p in stated if _same_word(p[2], head)]
         compatible = [p for p in peers if all(any(_same_word(m, n) for n in p[3]) for m in modifiers)]
@@ -1125,7 +1147,8 @@ def assess(answer, passages, known_text=""):
             fail(bound[0], f"{claim!r}: {bound[1]}")
             continue
         stated = _stated_values(support + " " + known_text)
-        restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(same_number(_value(m), _kilo(m), v) for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
+        restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and (any(same_number(_value(m), _kilo(m), v) for v in stated)
+                    or (_is_proportion(m.group(0).strip(), claim[m.end():]) and _percent_named(_value(m), [support]) != _value(m)))]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
         known_scientific = _scientific(support + " " + known_text) | _decimals(support + " " + known_text)
         restated += [m.span() for m in _SCIENTIFIC.finditer(claim) if _scientific(m.group(0)) <= known_scientific]  # 3e-4 is not a name when the passage states 3e-4 or 3 x 10^-4 (19 Dec 2026)
         restated += [span for span, _ in _phrase_spans(claim)] + held + ([m.span() for m in re.finditer(r"[^\s,;]*\d[^\s,;]*", claim)] if spanned else [])  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
