@@ -597,6 +597,8 @@ class RuleBasedTutor(BaseTutor):
         superlative = _TABLE_SUPERLATIVE.search(question)
         if superlative:  # "Which is best on GSM8K?", "Which model benefits most from chain of thought on GSM8K?" (25 Dec 2026)
             return RuleBasedTutor._table_superlative_answer(paper, question, superlative, asked, key)
+        spoken = asked
+        asked, spelled_out = _with_header_aliases(paper, asked, key)
         rows = retrieval.table_search(paper, question, limit=8)
         comparing = bool(_TABLE_COMPARISON.search(question))
         if comparing or _TABLE_LOOSE.search(question) or _TABLE_DELTA.search(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
@@ -636,6 +638,8 @@ class RuleBasedTutor(BaseTutor):
             hit = next((p for p in prefixes if len(p) > 2 and f" {p} " in asked), None)
             if hit is not None and _other_size(hit, key(label)):
                 return False  # "Mixtral 8x22B" names a size the row "Mixtral 8x7B" does not have (28 Dec 2026)
+            if hit is not None and not re.search(r"\d", " ".join(words[len(hit.split()):])):
+                return False  # a family name leaves a size or a version ("Mixtral" -> "8x7B"); "ARC" does not name the row "ARC Challenge" (29 Dec 2026)
             return hit is not None and sum(key(other).startswith(hit + " ") or key(other) == hit for other in labels) == 1
 
         found: list = []
@@ -664,8 +668,9 @@ class RuleBasedTutor(BaseTutor):
             vocabulary -= (set().union(*(_qualifier_words(re.sub(r"\([^)]*\)", "", r.get("row_label") or "")) for r in every)) if every else set()) - {"standard", "cot", "extcalc"}
             wanted = _qualifier_words(question) & vocabulary
             names = set().union(*(set(key(item[1].get("row_label") or "").split()) | set(key(item[2]).split()) for item in found))
-            before = {asked[:at].split()[-1] for item in found for part in (key(item[1].get("row_label") or ""), key(item[2])) if part and (at := asked.find(f" {part} ")) > 0}
+            before = {spoken[:at].split()[-1] for item in found for part in (key(item[1].get("row_label") or ""), key(item[2])) if part and (at := spoken.find(f" {part} ")) > 0}
             wanted = (wanted - names) | {w for w in before if w not in _QUALIFIER_STOP and w not in names and not w.isdigit()}  # "Japanese MMLU": a word right before the benchmark qualifies it
+            wanted -= spelled_out
             if wanted:
                 labels_of = {(r.get("table"), r.get("row_label")) for r in rows}
                 for r in every:  # the qualified row or column may be in a table the search did not return
@@ -1415,6 +1420,23 @@ def _cell_number(value):
     """The number a single-value cell holds ("70.6%" -> 70.6), None for an empty or multi-value cell."""
     parts = str(value).replace("%", "").split()
     return float(parts[0]) if len(parts) == 1 and re.fullmatch(r"[-+]?\d+(?:\.\d+)?", parts[0]) else None
+
+
+# The benchmark names a paper's table abbreviates in its headers (Mixtral's Table 2: HellaS, WinoG, Arc-e, Arc-c, NQ, TriQA, HumanE), by the header as `key` writes it (29 Dec 2026).
+_HEADER_ALIASES = {"hellas": ("hellaswag",), "winog": ("winogrande",), "arce": ("arc easy", "arc e"), "arcc": ("arc challenge", "arc c"),
+                   "nq": ("natural questions", "naturalquestions"), "triqa": ("trivia qa", "triviaqa"), "humane": ("human eval", "humaneval")}
+
+
+def _with_header_aliases(paper, asked, key):
+    """(`asked` with the abbreviated header of a table added for every benchmark the question spells out in full, the words of those spellings): `asked` is the question as `key` writes
+    it, between spaces. Only a header a table of this paper really has is added: "ARC Easy" is Mixtral's "Arc-e" column, never "ARC Challenge" (Arc-c), and a paper with no such header gets no new name."""
+    from backend.evidence import table_row_passages
+
+    headers = {key(h) for r in table_row_passages(paper) for h in (r.get("headers") or [])}
+    hits = {name: [full for full in spelled if f" {key(full)} " in asked] for name, spelled in _HEADER_ALIASES.items() if name in headers}
+    hits = {name: found for name, found in hits.items() if found}
+    words = {w for found in hits.values() for full in found for w in key(full).split()}  # the benchmark's own words are its name, not qualifiers of it
+    return (asked + " ".join(hits) + " " if hits else asked), words | _qualifier_words(" ".join(words))
 
 
 _GENERIC_HEADER = re.compile(r"^(?:models?|methods?|names?|systems?|approach(?:es)?|settings?|column \d+|size|params?|parameters?|#\s*params?)$")
