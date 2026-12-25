@@ -1267,6 +1267,8 @@ def assess(answer, passages, known_text=""):
                       and not _clause_explains(plain, plain_best, {w for w in (a, b) if w in claim_list}, {a, b} - set(claim_list))), None)
         flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(plain) and _COMPARATOR.search(plain_best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
         direction = _direction_clash(claim_list, best_list)
+        if direction and _other_compared_amount(plain, plain_best):
+            direction = ""  # "more heads than" against "fewer layers than": amounts of two different things, so no direction is opposed (25 Dec 2026)
         if direction and _clause_explains(plain, plain_best, (_UP | _DOWN) & set(claim_list), (_DOWN if _UP & set(claim_list) else _UP) - set(claim_list)):
             direction = ""  # the opposite direction word belongs to another clause of the passage sentence, which the claim does not restate
         clash = clash or direction or _relation_clash(plain, plain_best) or None
@@ -1275,7 +1277,7 @@ def assess(answer, passages, known_text=""):
         if clash and "/" in clash and _pair_of_facts(plain, plain_best, clash.split("/")):
             clash = None  # "the encoder is frozen while the decoder is updated" states a fact about each member: a claim about one of them is checked against its own clause (23 Dec 2026)
         if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best) or _mirrored_quantity(plain, plain_best)
-                      or _mirrored_antonyms(plain, plain_best, clash)):
+                      or _mirrored_antonyms(plain, plain_best, clash) or _other_compared_amount(plain, plain_best)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
@@ -1287,6 +1289,8 @@ def assess(answer, passages, known_text=""):
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
         attribute = _other_attribute(plain, plain_best)
+        if not attribute and _other_compared_amount(plain, plain_best):
+            attribute = (str((_quantity_comparison(plain) or ("",) * 4)[3]), str((_quantity_comparison(plain_best) or ("",) * 4)[3]))  # an amount of another thing ("heads" against "layers")
         if attribute:
             fail("insufficient_evidence", f"{claim!r} compares {attribute[0]} where the passage sentence {best!r} compares {attribute[1]}")
             continue
@@ -1775,7 +1779,8 @@ def _opposes(claim, sentences):
         return False
     claim, best = without_comparators(claim), without_comparators(best)
     claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
-    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or bool(_direction_clash(claim_list, best_list)) or bool(_quantifier_clash(claim, best)) or bool(_universal_clash(claim, best))
+    direction = bool(_direction_clash(claim_list, best_list)) and not _other_compared_amount(claim, best)  # "more heads" against "fewer layers" opposes nothing (25 Dec 2026)
+    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or direction or bool(_quantifier_clash(claim, best)) or bool(_universal_clash(claim, best))
 
 
 def _registry():
@@ -2095,6 +2100,15 @@ def _quantity_comparison(sentence):
     a, b = _arg_key(match.group("a")), _arg_key(_ARG_END.split(" " + match.group("b") + " ", maxsplit=1)[0])
     noun = " ".join(_noun_key(w) for w in match.group("noun").split())
     return (a, b, _stem(match.group("verb").lower()), noun, 1 if match.group("dir").lower() == "more" else -1) if a and b else None
+
+
+def _other_compared_amount(claim, best):
+    """True when the claim and `best` each compare an amount ("uses more heads than", "has fewer layers than") and the amounts are of different things (heads, layers): an
+    up word in one and a down word in the other then oppose nothing."""
+    mine, theirs = _quantity_comparison(claim), _quantity_comparison(best)
+    if not (mine and theirs):
+        return False
+    return mine[3] != theirs[3] and not all(_same_word(a, b) for a, b in zip(mine[3].split(), theirs[3].split()))
 
 
 def _mirrored_quantity(claim, best):
