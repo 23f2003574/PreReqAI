@@ -1171,6 +1171,18 @@ SUPPORTED, CONTRADICTED, INSUFFICIENT = "supported", "contradicted", "insufficie
 VERDICTS = (SUPPORTED, CONTRADICTED, INSUFFICIENT)
 
 
+def _passage_sentences(passage):
+    """The sentences of one evidence passage (29 Dec 2026). A table-row passage ("Table 2 (caption) row X: ...") stays one sentence whatever its caption says: a caption of several sentences
+    ("... Mixtral outperforms or matches Llama 2 70B performance ...") used to cut the row in two, so the row was no longer a row and the caption's comparison was read as evidence for
+    its cells. The caption's own sentences follow as sentences of their own, so a claim about the caption is still checked against it."""
+    flat = " ".join(str(passage).split())
+    match = _TABLE_ROW_SENTENCE.match(flat)
+    if not match:
+        return split_sentences(flat)
+    caption = match.group("caption")
+    return [flat, *(s for s in split_sentences(caption) if len(s.split()) > 3 and s != caption)]
+
+
 def assess(answer, passages, known_text=""):
     """[{claim, verdict, reason}] for every claim of `answer`, the verdict one of VERDICTS. The meaning of each, all from rules and none from a similarity score:
     * contradicted: a cited passage sentence that best matches the claim says the opposite (a negation the claim lacks or adds, an antonym, a reversed comparison, a different object of the same verb, "all" where the
@@ -1188,7 +1200,7 @@ def assess(answer, passages, known_text=""):
     synonyms = _synonym_map()
     registry = _registry_names()
     aliases = [(c.name, c.aliases) for c in _registry()]
-    every = [s for passage in passages for s in split_sentences(" ".join(passage.split()))]
+    every = [s for passage in passages for s in _passage_sentences(passage)]
     for claim in claims_of(answer, support):
         terms = _terms(without_comparators(claim)) or _terms(claim)  # "fewer than 10 examples": the bound is the quantity rules' to compare, not a term the passage must repeat (23 Dec 2026)
         if len(terms) > 2:
@@ -1223,7 +1235,7 @@ def assess(answer, passages, known_text=""):
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
             fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
             continue
-        overlapping = [sentence for sentence in (s for passage in passages for s in split_sentences(" ".join(passage.split()))) if len(terms & _terms(sentence)) >= (min(3, len(terms)) if _states_a_ratio(claim) and len(terms) >= 2 else 3)]  # a short percentage claim ("The win rate is 61%.") shares all of its terms
+        overlapping = [sentence for sentence in (s for passage in passages for s in _passage_sentences(passage)) if len(terms & _terms(sentence)) >= (min(3, len(terms)) if _states_a_ratio(claim) and len(terms) >= 2 else 3)]  # a short percentage claim ("The win rate is 61%.") shares all of its terms
         conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping if not _qualified_backed(claim, sentence)) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
         if not conflict:
             close = [sentence for sentence in every if len(terms & _terms(sentence)) >= min(2, len(terms))]  # "The learning rate is 3e-4." names two terms: enough to say which value the sentence states
@@ -1231,7 +1243,7 @@ def assess(answer, passages, known_text=""):
         if conflict and not spanned:
             fail("contradicted", f"{claim!r}: {conflict}")
             continue
-        shared_best = max([s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support], key=lambda s: len(terms & _terms(s)))
+        shared_best = max([s for passage in passages for s in _passage_sentences(passage)] or [support], key=lambda s: len(terms & _terms(s)))
         held: list[Any] = []
         universal = _universal_clash(without_comparators(claim), without_comparators(shared_best)) or _only_list_clash(claim, shared_best)  # before the share rules, which only call "all" unproven where "only the" says otherwise
         if universal:
@@ -1243,7 +1255,7 @@ def assess(answer, passages, known_text=""):
             continue
         if held:  # a share the stated ratio backs ("less than a third" of 13B/47B): its own words are covered
             covered = covered | {t for a, b in held for t in _terms(claim[a:b])}
-        every_sentence = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] + split_sentences(" ".join(known_text.split()))
+        every_sentence = [s for passage in passages for s in _passage_sentences(passage)] + split_sentences(" ".join(known_text.split()))
         bound = None if any(_qualified_backed(claim, s) for s in every_sentence) or _notation_backed(claim, every_sentence) else quantity_binding(claim, every_sentence)  # "47B in total" backs "47B parameters in total": the qualifier is its binding
         if bound and not spanned:
             fail(bound[0], f"{claim!r}: {bound[1]}")
@@ -1259,7 +1271,7 @@ def assess(answer, passages, known_text=""):
         if missing:
             fail("insufficient_evidence", f"{claim!r} names {', '.join(missing)}, which the cited passages do not mention")
             continue
-        sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
+        sentences = [s for passage in passages for s in _passage_sentences(passage)] or [support]
         best = max(sentences, key=lambda s: len(terms & _terms(s)))
         plain, plain_best = without_comparators(claim), without_comparators(best)  # 'no more than 8', 'at least 8': ranges for the quantity rules, not a negation or a direction
         opposites = _prefix_clash(plain, plain_best)
@@ -1363,7 +1375,7 @@ def assess(answer, passages, known_text=""):
         loose = [w.lower() for w in _SCOPE.findall(claim) if w.lower() not in support_words and w.lower() not in known_words]
         if loose:
             fail("insufficient_evidence", f"{claim!r} claims more than the passages say ({', '.join(sorted(set(loose)))})")
-    sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
+    sentences = [s for passage in passages for s in _passage_sentences(passage)] or [support]
     for item in failed.values():
         if item["verdict"] == INSUFFICIENT and _opposes(item["claim"], sentences):
             item["verdict"] = CONTRADICTED  # the claim was first stopped for want of coverage, but the passage sentence it overlaps most says the opposite: that is a contradiction, not a gap
