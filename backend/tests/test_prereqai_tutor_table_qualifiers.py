@@ -32,8 +32,9 @@ def test_a_qualified_benchmark_gets_its_own_column(ask):
 def test_a_qualifier_no_table_has_is_said_not_dropped(ask):
     answer = ask("mixtral", "What does Mixtral 8x7B score on Japanese MMLU?")
     assert "japanese" in answer and "70.6%" not in answer
-    answer = ask("chain-of-thought", "What does PaLM 540B score on GSM8K with an external calculator?")
-    assert "external calculator" in answer and "17.9" not in answer and "56.9" not in answer
+    # PaLM 540B's "+ ext. calc" row is printed in Table 1 (recovered 25 Dec 2026); PaLM 62B has no such row in any table
+    answer = ask("chain-of-thought", "What does PaLM 62B score on GSM8K with an external calculator?")
+    assert "external calculator" in answer and "9.6" not in answer and "29.9" not in answer
 
 
 def test_unqualified_questions_are_unchanged(ask):

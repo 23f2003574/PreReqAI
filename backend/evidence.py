@@ -238,6 +238,8 @@ def _condition_row(row, model, width):
     columns in order once the "(+0.3)" gains over the row above are dropped; "+ ext. calc" is the model with an external calculator. None for any other row."""
     label = row[0] if row else ""
     suffix = _CONDITION_SUFFIX.search(label)
+    if suffix and model and re.fullmatch(r"\([^()]*\)", label[:suffix.start()].strip()):  # "(text-davinci-002) Chain of thought": the second line of the model above's label (25 Dec 2026)
+        return f"{model} ({' '.join(suffix.group('condition').lower().split())})", None
     if suffix and label[:suffix.start()].strip():
         return f"{label[:suffix.start()].strip()} ({suffix.group('condition').lower()})", None
     cells = list(row[1:])

@@ -33,7 +33,8 @@ def test_each_condition_is_compared_when_none_is_named(ask):
 
 
 def test_a_condition_the_table_lacks_is_not_compared(ask):
-    assert "cannot compare" in ask("chain-of-thought", "Which scores higher on GSM8K, PaLM 540B or LaMDA 137B with an external calculator?")
+    # PaLM 540B's "+ ext. calc" row is printed in Table 1 (recovered 25 Dec 2026), so the condition is asked of PaLM 62B, which no table gives with a calculator
+    assert "cannot compare" in ask("chain-of-thought", "Which scores higher on GSM8K, PaLM 62B or LaMDA 137B with an external calculator?")
 
 
 def test_single_value_comparisons_are_unchanged(ask):

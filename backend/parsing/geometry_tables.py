@@ -92,12 +92,25 @@ def _run(lines, upward):
             run.append(cells)
         elif cells[0][1] - cells[0][0] < 160 and _header_ahead(lines, index) and (run or _stacked_label(cells)):
             run.append(cells)  # a short sub-heading row inside the table, or one line of a header spread over several lines
+        elif run and _dense_row(cells) and index + 1 < len(lines) and len(_cells(lines[index + 1])) >= 2:
+            run.append(cells)  # a row set so tightly that it is one cell ("(text-davinci-002) Chain of thought 46.9 (+31.3) 68.9 ..."), between two rows of the table (25 Dec 2026)
         else:
             break
         previous = (top, bottom)
     while run and len(run[-1]) < 2 and not upward:
         run.pop()
     return run
+
+
+DENSE_FIGURES = 2  # a single-cell line with this many stand-alone figures inside a table is a tightly set row, not prose
+
+
+def _dense_row(cells):
+    """Whether the single cell of a line is a table row whose cells were set closer than CELL_GAP: it holds DENSE_FIGURES or more stand-alone figures (a sentence quotes a number now and then;
+    a row is mostly figures)."""
+    words = cells[0][2].split()
+    figures = [w for w in words if re.fullmatch(r"\(?[-+−–]?\d+(?:\.\d+)?%?\)?", w)]
+    return len(cells) == 1 and len(figures) >= DENSE_FIGURES and len(figures) * 2 >= len(words) - 1
 
 
 STACK_OFFSET = 7.0  # points: a label line whose centre lies this close to a row of cells is one line of that row's label, set above or below the numbers (two-line row labels centred on the row)
@@ -220,7 +233,28 @@ def _split_spanning(run, columns, words):
     return out
 
 
+def _dense_fit(cells, columns):
+    """The row of a tightly set single-cell line: its leading words are the label, then one figure (with any "(+0.3)" change after it) per value column, when the figures fill
+    exactly the columns after the first; else None (the line is fitted like any other)."""
+    if not _dense_row(cells):
+        return None
+    words, label, values = cells[0][2].split(), [], []  # type: ignore[var-annotated]
+    for word in words:
+        if re.fullmatch(r"\(?[-+−–]?\d+(?:\.\d+)?%?\)?", word) and not (word.startswith("(") and values):
+            values.append(word)
+        elif values and word.startswith("("):
+            values[-1] += " " + word
+        elif values:
+            return None  # a word after the figures: not a plain row
+        else:
+            label.append(word)
+    return [" ".join(label), *values] if label and len(values) == len(columns) - 1 else None
+
+
 def _fit(cells, columns):
+    dense = _dense_fit(cells, columns) if len(cells) == 1 else None
+    if dense:
+        return dense
     row = [""] * len(columns)
     for x0, x1, text, _, _ in cells:
         overlaps = [max(0.0, min(x1, c1) - max(x0, c0)) for c0, c1 in columns]
