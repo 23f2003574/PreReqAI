@@ -624,8 +624,35 @@ _CELL_CLAIM_ORDERS = (re.compile(r"^(?P<subject>.+?)['’]s\s+(?P<header>[A-Za-z
 
 
 def _cell_conditions(text):
-    """`text` with the prompting conditions spelled as a table's sub-columns spell them: "chain-of-thought" and "chain of thought" are "cot", "standard prompting" is "standard" (28 Dec 2026)."""
+    """`text` with the prompting conditions spelled as a table's sub-columns spell them: "chain-of-thought" and "chain of thought" are "cot", "standard prompting" is "standard", an
+    external calculator is "ext calc" (28 Dec 2026, 29 Dec 2026)."""
+    text = re.sub(r"(?:\+\s*)?\b(?:(?:an?\s+)?external\s+calculator|ext\.?\s*calc\.?)(?!\w)", "ext calc", text)
     return re.sub(r"\bstandard\s+prompting\b", "standard", re.sub(r"chain[\s-]+of[\s-]+thought", "cot", text))
+
+
+_CONDITION_ROW = re.compile(r"^(?P<base>.+?)\s*\((?P<tag>standard|chain[\s-]+of[\s-]+thought|cot|\+?\s*ext\.?\s*calc\.?|external\s+calculator)\)$", re.IGNORECASE)
+
+
+def _condition_rows(rows):
+    """`rows` with the prompting-condition rows of one table folded into one row per model (29 Dec 2026): "GPT-3 175B (standard)", "GPT-3 175B (chain of thought)" and "GPT-3 175B
+    (+ ext. calc)" of Table 1 become the row "GPT-3 175B" whose cells hold one value per condition, like a paired cell, so a claim naming the model and a condition is checked against the
+    row of that condition and one naming none against every value. Any other parenthesised label ("HellaSwag (10-shot)") is left as it is."""
+    out: list = []
+    folded: dict = {}
+    for table, label, cells in rows:
+        found = _CONDITION_ROW.match(label)
+        if not found:
+            out.append((table, label, cells))
+            continue
+        condition = _cell_conditions(found.group("tag").lower()).strip()
+        key = (table, found.group("base").strip().lower())
+        if key not in folded:
+            folded[key] = (table, found.group("base").strip(), {})
+            out.append(folded[key])
+        for header, values in cells.items():
+            if len(values) == 1:
+                folded[key][2].setdefault(header, []).append((condition, values[0][1]))
+    return out
 
 
 def _table_rows(sentences):
@@ -641,11 +668,11 @@ def _table_rows(sentences):
             parsed = _TABLE_CELL.match(cell.strip())
             if not parsed:
                 continue
-            values = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", parsed.group("values"))]
+            values = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", re.sub(r"\(\s*[+-]\s*\d[\d.]*\s*\)", "", parsed.group("values")))]  # "46.9 (+31.3)": the gain is not a value of the cell
             subs = [sub.strip().lower() for sub in (parsed.group("subs") or "").split("/") if sub.strip()]
             cells[parsed.group("header").strip().lower()] = list(zip(subs, values)) if subs and len(subs) == len(values) else [("", v) for v in values]
         rows.append((match.group("table"), match.group("label").strip(), cells))
-    return rows
+    return _condition_rows(rows)
 
 
 def _is_proportion(written, after=""):
