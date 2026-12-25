@@ -623,6 +623,7 @@ class RuleBasedTutor(BaseTutor):
 
         found: list = []
         wanted: set = set()
+        setting_note = ""
         for row in rows:
             label, headers, cells = row.get("row_label") or "", row.get("headers") or [], row.get("cells") or []
             if len(cells) != len(headers) + 1 and len(cells) != len(headers):
@@ -665,6 +666,33 @@ class RuleBasedTutor(BaseTutor):
             def unasked(item):
                 return bool(re.search(r"\([^)]*\)", item[1].get("row_label") or "")) and not (_qualifier_words(" ".join(re.findall(r"\(([^)]*)\)", item[1].get("row_label") or ""))) & wanted)
 
+            shots = {int(n) for n in re.findall(r"\b(\d+)[\s-]*shots?\b", question, re.IGNORECASE)}
+            if shots:  # "MMLU 5-shot": the setting the table's label gives ("HellaSwag (10-shot)") or the paper's text states for the benchmark ("MMLU [16] (5-shot)") (25 Dec 2026)
+                text = " ".join(_flat_text(getattr(page, "text", "")) for page in getattr(paper, "pages", None) or [])
+
+                def bench_of(item):
+                    label = item[1].get("row_label") or ""
+                    return re.sub(r"\s*\([^)]*\)$", "", label if re.search(r"\(\d+-shot\)", label) else item[2]).strip()  # a table with a benchmark per row (Mixtral's Table 3)
+
+                def setting_of(item):
+                    own = {int(n) for n in re.findall(r"\((\d+)-shot\)", f"{item[1].get('row_label') or ''} {item[2]}")}
+                    if own:
+                        return own
+                    bench = bench_of(item)
+                    return {int(n) for n in re.findall(rf"(?<![\w-]){re.escape(bench)}(?:\s*\[\d+(?:,\s*\d+)*\])?\s*\((\d+)-shot", text, re.IGNORECASE)}
+
+                settings = [(item, setting_of(item)) for item in found]
+                matching = [item for item, said in settings if said == shots]
+                if matching:
+                    found = matching
+                    wanted = wanted - {"shot"} - {str(n) for n in shots}
+                    benches = sorted({bench_of(item) for item in matching})
+                    setting_note = "; ".join(f"the paper evaluates {bench} {next(iter(shots))}-shot" for bench in benches)
+                elif any(said for _, said in settings):
+                    item, said = next((item, said) for item, said in settings if said)
+                    bench = bench_of(item)
+                    return (f"The paper evaluates {bench} {', '.join(f'{n}-shot' for n in sorted(said))}, not {', '.join(f'{n}-shot' for n in sorted(shots))}, "
+                            "so its table has no figure for the setting you asked about.")
             found.sort(key=lambda item: (len(missing(item)), unasked(item), item[0]))
             if _TABLE_DELTA.search(question):  # "How much does chain of thought improve PaLM 540B on GSM8K?": the change between two conditions of one figure (25 Dec 2026)
                 pool = list(found)
@@ -745,7 +773,8 @@ class RuleBasedTutor(BaseTutor):
             value = " and ".join(f"{number} ({condition})" for condition, number in pairs)
         elif len(str(value).split()) > 1:
             value = f"{len(str(value).split())} values, {', '.join(str(value).split())}, whose sub-columns the table extraction could not identify"
-        return f"{value}: Table {row.get('table')} (page {row.get('page_number')}), row {label}, column {column}. The row reads: “{row['sentence']}”"
+        setting = f" ({setting_note})" if setting_note else ""
+        return f"{value}: Table {row.get('table')} (page {row.get('page_number')}), row {label}, column {column}{setting}. The row reads: “{row['sentence']}”"
 
     @staticmethod
     def _table_superlative_answer(paper, question, superlative, asked, key):
@@ -1346,6 +1375,11 @@ def _qualifier_words(text):
 def _plain(label):
     """A table label without its parenthesised note: "MMLU (MCQ in 57 subjects)" -> "MMLU"."""
     return re.sub(r"\s*\([^)]*\)", "", str(label)).strip()
+
+
+def _flat_text(text):
+    """Page text on one line, a word broken over a line end ("5-\nshot") joined."""
+    return " ".join(re.sub(r"-\n(?=\w)", "-", str(text)).split())
 
 
 def _cell_number(value):
