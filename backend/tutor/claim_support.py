@@ -615,12 +615,12 @@ def _span_verdict(claim, sentences):
 
 _TABLE_ROW_SENTENCE = re.compile(r"^Table\s+(?P<table>\S+)\s+\((?P<caption>.*)\)\s+row\s+(?P<label>[^:]+):\s+(?P<cells>.+?)\.?$")
 _TABLE_CELL = re.compile(r"^(?P<header>[^:(]+?)(?:\s+\((?P<subs>[^)]*)\))?:\s+(?P<values>.+)$")
-_CELL_CLAIM = re.compile(r"^(?P<subject>.+?)\s+(?:(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?:an?\s+)?(?:score\s+of\s+)?|(?:has|have|had)\s+an?\s+score\s+of\s+)(?P<value>\d+(?:\.\d+)?)\s*%?"
+_CELL_CLAIM = re.compile(r"^(?P<subject>.+?)\s+(?:(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?:an?\s+)?(?:score\s+of\s+)?|(?:has|have|had)\s+an?\s+score\s+of\s+)(?:(?P<bound>about|around|roughly|approximately|nearly|almost|over|above|more\s+than|at\s+least|under|below|less\s+than|at\s+most)\s+)?(?P<value>\d+(?:\.\d+)?)\s*%?"
                          r"\s+(?:on|in)\s+(?:the\s+)?(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)(?P<rest>.*?)\.?$")
 
 
-_CELL_CLAIM_ORDERS = (re.compile(r"^(?P<subject>.+?)['’]s\s+(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)\s+(?:score|accuracy|result)\s+(?:is|was|of)\s+(?P<value>\d+(?:\.\d+)?)\s*%?(?P<rest>.*?)\.?$"),
-                      re.compile(r"^On\s+(?:the\s+)?(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)\s*,\s*(?P<subject>.+?)\s+(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?P<value>\d+(?:\.\d+)?)\s*%?(?P<rest>.*?)\.?$", re.IGNORECASE))
+_CELL_CLAIM_ORDERS = (re.compile(r"^(?P<subject>.+?)['’]s\s+(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)\s+(?:score|accuracy|result)\s+(?:is|was|of)\s+(?:(?P<bound>about|around|roughly|approximately|nearly|almost|over|above|more\s+than|at\s+least|under|below|less\s+than|at\s+most)\s+)?(?P<value>\d+(?:\.\d+)?)\s*%?(?P<rest>.*?)\.?$"),
+                      re.compile(r"^On\s+(?:the\s+)?(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)\s*,\s*(?P<subject>.+?)\s+(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?:(?P<bound>about|around|roughly|approximately|nearly|almost|over|above|more\s+than|at\s+least|under|below|less\s+than|at\s+most)\s+)?(?P<value>\d+(?:\.\d+)?)\s*%?(?P<rest>.*?)\.?$", re.IGNORECASE))
 
 
 def _cell_conditions(text):
@@ -660,6 +660,18 @@ def _percent_named(value, sentences):
     return scaled if any(re.search(rf"(?<![\d.]){re.escape(show_number(scaled))}\s*(?:%|percent\b|per\s?cent\b)", str(s)) for s in sentences) else value
 
 
+_APPROXIMATE_BOUNDS = ("about", "around", "roughly", "approximately", "nearly", "almost")
+
+
+def _bound_holds(bound, claimed, stated, decimals):
+    """Whether a cell's `stated` value is what "<bound> <claimed>" says: an approximation holds within half a unit of the claim's last digit or 1% of it, whichever is wider;
+    "over" / "above" / "more than" need a larger value, "at least" an equal or larger one, "under" / "below" / "less than" a smaller one, "at most" an equal or smaller one."""
+    if bound in _APPROXIMATE_BOUNDS:
+        return abs(stated - claimed) <= max(0.5 * 10 ** -decimals, 0.01 * abs(claimed)) + 1e-9
+    return {"over": stated > claimed, "above": stated > claimed, "more than": stated > claimed, "at least": stated >= claimed,
+            "under": stated < claimed, "below": stated < claimed, "less than": stated < claimed, "at most": stated <= claimed}.get(bound, False)
+
+
 def _table_cell_verdict(claim, sentences):
     """(verdict, reason) for "X scores V on H" against the table-row sentences of the passages (27 Dec 2026): the row named X and the column H decide. The cell's value supports the
     claim and another value contradicts it; a row with no column H, a model no row names, or a paired cell the claim names no condition of is insufficient evidence. None when the
@@ -686,6 +698,19 @@ def _table_cell_verdict(claim, sentences):
     conditions = [v for v in values if v[0] and re.search(rf"(?<!\w){re.escape(v[0])}(?!\w)", rest)]
     if len(values) > 1 and len(conditions) > 1:
         return (INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {len(values)} {match.group('header')} values and the claim names more than one of their conditions")
+    bound = " ".join((match.group("bound") or "").lower().split())
+    if bound:  # "about 71%", "over 70%", "under 70%" against the cell (25 Dec 2026)
+        decimals = len(match.group("value").split(".")[1]) if "." in match.group("value") else 0
+        held = lambda stated: _bound_holds(bound, value, stated, decimals)  # noqa: E731
+        chosen = conditions if len(conditions) == 1 else values
+        if len(conditions) > 1:
+            return (INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {len(values)} {match.group('header')} values and the claim names more than one of their conditions")
+        listed = ", ".join(f"{show_number(v)}{f' ({c})' if c else ''}" for c, v in chosen)
+        if all(held(v) for _, v in chosen):
+            return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {match.group('header')}: {listed} is {bound} {show_number(value)}"
+        if not any(held(v) for _, v in chosen):
+            return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {match.group('header')}, which is not {bound} {show_number(value)}"
+        return INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {listed} for {match.group('header')}, and the claim does not say which is {bound} {show_number(value)}"
     if len(values) > 1 and not conditions:  # "PaLM 540B scores 56.9 on GSM8K" against "17.9 56.9" under "standard / CoT": a value of the cell, under the condition it has (25 Dec 2026)
         listed = ", ".join(f"{show_number(v)}{f' ({c})' if c else ''}" for c, v in values)
         hits = [(c, v) for c, v in values if abs(v - value) < 1e-9]
