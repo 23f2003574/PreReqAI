@@ -853,6 +853,9 @@ class RuleBasedTutor(BaseTutor):
                     by_table.setdefault((row.get("table"), column), {}).setdefault(model, {})[setting] = (number, row, shown)
         if not by_table:
             return ""
+        if asked_settings:  # "with an external calculator": the tables that report that setting, not only the table with the most models (29 Dec 2026)
+            reporting = {k: v for k, v in by_table.items() if sum(any(setting in asked_settings for setting in values) for values in v.values()) >= 2}
+            by_table = reporting or by_table
         (table, column), models = max(by_table.items(), key=lambda item: len(item[1]))
         if len(models) < 2:
             return ""
