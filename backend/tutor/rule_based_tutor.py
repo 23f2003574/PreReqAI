@@ -687,7 +687,7 @@ class RuleBasedTutor(BaseTutor):
 
             def sides(listed):
                 """The models one table's entries compare: its row labels, or its column headers when the table gives a benchmark per row (Table 3 of Mixtral) (28 Dec 2026)."""
-                labels, headers = {r["row_label"] for r, _, _ in listed}, {h for _, h, _ in listed}
+                labels, headers = {re.sub(r"\s*\([^)]*\)", "", r["row_label"]) for r, _, _ in listed}, {h for _, h, _ in listed}
                 return headers if len(labels) == 1 and len(headers) > 1 else labels
 
             chosen = max(tables.values(), key=lambda listed: len(sides(listed)))  # the table that holds the most of the models named, not merely the first (28 Dec 2026)
@@ -697,6 +697,20 @@ class RuleBasedTutor(BaseTutor):
                 return (f"Only {_plain(row['row_label'])} has a {_plain(header)} figure among the models you named ({value}, Table {row.get('table')}, page {row.get('page_number')}); "
                         "no table of the paper gives the other one, so I cannot compare them.")
             listed = chosen
+            paired = [(row, header, (row.get("values") or {}).get(header)) for row, header, _ in listed]
+            if all(pairs for _, _, pairs in paired):  # "17.9 56.9" under "standard / CoT": compared condition by condition, or in the one condition asked (28 Dec 2026)
+                common = [c for c, _ in paired[0][2] if all(c in dict(pairs) for _, _, pairs in paired)]
+                asked_for = [c for c in common if _qualifier_words(c) & wanted]
+                sentences = []
+                for condition in asked_for or common:
+                    figures = [(float(dict(pairs)[condition]), row, header) for row, header, pairs in paired]
+                    top = max(figures, key=lambda item: item[0])
+                    tied = sum(item[0] == top[0] for item in figures) > 1
+                    sentences.append("; ".join(f"{_plain(row['row_label'])}, {_plain(header)} ({condition}): {dict(pairs)[condition]} (Table {row.get('table')}, page {row.get('page_number')})"
+                                               for row, header, pairs in paired) + f". {'They are tied' if tied else _plain(top[1]['row_label']) + ' is higher'}{'' if asked_for else ' with ' + condition}.")
+                for row, _, _ in paired:
+                    _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
+                return " ".join(sentences)
             numbers = [(_cell_number(value), row, header, value) for row, header, value in listed]
             if len(numbers) >= 2 and all(number is not None for number, *_ in numbers):
                 for _, row, _, _ in numbers:
