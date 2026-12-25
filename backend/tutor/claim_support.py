@@ -724,6 +724,68 @@ def _table_cell_verdict(claim, sentences):
     return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {show_number(stated)} for {match.group('header')}, not {show_number(value)}"
 
 
+_UP_VERBS = r"improves?|improved|increases?|increased|rises|rose|raises?|raised|boosts?|boosted|helps?|helped|lifts?|lifted"
+_DOWN_VERBS = r"hurts?|harms?|harmed|lowers?|lowered|reduces?|reduced|drops?|dropped|decreases?|decreased|falls?|fell|declines?|declined"
+_NUM = r"\d+(?:\.\d+)?"
+_HEADER = r"[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?"
+_CHANGE_FROM_TO = (re.compile(rf"^(?P<subject>.+?)\s+(?P<verb>{_UP_VERBS}|{_DOWN_VERBS}|goes|went)\s+from\s+(?P<a>{_NUM})\s*%?\s+to\s+(?P<b>{_NUM})\s*%?\s+(?:on|in)\s+(?:the\s+)?(?P<header>{_HEADER})(?P<rest>.*)$"),
+                   re.compile(rf"^(?P<subject>.+?)\s+(?P<verb>{_UP_VERBS}|{_DOWN_VERBS}|goes|went)\s+(?:on|in)\s+(?:the\s+)?(?P<header>{_HEADER})\s+from\s+(?P<a>{_NUM})\s*%?\s+to\s+(?P<b>{_NUM})\s*%?(?P<rest>.*)$"))
+_CONDITION_EFFECT = re.compile(rf"^(?P<condition>.+?)\s+(?P<verb>{_UP_VERBS}|{_DOWN_VERBS})\s+(?P<subject>.+?)\s+(?:on|in)\s+(?:the\s+)?(?P<header>{_HEADER})"
+                               rf"(?:\s+by\s+(?P<delta>{_NUM})\s*(?:percentage\s+points?|points?|%)?)?(?P<rest>.*)$")
+
+
+def _table_change_verdict(claim, sentences):
+    """(verdict, reason) for a claimed change between the paired conditions of one table cell (25 Dec 2026): "PaLM 540B improves from 17.9 to 56.9 on GSM8K with CoT" and
+    "Chain-of-thought prompting hurts PaLM 540B on GSM8K" against "GSM8K (standard / CoT): 17.9 56.9". The row the claim names and its column decide: the stated figures must be
+    two of the cell's values under different conditions (the later one under the condition the claim names, if it names one), and the change must go the way the verb says.
+    A row with one value per cell cannot show a change. None when the claim is not of that form, or no table row is in the passages."""
+    rows = _table_rows(sentences)
+    text = re.sub(r"(?i)\bstandard\s+prompting\b", "standard", re.sub(r"(?i)chain[\s-]+of[\s-]+thought", "cot", " ".join(str(claim).split()).rstrip(".")))
+    text = re.sub(r"(?i)\bCoT\b", "cot", text)
+    found = next((m for m in (pattern.match(text) for pattern in (*_CHANGE_FROM_TO, _CONDITION_EFFECT)) if m), None)
+    if not rows or not found:
+        return None
+    groups = found.groupdict()
+    subject, header, rest = groups["subject"].lower(), groups["header"].lower(), (groups.get("rest") or "").lower()
+    condition_words = (groups.get("condition") or "").lower()
+    if groups.get("condition") is not None and not re.search(r"\b(?:cot|standard)\b", condition_words):
+        return None  # "Data quality improves the model on MMLU": not a prompting condition of a table
+    named = [row for row in rows if re.search(rf"(?<![\w.]){re.escape(row[1].lower())}(?![\w.])", subject)]
+    cells = [(row, row[2][header]) for row in named if header in row[2]]
+    if not named:
+        return INSUFFICIENT, f"no table row in the passages is the {groups['subject']!r} row"
+    if not cells:
+        return INSUFFICIENT, f"the {named[0][1]} row of Table {named[0][0]} has no {groups['header']} column"
+    row, values = cells[0]
+    paired = [(c, v) for c, v in values if c]
+    if len(paired) < 2:
+        return INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives one {groups['header']} value, so it shows no change between conditions"
+    listed = ", ".join(f"{show_number(v)} ({c})" for c, v in paired)
+    up = bool(re.fullmatch(_UP_VERBS, groups["verb"].lower())) if groups["verb"].lower() not in ("goes", "went") else None
+    target = next((c for c, _ in paired if re.search(rf"\b{re.escape(c)}\b", condition_words or rest)), None)
+    if groups.get("a") is not None:
+        a, b = float(groups["a"]), float(groups["b"])
+        before = [c for c, v in paired if abs(v - a) < 1e-9]
+        after = [c for c, v in paired if abs(v - b) < 1e-9 and (target is None or c == target)]
+        if not before or not after or set(before) == set(after):
+            return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {groups['header']}, not a change from {show_number(a)} to {show_number(b)}"
+        if up is not None and (b > a) != up:
+            return CONTRADICTED, f"Table {row[0]}: {show_number(a)} to {show_number(b)} for {groups['header']} is not the change the claim's verb says"
+        return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {groups['header']}: {listed}"
+    if target is None:
+        return INSUFFICIENT, f"the {row[1]} row of Table {row[0]} has no {condition_words} value for {groups['header']}"
+    others = [(c, v) for c, v in paired if c != target]
+    baseline = next(((c, v) for c, v in others if c == "standard"), others[0] if len(others) == 1 else None)
+    if baseline is None:
+        return INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {listed} for {groups['header']}, and the claim does not say what the change is measured from"
+    value = dict(paired)[target]
+    if abs(value - baseline[1]) < 1e-9 or (value > baseline[1]) != up:
+        return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {groups['header']}: {target} does not {groups['verb'].lower().rstrip('s')} it"
+    if groups.get("delta") and abs(abs(value - baseline[1]) - float(groups["delta"])) > 0.05 + 1e-9:
+        return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {groups['header']}: a change of {show_number(round(abs(value - baseline[1]), 6))}, not {groups['delta']}"
+    return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {groups['header']}: {listed}"
+
+
 def _range_binding(claim, sentences):
     """(verdict, reason) for a claimed count of a thing the passages bound with "between A and B": contradicted outside the range, insufficient_evidence inside it (the boundaries included), since a range
     does not pin one value; None when no range of that thing is stated (26 Dec 2026)."""
@@ -1119,7 +1181,7 @@ def assess(answer, passages, known_text=""):
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
             terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
         related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) or _names_a_value(claim) else 2)]
-        spanned = _table_cell_verdict(claim, every) or _span_verdict(claim, every)
+        spanned = _table_cell_verdict(claim, every) or _table_change_verdict(claim, every) or _span_verdict(claim, every)
         if not spanned and any(_unit_clash(claim, s) or _split_clash(claim, s) for s in every if len(terms & _terms(s)) >= 1):
             fail("contradicted", f"{claim!r} gives a duration in a unit or a count for a dataset split that the passage states for something else")
             continue
