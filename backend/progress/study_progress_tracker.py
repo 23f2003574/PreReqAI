@@ -31,6 +31,16 @@ class StudyProgressTracker:
                 )
             )
 
+        from backend import math_plan
+
+        try:
+            steps = math_plan.paper_steps(paper)
+        except Exception:  # noqa: BLE001 - a paper whose equations cannot be analysed has no mathematics steps
+            steps = []
+        for step in steps:  # the mathematics steps the plan schedules are progress items too, so progress, readiness, the plan file and the page count the same steps
+
+            paper.study_progress.append(StudyProgress(concept=step["concept"], completed=False, progress_percent=0))
+
         return paper
 
     def complete(

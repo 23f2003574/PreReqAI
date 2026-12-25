@@ -57,7 +57,7 @@ def test_the_post_response_is_the_adapted_view(client, reinstated):
         body = _mark(client, reinstated, concept)
     assert {key: body[key] for key in FIELDS} == _view(client, reinstated)
     assert body["readiness"]["ready_to_read"] is False and body["readiness"]["status"] == "Preparation Required"
-    assert (body["readiness"]["completed_concepts"], body["readiness"]["total_concepts"]) == (3, 5)
+    assert (body["readiness"]["completed_concepts"], body["readiness"]["total_concepts"]) == (3, 8)
     assert body["study_time"]["remaining_hours"] == 31.8
 
 
@@ -66,7 +66,7 @@ def test_the_delete_response_is_the_adapted_view(client, reinstated):
         _mark(client, reinstated, concept)
     body = _mark(client, reinstated, "Softmax", studied=False)
     assert {key: body[key] for key in FIELDS} == _view(client, reinstated)
-    assert body["readiness"]["ready_to_read"] is False and len(body["study_progress"]) == 5
+    assert body["readiness"]["ready_to_read"] is False and len(body["study_progress"]) == 8
 
 
 def test_both_report_ready_once_the_reinstated_step_is_studied(client, reinstated):

@@ -60,7 +60,7 @@ def test_the_study_answer_lists_the_steps_still_planned(client, reinstated):
 
 def test_the_readiness_answer_says_not_ready(client, reinstated):
     answer = _ask(client, reinstated, READY)
-    assert answer.startswith("You are not ready to read the paper yet.") and "of 5" in answer
+    assert answer.startswith("You are not ready to read the paper yet.") and "of 8" in answer
 
 
 def test_next_resources_lists_the_steps_still_planned(client, reinstated):

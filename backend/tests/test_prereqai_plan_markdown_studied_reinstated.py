@@ -49,7 +49,7 @@ def test_the_plan_file_counts_and_ticks_the_studied_step(client, studied_again):
     plan = client.get(f"/api/session/{studied_again}/plan").text
     view = client.get(f"/api/session/{studied_again}").json()
     ticked, total = map(int, re.search(r"^(\d+) of (\d+) studied", plan, re.MULTILINE).groups())
-    assert (ticked, total) == (sum(item["completed"] for item in view["study_progress"]), len(view["study_progress"])) == (1, 4)
+    assert (ticked, total) == (sum(item["completed"] for item in view["study_progress"]), len(view["study_progress"])) == (1, 7)
     assert "Neural Networks" in studied_from_plan(plan)
     assert "Neural Networks" not in known_from_plan(plan)
 

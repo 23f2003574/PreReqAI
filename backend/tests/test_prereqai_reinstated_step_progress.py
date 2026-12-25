@@ -55,9 +55,9 @@ def _ticks(client, session):
 
 def test_the_progress_list_has_the_reinstated_step_and_agrees_with_the_plan_file(client, session):
     view = _view(client, session)
-    assert [item["concept"] for item in view["study_progress"]].count("Neural Networks") == 1 and len(view["study_progress"]) == 5
-    assert _ticks(client, session) == (0, 5)
-    assert view["readiness"]["total_concepts"] == 5 and view["readiness"]["ready_to_read"] is False
+    assert [item["concept"] for item in view["study_progress"]].count("Neural Networks") == 1 and len(view["study_progress"]) == 8
+    assert _ticks(client, session) == (0, 8)
+    assert view["readiness"]["total_concepts"] == 8 and view["readiness"]["ready_to_read"] is False
 
 
 def test_the_paper_is_not_ready_while_the_reinstated_step_is_unstudied(client, session):
@@ -66,7 +66,7 @@ def test_the_paper_is_not_ready_while_the_reinstated_step_is_unstudied(client, s
     view = _view(client, session)
     assert view["readiness"]["ready_to_read"] is False and view["readiness"]["status"] == "Preparation Required"
     # Linear Algebra, studied, is planned again too: the struggling subject needs it (the root-cause rule), so 3 of the 5 steps are done, in the page and the plan file alike
-    assert _ticks(client, session) == (view["readiness"]["completed_concepts"], view["readiness"]["total_concepts"]) == (3, 5)
+    assert _ticks(client, session) == (view["readiness"]["completed_concepts"], view["readiness"]["total_concepts"]) == (3, 8)
     assert sum(item["completed"] for item in view["study_progress"]) == 3
     assert view["study_time"]["remaining_hours"] > 15
 

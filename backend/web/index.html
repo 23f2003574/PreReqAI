@@ -580,7 +580,7 @@ function renderPlan() {
     tick.type = "checkbox"; tick.checked = !!state.studied[s.concept]; tick.disabled = state.busy;
     tick.setAttribute("aria-label", "Studied " + s.concept);
     tick.addEventListener("change", function () { setStudied(s.concept, tick.checked); });
-    known.type = "button"; known.disabled = state.busy;
+    known.type = "button"; known.disabled = state.busy; if (/^Math: /.test(s.concept)) known.hidden = true;  // a mathematics skill is studied, not dropped from the plan
     known.addEventListener("click", function () { setKnown(s.concept, true); });
     if (r && safeUrl(r.url)) { cell = el("a", r.title); cell.href = r.url; cell.rel = "noopener noreferrer"; cell.target = "_blank"; }
     return [tick, s.step, s.concept, s.hours, cell, known];
@@ -620,6 +620,7 @@ function render(body) {
   state.studyTime = report.study_time || null; state.readiness = report.readiness || null;
   state.studied = {}; (report.study_progress || []).forEach(function (p) { if (p.completed) state.studied[p.concept] = true; });
   state.steps = (report.learning_plan || []).map(function (s) { return { step: s.step, concept: s.concept, hours: s.estimated_hours }; });
+  var planned = state.steps.length; (report.math_plan || []).forEach(function (m, i) { state.steps.push({ step: planned + i + 1, concept: m.concept, hours: m.estimated_hours }); });  // the mathematics steps are study steps too, ticked like the others
   state.links = {}; (report.learning_resources || []).forEach(function (r) { state.links[r.concept] = r; });
   state.known = (report.missing_prerequisites || []).filter(function (p) { return p.status === "known"; }).map(function (p) { return p.concept; });
   renderMeta();

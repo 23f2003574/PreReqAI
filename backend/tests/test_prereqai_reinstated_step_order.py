@@ -113,7 +113,7 @@ def _api_orders(api_client, session):
     plan = re.findall(r"^- \[[ x]\] (\d+)\. (.+?) \(~", api_client.get(f"/api/session/{session}/plan").text, re.MULTILINE)
     answer = api_client.post(f"/api/session/{session}/question", json={"question": "What should I study before reading this paper?"}).json()["responses"][0]["answer"]
     told = sorted((answer.find(name), name) for name in _ORDER if name in answer)
-    return [item["concept"] for item in view["study_progress"]], [name for _, name in plan], dict((name, int(n)) for n, name in plan), [name for _, name in told], view["next_resources"]
+    return [item["concept"] for item in view["study_progress"] if not item["concept"].startswith("Math: ")], [name for _, name in plan], dict((name, int(n)) for n, name in plan), [name for _, name in told], view["next_resources"]
 
 
 def test_the_planned_again_step_has_one_place_before_and_after_studying(api_client):

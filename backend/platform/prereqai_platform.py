@@ -571,6 +571,7 @@ class PreReqAIPlatform:
         planned = {_concept_key(item.concept): item.concept for item in session.paper.study_progress}
         again = {_concept_key(step["concept"]): step["concept"] for step in adaptive_plan.session_report(session).get("learning_plan", []) if step.get("reinstated")}
         own = {_concept_key(step.concept) for step in session.paper.learning_plan}
+        own |= {_concept_key(item.concept) for item in session.paper.study_progress if item.concept.startswith("Math: ")}  # a mathematics step stays a progress item when unmarked
         planned.update({key: name for key, name in again.items() if key not in planned})  # a known subject that assessed answers planned again is a step of the plan too (24 Dec 2026)
         from backend import math_plan
 
