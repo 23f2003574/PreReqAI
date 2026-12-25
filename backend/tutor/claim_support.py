@@ -672,6 +672,19 @@ def _bound_holds(bound, claimed, stated, decimals):
             "under": stated < claimed, "below": stated < claimed, "less than": stated < claimed, "at most": stated <= claimed}.get(bound, False)
 
 
+def _versioned_row(subject, label, rows, sentences):
+    """True when `subject` names the row label's unversioned family with a version and the label's size ("gpt-3 175b" for "GPT 175B"), the passages name that version outside the
+    table rows ("GPT-3"), and no row has the versioned name. Without that evidence the mapping is uncertain and nothing is matched."""
+    words = label.lower().split()
+    if len(words) != 2 or not re.fullmatch(r"[a-z]+", words[0]) or not re.fullmatch(r"(?:\d+x)?\d+(?:\.\d+)?[bmkt]", words[1]):
+        return False
+    hit = re.search(rf"(?<![\w-]){re.escape(words[0])}-?(\d+(?:\.\d+)?)\s+{re.escape(words[1])}(?![\w.])", subject)
+    if not hit or any(re.match(rf"{re.escape(words[0])}-?{re.escape(hit.group(1))}\s", other[1].lower()) for other in rows):
+        return False
+    return any(not _TABLE_ROW_SENTENCE.match(" ".join(str(s).split())) and re.search(rf"(?<![\w-]){re.escape(words[0])}-?{re.escape(hit.group(1))}(?![\w.])", str(s), re.IGNORECASE)
+               for s in sentences)
+
+
 def _table_cell_verdict(claim, sentences):
     """(verdict, reason) for "X scores V on H" against the table-row sentences of the passages (27 Dec 2026): the row named X and the column H decide. The cell's value supports the
     claim and another value contradicts it; a row with no column H, a model no row names, or a paired cell the claim names no condition of is insufficient evidence. None when the
@@ -685,6 +698,8 @@ def _table_cell_verdict(claim, sentences):
     if _is_proportion(match.group("value"), text[match.end("value"):]):  # "0.706 on MMLU" against a "70.6%" cell: one figure written two ways (25 Dec 2026)
         value = _percent_named(value, sentences)
     named = [row for row in rows if re.search(rf"(?<![\w.]){re.escape(row[1].lower())}(?![\w.])", subject)]
+    if not named:  # "GPT-3 175B" for the row "GPT 175B", when the passages name GPT-3 themselves and no row is "GPT-3 175B" (25 Dec 2026)
+        named = [row for row in rows if _versioned_row(subject, row[1], rows, sentences)]
     if not named:  # a table given the other way round, a benchmark per row and a model per column (Mixtral's Table 3) (28 Dec 2026)
         turned = [(row[0], column, {header: values}) for row in rows if re.sub(r"\s*\([^)]*\)", "", row[1]).strip().lower() == header
                   for column, values in row[2].items() if re.search(rf"(?<![\w.]){re.escape(column)}(?![\w.])", subject)]

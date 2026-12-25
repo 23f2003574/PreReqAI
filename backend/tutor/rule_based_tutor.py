@@ -610,9 +610,26 @@ class RuleBasedTutor(BaseTutor):
             after = asked.split(f" {prefix} ", 1)[1].split()[:1] if f" {prefix} " in asked else []
             return bool(after) and bool(_MODEL_SIZE.match(after[0])) and after[0] != (label[len(prefix):].split() or [""])[0]
 
+        def _other_version(prefix, label):
+            """True when the question names `prefix` followed by a version number ("LLaMA 2") that differs from the one the label has after it ("LLaMA 1 33B") (25 Dec 2026)."""
+            after = asked.split(f" {prefix} ", 1)[1].split()[:1] if f" {prefix} " in asked else []
+            own = label[len(prefix):].split()[:1]
+            return bool(after and own) and bool(re.fullmatch(r"\d+(?:\.\d+)?", after[0])) and bool(re.fullmatch(r"\d+(?:\.\d+)?", own[0])) and after[0] != own[0]
+
+        def versioned(label, labels):
+            """True when the question names the label's unversioned family with a version and the same size ("GPT-3 175B" for the row "GPT 175B"), the paper itself names that
+            version of the family ("GPT-3"), and no row of the table has the versioned name: the paper's own table shortens the family name (25 Dec 2026)."""
+            words = key(label).split()
+            if len(words) != 2 or not _MODEL_SIZE.match(words[1]) or not re.fullmatch(r"[a-z]+", words[0]):
+                return False
+            hit = re.search(rf" {re.escape(words[0])}(\d+(?:\.\d+)?) {re.escape(words[1])} ", asked)
+            if not hit or any(key(other).startswith(f"{words[0]}{hit.group(1)} ") for other in labels):
+                return False
+            return _names_version(paper, words[0], hit.group(1))
+
         def named(label, labels):
             """The row label as the question names it: whole, or by a family name that begins exactly one label of the table ("Mixtral" -> "Mixtral 8x7B"); None otherwise."""
-            if f" {key(label)} " in asked:
+            if f" {key(label)} " in asked or versioned(label, labels):
                 return True
             words = key(label).split()
             prefixes = [" ".join(words[:n]) for n in range(len(words) - 1, 0, -1)]
@@ -632,6 +649,7 @@ class RuleBasedTutor(BaseTutor):
             if not key(label) or not named(label, labels):
                 continue
             values = cells[1:] if len(cells) == len(headers) + 1 else cells
+            values = [_DELTA_AFTER.sub("", str(v)) for v in values]  # "46.9 (+31.3)": a condition row's figure printed with its gain over the row above (25 Dec 2026)
             for header, value in zip(headers, values):
                 if _GENERIC_HEADER.match(key(header)) or key(value) == key(label) or _BARE_SIZE.match(str(value).strip()):
                     continue  # the row-label column ("Model") or the model's size ("13B") is not a result (27 Dec 2026)
@@ -717,7 +735,7 @@ class RuleBasedTutor(BaseTutor):
                 asked_name = next(f"{p} {asked.split(f' {p} ', 1)[1].split()[0]}" for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and r["row_label"] in sized and _other_size(p, key(r["row_label"])))
                 return f"The paper's tables have no row for {asked_name} (they have {', '.join(sized)}), so I will not give another model's figure for it."
             ambiguous = sorted({r["row_label"] for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and len(p) > 2
-                                and f" {p} " in asked and any(f" {key(h)} " in asked for h in r.get("headers") or [] if key(h) and not _GENERIC_HEADER.match(key(h)))})
+                                and f" {p} " in asked and not _other_version(p, key(r.get("row_label", ""))) and any(f" {key(h)} " in asked for h in r.get("headers") or [] if key(h) and not _GENERIC_HEADER.match(key(h)))})
             if len(ambiguous) > 1 and not any(f" {key(a)} " in asked for a in ambiguous):
                 return f"The paper's tables have several rows that match: {', '.join(ambiguous)}. Which one do you mean?"
             return ""
@@ -853,15 +871,17 @@ class RuleBasedTutor(BaseTutor):
         """The change a prompting condition makes to one model's figure on one benchmark, from a cell that gives the figure under both conditions ("GSM8K (standard / CoT): 17.9 56.9")
         or from the model's condition rows ("PaLM 540B (standard)", "PaLM 540B (chain of thought)"); both cells are cited. Without both figures in one table the answer says so."""
         cells: dict = {}
+        paired: set = set()  # one cell that holds both figures is the most direct evidence of the change
         for _, row, header, value in sorted(found, key=lambda item: item[0]):
             base = re.sub(r"\s*\((?:standard|chain of thought|\+ ext\. calc)\)$", "", row["row_label"]).strip()
             spot = cells.setdefault((row.get("table"), base, re.sub(r"\s*\([^)]*\)$", "", header).strip()), {})
             pairs = (row.get("values") or {}).get(header) or []
             if pairs:
                 spot.update({condition: (number, row) for condition, number in pairs})
+                paired.add((row.get("table"), base, re.sub(r"\s*\([^)]*\)$", "", header).strip()))
             elif (own := re.search(r"\((standard|chain of thought|\+ ext\. calc)\)$", row["row_label"])) and _cell_number(value) is not None:
                 spot[{"chain of thought": "CoT"}.get(own.group(1), own.group(1))] = (value, row)
-        for (table, base, column), conditions in cells.items():
+        for (table, base, column), conditions in sorted(cells.items(), key=lambda item: item[0] not in paired):
             if len(conditions) < 2:
                 continue
             targets = [c for c in conditions if _qualifier_words(c) & wanted and c != "standard"] if wanted else [c for c in conditions if c != "standard"]
@@ -1375,6 +1395,15 @@ def _qualifier_words(text):
 def _plain(label):
     """A table label without its parenthesised note: "MMLU (MCQ in 57 subjects)" -> "MMLU"."""
     return re.sub(r"\s*\([^)]*\)", "", str(label)).strip()
+
+
+_DELTA_AFTER = re.compile(r"\s*\([+\-−–]\d+(?:\.\d+)?\)$")
+
+
+def _names_version(paper, family, version):
+    """Whether the paper's text names `family` with `version` ("GPT-3", "GPT 3"): the evidence that its table's "GPT" rows are that model."""
+    text = " ".join(str(getattr(page, "text", "")) for page in getattr(paper, "pages", None) or [])
+    return bool(re.search(rf"(?<![\w-]){re.escape(family)}[-\s]?{re.escape(version)}(?![\w.])", text, re.IGNORECASE))
 
 
 def _flat_text(text):
