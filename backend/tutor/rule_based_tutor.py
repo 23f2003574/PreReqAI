@@ -601,7 +601,7 @@ class RuleBasedTutor(BaseTutor):
             return RuleBasedTutor._table_superlative_answer(paper, question, superlative, asked, key)
         rows = retrieval.table_search(paper, question, limit=8)
         comparing = bool(_TABLE_COMPARISON.search(question) or _TABLE_DIFFERENCE.search(question))
-        if comparing or _TABLE_LOOSE.search(question) or _TABLE_DELTA.search(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
+        if comparing or _TABLE_LOOSE.search(question) or _delta_asked(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
             from backend.evidence import table_row_passages, verify_table_row
 
             seen = {row["passage_id"] for row in rows}
@@ -720,7 +720,7 @@ class RuleBasedTutor(BaseTutor):
             found.sort(key=lambda item: (len(missing(item)), unasked(item), item[0]))
             between_models = bool(_TABLE_DIFFERENCE.search(question)) and not (_qualifier_words(question) & {"cot", "standard", "extcalc"})  # "How many points lower is Mistral 7B than Mixtral?": two models, not two conditions (29 Dec 2026)
             compared = _conditions_named(question) if comparing else []  # "Is chain of thought better than standard for PaLM 540B on GSM8K?": two conditions of one figure (29 Dec 2026)
-            if (_TABLE_DELTA.search(question) and not between_models) or len(compared) >= 2:  # "How much does chain of thought improve PaLM 540B on GSM8K?": the change between two conditions of one figure (25 Dec 2026)
+            if (_delta_asked(question) and not between_models) or len(compared) >= 2:  # "How much does chain of thought improve PaLM 540B on GSM8K?": the change between two conditions of one figure (25 Dec 2026)
                 pool = list(found)
                 for r in every:  # each condition's figure, in whichever table the search did not return
                     cells_of = r.get("cells") or []
@@ -731,7 +731,7 @@ class RuleBasedTutor(BaseTutor):
                             pool.append((0, r, header, value))
                 if len(compared) >= 2:
                     return RuleBasedTutor._table_condition_comparison(pool, compared, question)
-                return RuleBasedTutor._table_delta_answer(pool, wanted)
+                return RuleBasedTutor._table_delta_answer(pool, wanted, question)
             if missing(found[0]):
                 row, header = found[0][1], found[0][2]
                 bare_header = re.sub(r"\s*\([^)]*\)", "", header).strip()
@@ -925,25 +925,41 @@ class RuleBasedTutor(BaseTutor):
         return (f"The paper's tables do not give {_plain(model)}'s {_plain(column)} under both {spoken[first]} and {spoken[second]}, so I cannot compare the two conditions.")
 
     @staticmethod
-    def _table_delta_answer(found, wanted):
+    def _table_delta_answer(found, wanted, question=""):
         """The change a prompting condition makes to one model's figure on one benchmark, from a cell that gives the figure under both conditions ("GSM8K (standard / CoT): 17.9 56.9")
         or from the model's condition rows ("PaLM 540B (standard)", "PaLM 540B (chain of thought)"); both cells are cited. Without both figures in one table the answer says so."""
         cells, paired = _condition_cells(found)
-        for (table, base, column), conditions in sorted(cells.items(), key=lambda item: item[0] not in paired):
+        for (table, base_model, column), conditions in sorted(cells.items(), key=lambda item: item[0] not in paired):
             if len(conditions) < 2:
                 continue
-            targets = [c for c in conditions if _qualifier_words(c) & wanted and c != "standard"] if wanted else [c for c in conditions if c != "standard"]
-            if len(targets) != 1 or "standard" not in conditions:
-                continue
-            (before, first), (after, second) = conditions["standard"], conditions[targets[0]]
+            named_conditions = _conditions_named(question)
+            if named_conditions:  # "How much does an external calculator add to chain of thought?": the change to the first condition named, from the second (29 Dec 2026)
+                target = named_conditions[0]
+                if len(named_conditions) > 1:
+                    base = named_conditions[1]
+                elif (explicit := _baseline_named(question)) is not None:
+                    base = explicit
+                else:  # an external calculator is added to chain of thought; chain of thought is measured from standard prompting
+                    base = "CoT" if target == "+ ext. calc" and "CoT" in conditions else "standard"
+                if target == base or target not in conditions or base not in conditions:
+                    continue
+                (before, first), (after, second) = conditions[base], conditions[target]
+                targets = [target]
+            else:
+                targets = [c for c in conditions if _qualifier_words(c) & wanted and c != "standard"] if wanted else [c for c in conditions if c != "standard"]
+                base = "standard"
+                if len(targets) != 1 or "standard" not in conditions:
+                    continue
+                (before, first), (after, second) = conditions["standard"], conditions[targets[0]]
             places = max(len(str(n).split(".")[1]) if "." in str(n) else 0 for n in (before, after))
             change = float(after) - float(before)
             for row in {id(r): r for r in (first, second)}.values():
                 _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
             pages = sorted({str(r.get("page_number")) for r in (first, second)})
             way = "raises" if change > 0 else "lowers" if change < 0 else "leaves unchanged"
-            named = {"CoT": "Chain of thought", "+ ext. calc": "An external calculator"}.get(targets[0], targets[0])
-            return (f"{named} {way} {_plain(base)}'s {_plain(column)} from {before} (standard) to {after} ({targets[0]}): {change:+.{places}f} "
+            named = {"CoT": "Chain of thought", "+ ext. calc": "An external calculator", "standard": "Standard prompting"}.get(targets[0], targets[0])
+            model = re.sub(r"\s+[-–]$", "", base_model)
+            return (f"{named} {way} {_plain(model)}'s {_plain(column)} from {before} ({base}) to {after} ({targets[0]}): {change:+.{places}f} "
                     f"(Table {table}, page {', '.join(pages)}).")
         row, header = found[0][1], found[0][2]
         model, column = re.sub(r"\s*\([^)]*\)$", "", row["row_label"]), re.sub(r"\s*\([^)]*\)$", "", header)
@@ -1421,7 +1437,7 @@ _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe
 _MODEL_SIZE = re.compile(r"^(?:\d+(?:\.\d+)?[bmkt]|\d+x\d+(?:\.\d+)?[bmkt]|v\d+(?:\.\d+)?)$")
 _TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperform(?:s|ed)?|beats?|ahead\s+of|behind|surpass(?:es|ed)?|exceeds?|exceeded)\b", re.IGNORECASE)
 _TABLE_SUPERLATIVE = re.compile(r"\bwhich\b(?:(?!\bor\b).)*?\b(?:(?P<best>best|highest|top)|(?P<worst>worst|lowest)|benefits?\s+(?:the\s+)?(?P<most>most|least)\b)", re.IGNORECASE)
-_TABLE_DIFFERENCE = re.compile(r"\bhow\s+(?:many|much)\b[^?]*\b(?:higher|lower|better|worse|more|less|ahead|behind|beats?|outperform(?:s|ed)?|surpass(?:es|ed)?|exceeds?)\b|\bby\s+how\s+(?:many|much)\b|\bdifference\b|\bgap\b", re.IGNORECASE)
+_TABLE_DIFFERENCE = re.compile(r"\bhow\s+(?:many|much)\b[^?]*\b(?:higher|lower|better|worse|ahead|behind|beats?|outperform(?:s|ed)?|surpass(?:es|ed)?|exceeds?)\b|\bby\s+how\s+(?:many|much)\b|\bdifference\b|\bgap\b", re.IGNORECASE)
 
 
 def _shown_figure(number):
@@ -1485,14 +1501,31 @@ def _conditions_named(question):
     return [name for _, name in sorted(hits)]
 
 
+_BASELINE = re.compile(r"\b(?:over|than|versus|vs\.?|from|relative\s+to|compared\s+(?:to|with)|to|beyond)\s+(?:the\s+)?(?P<name>chain[\s-]+of[\s-]+thought|cot|standard(?:\s+prompting)?)\b", re.IGNORECASE)
+
+
+def _baseline_named(question):
+    """The condition a question measures a change from ("... add over standard prompting", "... add to chain of thought"), else None (29 Dec 2026)."""
+    found = _BASELINE.search(question)
+    if not found:
+        return None
+    return "standard" if found.group("name").lower().startswith("standard") else "CoT"
+
+
 _TABLE_LOOSE = re.compile(r"\bhow\s+(?:does|do|did)\b.+\b(?:do|perform|fare)\b.*\bon\b|\bwhat\s+(?:does|do|did)\b.+\bscore\b", re.IGNORECASE)
 
 
 _QUALIFIER_STOP = frozenset("""the a an of on in at for with to by and or what does do did is are was score scores scored how which who model models paper table tables value result results get gets
 got using use uses used than versus vs between compared higher lower better worse best worst much many
 improve improves improved increase increases increased raise raises raised boost boosts boosted help helps helped change changes changed hurt hurts lower lowers lowered
-reduce reduces reduced drop drops dropped beat beats beaten ahead behind outperform outperforms outperformed surpass surpasses surpassed exceed exceeds exceeded point points percentage""".split())
+reduce reduces reduced drop drops dropped add adds added gain gains over beat beats beaten ahead behind outperform outperforms outperformed surpass surpasses surpassed exceed exceeds exceeded point points percentage""".split())
 _TABLE_DELTA = re.compile(r"\b(?:how\s+much|by\s+how\s+much|how\s+many\s+points)\b.*\b(?:improve|increase|raise|boost|help|change|hurt|lower|reduce|drop)(?:s|d|ed)?\b", re.IGNORECASE)
+def _delta_asked(question):
+    """Whether the question asks how much a prompting condition changes a figure: "How much does chain of thought improve ...?", and "How much does an external calculator add to ...?" (29 Dec 2026)."""
+    return bool(_TABLE_DELTA.search(question) or (_TABLE_ADD.search(question) and _conditions_named(question)))
+
+
+_TABLE_ADD = re.compile(r"\b(?:how\s+(?:much|many\s+points)|what)\b.*\b(?:add|adds|added|gain|gains)\b", re.IGNORECASE)  # only a delta question when it names a prompting condition
 
 
 def _qualifier_words(text):
