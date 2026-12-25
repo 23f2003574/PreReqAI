@@ -1728,25 +1728,68 @@ def _performance_comparison(sentence):
     return (found[0], found[1], "outperform", found[3]) if found and found[2] == "good" else found
 
 
+_CLAUSE_BREAK = re.compile(r"\s*(?:;|,?\s+but\s+|,?\s+while\s+|,?\s+whereas\s+|,?\s+although\s+|,\s+and\s+)\s*", re.IGNORECASE)
+_COMPARISON_SCOPE = re.compile(r"\b(?:on|for|in|at)\s+(?:the\s+)?(?P<scope>[A-Za-z0-9][\w.\-]*(?:\s+[A-Z0-9][\w.\-]*)?)", re.IGNORECASE)
+
+
+def _scoped_comparisons(sentence):
+    """[(left, right, kind, sign, scope)] for every comparison of the sentence, one per clause, with the benchmark or setting it is made on ("on MMLU") (28 Dec 2026): "A outperforms
+    B on code but underperforms it on MMLU" makes two, a clause with no subject taking the one before it and "it" or "them" the thing compared before."""
+    found: list = []
+    subject, compared = "", ""
+    for clause in _CLAUSE_BREAK.split(" ".join(str(sentence).split()).rstrip(".")):
+        if not clause:
+            continue
+        verb = _BEATS.search(clause) or _COMPARATIVE.search(clause)
+        if verb and not clause[:verb.start()].strip() and subject:
+            clause = f"{subject} {clause}"  # "... but underperforms it on MMLU": the subject is the first clause's
+        if compared:
+            clause = re.sub(r"\b(?:it|them)\b", compared, clause)
+        comparison = _performance_comparison(clause)
+        if not comparison:
+            continue
+        verb = _BEATS.search(clause) or _COMPARATIVE.search(clause)
+        subject = clause[:verb.start()].strip() if verb else subject
+        after = clause[verb.end():] if verb else clause
+        compared = _ARG_END.split(" " + re.sub(r"^\s*than\b", "", after.strip()) + " ", maxsplit=1)[0].strip() or compared
+        scope = frozenset(w.lower() for m in _COMPARISON_SCOPE.finditer(after) for w in re.findall(r"[A-Za-z0-9][\w.\-]*", m.group("scope")))
+        found.append((*comparison, scope))
+    return found
+
+
+def _comparison_pairs(claim, best):
+    """[(claim's comparison, passage's comparison)] that speak of the same scope: a scoped claim ("on MMLU") is read against the passage's comparison on that scope, else against an
+    unscoped one; a comparison on another scope is never its evidence (28 Dec 2026)."""
+    mine, theirs = _scoped_comparisons(claim), _scoped_comparisons(best)
+    pairs = []
+    for m in mine:
+        scoped = [t for t in theirs if m[4] and t[4] and m[4] <= t[4]]
+        pairs += [(m[:4], t[:4]) for t in (scoped or [t for t in theirs if not t[4] or not m[4]])]
+    return pairs
+
+
 def _same_comparison(claim, best):
     """True when claim and passage sentence compare the same two things the same way, the claim in "better/worse than" or outperform-verb wording: the comparison words then need not
     be repeated for the claim to be covered."""
-    mine, theirs = _performance_comparison(claim), _performance_comparison(best)
-    if not mine or not theirs or mine[2] != "outperform" or theirs[2] != "outperform" or _same_argument(mine[0], mine[1]):
-        return False
-    return (_same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1])) or (_same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0]))
+    for mine, theirs in _comparison_pairs(claim, best):
+        if mine[2] != "outperform" or theirs[2] != "outperform" or _same_argument(mine[0], mine[1]):
+            continue
+        if (_same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1])) or (_same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0])):
+            return True
+    return False
 
 
 def _comparison_reversal(claim, best):
-    """"A is more X than B" against "B is more X than A" (or "A is less X than B" against "A is more X than B"): a description of the clash, or ""."""
-    mine, theirs = _performance_comparison(claim), _performance_comparison(best)
-    if not mine or not theirs or mine[2] != theirs[2]:
-        return ""
-    (a, b, kind, sign), (c, d, _, other) = mine, theirs
-    if _same_argument(a, c) and _same_argument(b, d) and not _same_argument(a, b):
-        return "" if sign == other else f"the direction of the comparison ({kind})"
-    if _same_argument(a, d) and _same_argument(b, c) and not _same_argument(a, b):
-        return "" if sign != other else f"the two sides of the comparison ({kind}: {' '.join(sorted(a))} and {' '.join(sorted(b))})"
+    """"A is more X than B" against "B is more X than A" (or "A is less X than B" against "A is more X than B"): a description of the clash, or "". Only a passage comparison on the
+    claim's own scope is weighed (28 Dec 2026)."""
+    for mine, theirs in _comparison_pairs(claim, best):
+        if mine[2] != theirs[2]:
+            continue
+        (a, b, kind, sign), (c, d, _, other) = mine, theirs
+        if _same_argument(a, c) and _same_argument(b, d) and not _same_argument(a, b):
+            return "" if sign == other else f"the direction of the comparison ({kind})"
+        if _same_argument(a, d) and _same_argument(b, c) and not _same_argument(a, b):
+            return "" if sign != other else f"the two sides of the comparison ({kind}: {' '.join(sorted(a))} and {' '.join(sorted(b))})"
     return ""
 
 
