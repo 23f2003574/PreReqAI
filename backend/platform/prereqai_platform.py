@@ -146,7 +146,8 @@ def _confidence_warning(paper) -> list:
 def _ocr_warning(paper) -> list:
     """Pages whose text came from OCR (recognition errors are possible) and scanned pages that could not be read at all."""
     pages = paper.pages or []
-    used = [p.page_number for p in pages if getattr(p, "ocr", False)]
+    used = [p.page_number for p in pages if getattr(p, "ocr", False) and not getattr(p, "ocr_regions", 0)]
+    partly = [p.page_number for p in pages if getattr(p, "ocr", False) and getattr(p, "ocr_regions", 0)]
     stopped = [p for p in pages if getattr(p, "ocr_stopped", False)]
     failed = [(p.page_number, p.ocr_error) for p in pages if getattr(p, "ocr_error", "") and not getattr(p, "ocr_stopped", False)]
     notes = []
@@ -155,7 +156,9 @@ def _ocr_warning(paper) -> list:
                      "recognised and are missing; the pages read before the limit are included. Raise the time limit (or analyse a smaller scan) for the whole paper.")
     if used:
         notes.append(f"Pages {_page_list(used)} are scans; their text was recognised by OCR, so words may be misread and some concepts missed or wrongly detected.")
-    turned = [(p.page_number, p.ocr_rotation) for p in pages if getattr(p, "ocr_rotation", 0)]
+    if partly:
+        notes.append(f"Pages {_page_list(partly)} have a readable text layer and an image with text; only the image's text was recognised by OCR, so words from the image may be misread.")
+    turned = [(p.page_number, p.ocr_rotation) for p in pages if getattr(p, "ocr_rotation", 0) and not getattr(p, "ocr_regions", 0)]
     if turned:
         notes.append("Scanned pages " + _page_list(f"{n} (turned {d} degrees)" for n, d in turned) + " were upside down or sideways; they were rotated before recognition.")
     for page in pages:

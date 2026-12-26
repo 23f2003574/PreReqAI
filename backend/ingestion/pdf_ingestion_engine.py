@@ -700,6 +700,12 @@ def _merge_regions(page, text, recovered):
     return merged if merged.strip() else text
 
 
+def _reads_as_passage(recognised) -> bool:
+    """Whether a region's text runs in lines of prose. A plot's tick labels, legend and misread markers sit one or two words to a line."""
+    lines = [len(re.findall(r"[A-Za-z]{2,}", line)) for line in recognised.splitlines()]
+    return sum(count for count in lines if count >= 4) >= 0.5 * max(1, sum(lines))
+
+
 def _read_regions(page, page_number, text, region_ocr, stop, rotated_ocr=None):
     """A text page whose scanned image regions are recognised and merged into its text (see scanned_regions), or None when it has none. A
     region whose recognised text is mostly already in the page, or is too short to be a passage, adds nothing. An exhausted budget
@@ -724,7 +730,7 @@ def _read_regions(page, page_number, text, region_ocr, stop, rotated_ocr=None):
             warnings.append(f"a scanned image region on this page was too noisy to trust (quality {quality:.2f}) and was left out")
             continue
         words = _words(recognised)
-        if sum(c.isalpha() for c in recognised) >= MIN_REGION_LETTERS and words and len(words & known) < 0.6 * len(words):
+        if sum(c.isalpha() for c in recognised) >= MIN_REGION_LETTERS and _reads_as_passage(recognised) and words and len(words & known) < 0.6 * len(words):
             recovered.append((box, recognised))
             rotation = rotation or turned
             known |= words
