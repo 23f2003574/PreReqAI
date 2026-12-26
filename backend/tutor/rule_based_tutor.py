@@ -601,7 +601,7 @@ class RuleBasedTutor(BaseTutor):
             return RuleBasedTutor._table_superlative_answer(paper, question, superlative, asked, key)
         rows = retrieval.table_search(paper, question, limit=8)
         comparing = bool(_TABLE_COMPARISON.search(question) or _TABLE_DIFFERENCE.search(question))
-        if comparing or _TABLE_LOOSE.search(question) or _delta_asked(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
+        if comparing or _TABLE_LOOSE.search(question) or _delta_asked(question) or _conditions_named(question) or not rows:  # "How does X do on Y?", "Which scores higher ...?": every verified row of the paper's tables, not only the search's (27 Dec 2026)
             from backend.evidence import table_row_passages, verify_table_row
 
             seen = {row["passage_id"] for row in rows}
@@ -657,21 +657,30 @@ class RuleBasedTutor(BaseTutor):
         found: list = []
         wanted: set = set()
         setting_note = ""
-        for row in rows:
-            label, headers, cells = row.get("row_label") or "", row.get("headers") or [], row.get("cells") or []
-            if len(cells) != len(headers) + 1 and len(cells) != len(headers):
-                continue
-            labels = [r.get("row_label") or "" for r in rows if r.get("table") == row.get("table")]
-            if not key(label) or not named(label, labels):
-                continue
-            values = cells[1:] if len(cells) == len(headers) + 1 else cells
-            values = [_DELTA_AFTER.sub("", str(v)) for v in values]  # "46.9 (+31.3)": a condition row's figure printed with its gain over the row above (25 Dec 2026)
-            for header, value in zip(headers, values):
-                if _GENERIC_HEADER.match(key(header)) or key(value) == key(label) or _BARE_SIZE.match(str(value).strip()):
-                    continue  # the row-label column ("Model") or the model's size ("13B") is not a result (27 Dec 2026)
-                if key(header) and (f" {key(header)} " in asked or (comparing and re.search(r"\d", key(header)) and named(header, [h for h in headers if key(h)]) and _family_follows(asked, key(header)) and len(cells) == len(headers) + 1 and header not in label))\
-                        and key(header) != key(label) and re.search(r"\d", str(value)):  # a model per column (Mixtral's Table 3) is named by its family too: "Mixtral" is the column "Mixtral 8x7B" (29 Dec 2026)
-                    found.append((-len(key(label)) - len(key(header)), row, header, value))
+        def condition_only(row):  # "Standard prompting" (Table 6's ablation row) is a setting, not a model (26 Dec 2026)
+            words = _qualifier_words(row.get("row_label") or "")
+            return bool(words) and words <= {"standard", "cot", "extcalc"}
+
+        plain_rows = [r for r in rows if not condition_only(r)]
+        model_asked = any(len(first) > 2 and f" {first} " in asked for first in {key(r.get("row_label") or "").split()[0] for r in plain_rows if key(r.get("row_label") or "")})
+        for batch in (plain_rows, [] if model_asked else [r for r in rows if condition_only(r)]):  # a row naming only a setting is read last, and not when the question names a model
+            if found:
+                break
+            for row in batch:
+                label, headers, cells = row.get("row_label") or "", row.get("headers") or [], row.get("cells") or []
+                if len(cells) != len(headers) + 1 and len(cells) != len(headers):
+                    continue
+                labels = [r.get("row_label") or "" for r in rows if r.get("table") == row.get("table")]
+                if not key(label) or not named(label, labels):
+                    continue
+                values = cells[1:] if len(cells) == len(headers) + 1 else cells
+                values = [_DELTA_AFTER.sub("", str(v)) for v in values]  # "46.9 (+31.3)": a condition row's figure printed with its gain over the row above (25 Dec 2026)
+                for header, value in zip(headers, values):
+                    if _GENERIC_HEADER.match(key(header)) or key(value) == key(label) or _BARE_SIZE.match(str(value).strip()):
+                        continue  # the row-label column ("Model") or the model's size ("13B") is not a result (27 Dec 2026)
+                    if key(header) and (f" {key(header)} " in asked or (comparing and re.search(r"\d", key(header)) and named(header, [h for h in headers if key(h)]) and _family_follows(asked, key(header)) and len(cells) == len(headers) + 1 and header not in label))\
+                            and key(header) != key(label) and re.search(r"\d", str(value)):  # a model per column (Mixtral's Table 3) is named by its family too: "Mixtral" is the column "Mixtral 8x7B" (29 Dec 2026)
+                        found.append((-len(key(label)) - len(key(header)), row, header, value))
         if found:  # "French Arc-c", "with an external calculator": a word of the question that names a table's group, condition or sub-column must be in the figure's own (28 Dec 2026)
             from backend.evidence import table_row_passages, verify_table_row
 
@@ -757,7 +766,7 @@ class RuleBasedTutor(BaseTutor):
                 asked_name = next(f"{p} {asked.split(f' {p} ', 1)[1].split()[0]}" for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and r["row_label"] in sized and _other_size(p, key(r["row_label"])))
                 return f"The paper's tables have no row for {asked_name} (they have {', '.join(sized)}), so I will not give another model's figure for it."
             ambiguous = sorted({r["row_label"] for r in rows for n in range(1, 4) if (p := " ".join(key(r.get("row_label", "")).split()[:n])) and len(p) > 2
-                                and f" {p} " in asked and not _other_version(p, key(r.get("row_label", ""))) and any(f" {key(h)} " in asked for h in r.get("headers") or [] if key(h) and not _GENERIC_HEADER.match(key(h)))})
+                                and f" {p} " in asked and not _other_version(p, key(r.get("row_label", ""))) and not condition_only(r) and any(f" {key(h)} " in asked for h in r.get("headers") or [] if key(h) and not _GENERIC_HEADER.match(key(h)))})
             asked_conditions = _conditions_named(question)
             if asked_conditions and len(ambiguous) > 1 and not any(f" {key(a)} " in asked for a in ambiguous):  # "GPT-3 with chain of thought": the rows of other conditions are not candidates (29 Dec 2026)
                 def own_condition(label):
@@ -879,6 +888,11 @@ class RuleBasedTutor(BaseTutor):
                 for setting, number, shown in found:
                     by_table.setdefault((row.get("table"), column), {}).setdefault(model, {})[setting] = (number, row, shown)
         if not by_table:
+            if superlative.group("most") and asked_settings:  # "Which model benefits most from chain of thought?": the answer differs by benchmark, so ask which (26 Dec 2026)
+                shown = sorted({re.sub(r"\s*\([^)]*\)$", "", h).strip() for r in every for h, pairs in (r.get("values") or {}).items()
+                                if {"standard", "CoT"} <= {c for c, _ in pairs} and key(h) and not _GENERIC_HEADER.match(key(h)) and not re.search(r"[(:]|\s\d+$", h)})
+                if shown:
+                    return f"The answer differs by benchmark, so name one: the paper's tables compare standard prompting with chain of thought on {', '.join(shown)}. For example: \"Which model benefits most from chain of thought on {shown[0]}?\""
             return ""
         if asked_settings:  # "with an external calculator": the tables that report that setting, not only the table with the most models (29 Dec 2026)
             reporting = {k: v for k, v in by_table.items() if sum(any(setting in asked_settings for setting in values) for values in v.values()) >= 2}
