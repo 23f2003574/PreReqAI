@@ -887,6 +887,15 @@ class RuleBasedTutor(BaseTutor):
                     found = [(setting, float(_cell_number(value) or 0), str(value).strip())]
                 for setting, number, shown in found:
                     by_table.setdefault((row.get("table"), column), {}).setdefault(model, {})[setting] = (number, row, shown)
+        if not by_table and not superlative.group("most"):  # a table with a benchmark per row and a model per column (a "WHAS" row, "RSF" and "DeepSurv" columns): the models are the headers (26 Dec 2026)
+            for row in every:
+                label = re.sub(r"\s*\([^)]*\)$", "", row.get("row_label") or "").strip()
+                cells, headers = row.get("cells") or [], row.get("headers") or []
+                if not key(label) or f" {key(label)} " not in asked or len(cells) not in (len(headers), len(headers) + 1) or _GENERIC_HEADER.match(key(label)):
+                    continue
+                for header, value in zip(headers[1:] if len(cells) == len(headers) else headers, cells[1:]):
+                    if key(header) and not _GENERIC_HEADER.match(key(header)) and _cell_number(value) is not None:
+                        by_table.setdefault((row.get("table"), label), {}).setdefault(header, {})[""] = (float(_cell_number(value) or 0), row, str(value).strip())
         if not by_table:
             if superlative.group("most") and asked_settings:  # "Which model benefits most from chain of thought?": the answer differs by benchmark, so ask which (26 Dec 2026)
                 benchmarks = sorted({re.sub(r"\s*\([^)]*\)$", "", h).strip() for r in every for h, pairs in (r.get("values") or {}).items()
@@ -919,6 +928,10 @@ class RuleBasedTutor(BaseTutor):
             verb = "gain" if top > 0 else "change"
             return f"{who} {'benefit' if len(winners) > 1 else 'benefits'} {superlative.group('most').lower()} from {target} on {_plain(column)} in Table {table} (page {page}): {told}, the {'largest' if pick is max else 'smallest'} {verb} among the {len(changes)} models it lists."
         pick = max if superlative.group("best") else min
+        sample = next(iter(next(iter(models.values())).values()))[1].get("sentence") or ""
+        flipped = False
+        if not re.search(r"\b(?:highest|lowest)\b", question, re.IGNORECASE) and (_LOWER_METRIC.search(column) or _LOWER_PHRASE.search(sample)):
+            pick, flipped = (min if pick is max else max), True  # "best" on an error, loss or "lower is better" column is the smallest figure (26 Dec 2026)
         groups: dict = {}
         for m, values in models.items():
             for setting, (number, row, shown) in values.items():
@@ -935,7 +948,7 @@ class RuleBasedTutor(BaseTutor):
                 _cite(row["passage_id"], row["sentence"], row.get("page_number"), row.get("section", ""), table=row.get("table"))
             who = " and ".join(_plain(m) for m, _ in winners)
             where = f" with {setting}" if setting else ""
-            sentences.append(f"{who} {'are tied' if len(winners) > 1 else 'is'} {'highest' if pick is max else 'lowest'} on {_plain(column)}{where} in Table {table} (page {page}), "
+            sentences.append(f"{who} {'are tied' if len(winners) > 1 else 'is'} {'highest' if pick is max else 'lowest'}{(' (' + ('best' if superlative.group('best') else 'worst') + ', as lower is better here)') if flipped else ''} on {_plain(column)}{where} in Table {table} (page {page}), "
                              f"at {shown}, among the {len(listed)} models it lists.")
         return " ".join(sentences)
 
@@ -1485,6 +1498,8 @@ _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe
                                       + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
 _MODEL_SIZE = re.compile(r"^(?:\d+(?:\.\d+)?[bmkt]|\d+x\d+(?:\.\d+)?[bmkt]|v\d+(?:\.\d+)?)$")
 _TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperform(?:s|ed)?|beats?|ahead\s+of|behind|surpass(?:es|ed)?|exceeds?|exceeded)\b", re.IGNORECASE)
+_LOWER_PHRASE = re.compile(r"lower\s+(?:is|are)\s+better|\u2193", re.IGNORECASE)  # a caption that says the smallest figure wins
+_LOWER_METRIC = re.compile(r"\b(?:error|loss|perplexity|ppl|fid|rmse|mae|mse|wer|cer|latency|time\s+per|runtime|cost)\b", re.IGNORECASE)  # a column that measures something smaller is better for
 _TABLE_SUPERLATIVE = re.compile(r"\bwhich\b(?:(?!\bor\b).)*?\b(?:(?P<best>best|highest|top)|(?P<worst>worst|lowest)|benefits?\s+(?:the\s+)?(?P<most>most|least)\b)", re.IGNORECASE)
 _TABLE_DIFFERENCE = re.compile(r"\bhow\s+(?:many|much)\b[^?]*\b(?:higher|lower|better|worse|ahead|behind|beats?|outperform(?:s|ed)?|surpass(?:es|ed)?|exceeds?)\b|\bby\s+how\s+(?:many|much)\b|\bdifference\b|\bgap\b", re.IGNORECASE)
 
