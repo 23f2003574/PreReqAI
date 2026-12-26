@@ -889,10 +889,10 @@ class RuleBasedTutor(BaseTutor):
                     by_table.setdefault((row.get("table"), column), {}).setdefault(model, {})[setting] = (number, row, shown)
         if not by_table:
             if superlative.group("most") and asked_settings:  # "Which model benefits most from chain of thought?": the answer differs by benchmark, so ask which (26 Dec 2026)
-                shown = sorted({re.sub(r"\s*\([^)]*\)$", "", h).strip() for r in every for h, pairs in (r.get("values") or {}).items()
+                benchmarks = sorted({re.sub(r"\s*\([^)]*\)$", "", h).strip() for r in every for h, pairs in (r.get("values") or {}).items()
                                 if {"standard", "CoT"} <= {c for c, _ in pairs} and key(h) and not _GENERIC_HEADER.match(key(h)) and not re.search(r"[(:]|\s\d+$", h)})
-                if shown:
-                    return f"The answer differs by benchmark, so name one: the paper's tables compare standard prompting with chain of thought on {', '.join(shown)}. For example: \"Which model benefits most from chain of thought on {shown[0]}?\""
+                if benchmarks:
+                    return f"The answer differs by benchmark, so name one: the paper's tables compare standard prompting with chain of thought on {', '.join(benchmarks)}. For example: \"Which model benefits most from chain of thought on {benchmarks[0]}?\""
             return ""
         if asked_settings:  # "with an external calculator": the tables that report that setting, not only the table with the most models (29 Dec 2026)
             reporting = {k: v for k, v in by_table.items() if sum(any(setting in asked_settings for setting in values) for values in v.values()) >= 2}
