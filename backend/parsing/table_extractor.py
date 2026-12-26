@@ -124,40 +124,80 @@ class TableExtractor:
 
     @classmethod
     def _pages_with_table_edges(cls, pdf_path):
-        """1-based numbers of pages whose drawings could give pdfplumber's ruled-line detection a table, or None when that cannot be determined (every page is then examined). A ruled table needs at least two horizontal and two vertical
-        edges (a drawn line, or a side of a rectangle) at least EDGE_MIN long that cross, so a page with fewer cannot hold one and its objects are never loaded: loading a page's objects was 2.5 of the 2.8 seconds this stage took on a 43-page
-        paper. The count is deliberately generous (a curve or a quadrilateral may be any edge), so a page that pdfplumber would find a table on is never left out; the result is identical to examining every page that draws anything."""
+        """1-based numbers of pages whose drawings give pdfplumber's ruled-line detection a table, or None when that cannot be determined (every page is then examined). The other pages are never loaded into
+        pdfplumber, which is where nearly all of this stage's time goes (see _could_hold_a_table)."""
 
         try:
 
             with pymupdf.open(pdf_path) as document:
 
-                return {number for number, page in enumerate(document, start=1) if cls._could_hold_a_table(page.get_drawings())}
+                return {number for number, page in enumerate(document, start=1) if cls._could_hold_a_table(page.get_cdrawings())}
 
         except Exception:
 
             return None
 
+    MAX_EDGES = 4000  # a page with more edges than this is handed to pdfplumber as it is
+
     @classmethod
     def _could_hold_a_table(cls, drawings):
+        """Whether pdfplumber's ruled-line detection would build a table from a page's drawings (`page.get_cdrawings()`). It is asked with pdfplumber's own table functions on the edges MuPDF has already read, because loading a page
+        into pdfplumber parses every path in Python: four scatter plots took it about 30 seconds, only to find no table. Any doubt answers True, and the page is then loaded as before."""
+        from pdfplumber import table as plumber
+
         horizontal = vertical = 0
+        edges = []
         for path in drawings:
-            for item in path.get("items", ()):
-                kind = item[0]
-                if kind == "l":
-                    dx, dy = abs(item[2].x - item[1].x), abs(item[2].y - item[1].y)
-                    horizontal += dy <= cls.EDGE_TOLERANCE and dx >= cls.EDGE_MIN
-                    vertical += dx <= cls.EDGE_TOLERANCE and dy >= cls.EDGE_MIN
-                elif kind == "re":
-                    width, height = abs(item[1].x1 - item[1].x0), abs(item[1].y1 - item[1].y0)
-                    horizontal += 2 * (width >= cls.EDGE_MIN)
-                    vertical += 2 * (height >= cls.EDGE_MIN)
-                else:  # a curve or a quadrilateral: any of its sides may be an edge
-                    horizontal += 2
-                    vertical += 2
-            if horizontal >= 2 and vertical >= 2:
+            for start, end, lone in cls._segments(path):
+                dx, dy = abs(end[0] - start[0]), abs(end[1] - start[1])
+                if dy <= cls.EDGE_TOLERANCE and dx >= 1:
+                    edges.append(cls._edge(start, end, "h"))
+                    horizontal += 1
+                elif dy >= 1 and (dx <= cls.EDGE_TOLERANCE or lone):  # pdfplumber takes any single line that is not level for a vertical one
+                    edges.append(cls._edge(start, end, "v"))
+                    vertical += 1
+            if len(edges) > cls.MAX_EDGES:
                 return True
-        return False
+        if horizontal < 2 or vertical < 2:
+            return False
+        try:
+            merged = plumber.merge_edges(edges, snap_x_tolerance=3, snap_y_tolerance=3, join_x_tolerance=3, join_y_tolerance=3)
+            merged = [e for e in merged if e["width" if e["orientation"] == "h" else "height"] >= cls.EDGE_MIN - 0.1]
+            cells = plumber.intersections_to_cells(plumber.edges_to_intersections(merged, 3 + cls.EDGE_TOLERANCE, 3 + cls.EDGE_TOLERANCE))
+            return len(cells) > 1
+        except Exception:
+            return True
+
+    @staticmethod
+    def _segments(path):
+        """[(start, end, whether it is the path's only line)] of the straight sides of one drawing; a curve counts by its end points, as pdfplumber counts it."""
+        items = path.get("items", ())
+        found = []
+        for item in items:
+            kind = item[0]
+            if kind == "re":
+                x0, y0, x1, y1 = item[1]
+                corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            elif kind == "qu":
+                upper_left, upper_right, lower_left, lower_right = item[1]
+                corners = [upper_left, upper_right, lower_right, lower_left]
+            else:
+                found.append((item[1], item[-1], kind == "l" and len(items) == 1))
+                continue
+            found.extend((corners[i], corners[(i + 1) % 4], False) for i in range(4))
+        if path.get("closePath") and items and items[0][0] in "lc" and items[-1][0] in "lc":
+            found.append((items[-1][-1], items[0][1], False))
+        return found
+
+    @staticmethod
+    def _edge(start, end, orientation):
+        x0, x1 = sorted((start[0], end[0]))
+        top, bottom = sorted((start[1], end[1]))
+        if orientation == "h":
+            bottom = top
+        else:
+            x1 = x0
+        return {"x0": x0, "x1": x1, "top": top, "bottom": bottom, "width": x1 - x0, "height": bottom - top, "orientation": orientation, "object_type": "line"}
 
     @staticmethod
     def _pages_with_vector_graphics(pdf_path):

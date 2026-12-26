@@ -83,11 +83,14 @@ class FigureExtractor:
 
         order = sorted(range(len(rects)), key=lambda i: rects[i][0])
         for position, i in enumerate(order):
+            root = find(i)
             for j in order[position + 1:]:
                 if rects[j][0] > rects[i][2] + gap:
                     break
                 if rects[j][1] <= rects[i][3] + gap and rects[j][3] >= rects[i][1] - gap:
-                    parents[find(j)] = find(i)
+                    other = parents[j] if parents[j] == root else find(j)
+                    if other != root:
+                        parents[other] = root
         groups: dict[int, list] = {}
         for i, rect in enumerate(rects):
             groups.setdefault(find(i), []).append(rect)
@@ -100,7 +103,7 @@ class FigureExtractor:
         found = {}
         for number, page in enumerate(document, start=1):
             try:
-                rects = [tuple(d["rect"]) for d in page.get_drawings()]
+                rects = [tuple(d["rect"]) for d in page.get_cdrawings()]
                 width = page.rect.width
                 boxes = [tuple(d) for d in rects if d[2] - d[0] > 40 and d[3] - d[1] > 40 and d[2] - d[0] < width * 0.95]
                 for box, count in FigureExtractor._clusters([r for r in rects if r[2] - r[0] < width * 0.95], FigureExtractor.CLUSTER_GAP):
