@@ -998,7 +998,7 @@ function renderHistory(sessions, unreadable) {
     var pick = document.createElement("input"); pick.type = "checkbox"; pick.className = "pick"; pick.value = s.session_id; pick.checked = !!state.picked[s.session_id];
     pick.setAttribute("aria-label", "Include in curriculum: " + (s.paper_title || "Untitled paper"));
     pick.addEventListener("change", function () { state.picked[s.session_id] = pick.checked; });
-    card.appendChild(pick);
+    var tickLabel = document.createElement("label"); tickLabel.appendChild(pick); tickLabel.appendChild(document.createTextNode(" Include in curriculum")); card.appendChild(tickLabel);  // the box says what it is for (26 Dec 2026)
     card.appendChild(el("p", (s.paper_title || "Untitled paper") + (s.session_id === state.sid ? " (open now)" : "")));
     card.appendChild(el("p", when + " - " + sessionStatus(s) + " - " + (s.quiz_attempts || 0) + " quiz answers - session " + s.session_id.slice(0, 8), "meta"));
     var resume = el("button", "Resume", "small"); resume.type = "button"; resume.disabled = state.busy;

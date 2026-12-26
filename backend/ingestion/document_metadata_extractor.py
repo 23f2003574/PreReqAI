@@ -16,6 +16,23 @@ _PLACEHOLDER_TITLE = re.compile(
 _PLACEHOLDER_AUTHOR = re.compile(r"^(?:unknown|anonymous|admin|administrator|user|owner|author|default|root|guest|unspecified)$", re.IGNORECASE)
 
 
+def _join_spans(spans) -> str:
+    """The text of a line's spans: a space between them, except where the next span starts right after the previous one ends. Small capitals are set as a large
+    first letter and smaller letters of the same word, which are separate spans: "S EMI -S UPERVISED" must read "SEMI-SUPERVISED" (26 Dec 2026)."""
+    text, previous = "", None
+    for span in spans:
+        raw = span["text"]
+        if not raw.strip():
+            if text and not text.endswith(" "):
+                text += " "  # a span of only a space is the word break between two spans
+            continue
+        box = span.get("bbox")
+        touching = previous is not None and box and previous.get("bbox") and box[0] - previous["bbox"][2] < 0.2 * max(span.get("size", 10), 1)
+        text += raw if touching or not text or text.endswith(" ") else " " + raw
+        previous = span
+    return " ".join(text.split())
+
+
 @dataclass
 class DocumentMetadata:
     title: str
@@ -74,7 +91,7 @@ class DocumentMetadataExtractor:
         lines = []
         for block in pdf[0].get_text("dict").get("blocks", []):
             for line in block.get("lines", []):
-                text = clean_pdf_text(" ".join(span["text"].strip() for span in line["spans"] if span["text"].strip()))
+                text = clean_pdf_text(_join_spans(line["spans"]))
                 if text:
                     lines.append((max(span["size"] for span in line["spans"]), text))
         head = lines[:5]

@@ -32,3 +32,11 @@ def test_a_concept_question_is_not_taken_for_a_summary_question(client):
         session = client.post("/api/prerequisites/analyze", files={"paper": ("p.pdf", handle, "application/pdf")}).json()["session_id"]
     answer = client.post(f"/api/session/{session}/question", json={"question": "What is a sparse mixture of experts?"}).json()["responses"][0]["answer"]
     assert answer.startswith("Mixture of Experts:")
+
+
+def test_the_question_needs_no_of_this_paper_and_footnotes_are_not_quoted(client):
+    with open("examples/prerequisites/sample-paper.pdf", "rb") as handle:
+        session = client.post("/api/prerequisites/analyze", files={"paper": ("p.pdf", handle, "application/pdf")}).json()["session_id"]
+    for question in ("What is the main contribution?", "What problem does this paper solve?"):
+        answer = client.post(f"/api/session/{session}/question", json={"question": question}).json()["responses"][0]["answer"]
+        assert 'From section "Abstract"' in answer and "Equal contribution" not in answer and "Listing order" not in answer

@@ -1150,7 +1150,7 @@ class RuleBasedTutor(BaseTutor):
 
             for paragraph in paragraphs:
                 if paragraph.section_title == matching[0] and len(rows) < 3 and not _tabular(paragraph.content):  # a table set inside the section is not its prose
-                    prose = [sentence for sentence in split_sentences(" ".join(paragraph.content.split())) if not figure_text(sentence)]  # nor are its captions and figure labels
+                    prose = [sentence for sentence in split_sentences(" ".join(paragraph.content.split())) if not figure_text(sentence) and not re.match(r"^[\u2217*\u2020\u2021\u00a7\u00b6]", sentence.strip()) and len(sentence.split()) >= 5]  # nor are its captions and figure labels, or the footnotes set beside an abstract ("\u2217Equal contribution.")
                     if prose:
                         rows.append((paragraph, prose[:2]))
             found = quoted(rows)
@@ -1460,7 +1460,7 @@ def stamp_page(paper, line):
 _SECTION_EVERYDAY = re.compile(r"^(?:please\s+)?what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:paper'?s\s+|main\s+)?(?P<name_c>abstract|introduction|conclusions?|discussion)(?:\s+of\s+(?:this|the)\s+paper)?(?:\s+about)?\s*\??$"
                                r"|^(?:please\s+)?what\s+does\s+(?:the|this)\s+(?:paper|article|work|study)\s+conclude\b")
 # "What is the main contribution of this paper?", "What problem does this paper address?", "What does the paper propose?": the paper's own summary of itself, which is its abstract (26 Dec 2026).
-_PAPER_SUMMARY = re.compile(r"^(?:please\s+)?(?:(?P<summary>)what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:main|key|central|primary)\s+(?:contributions?|idea|ideas|goal|aim|point|findings?|results?)\s+of\s+(?:this|the)\s+(?:paper|article|work|study)"
+_PAPER_SUMMARY = re.compile(r"^(?:please\s+)?(?:(?P<summary>)what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:main|key|central|primary)\s+(?:contributions?|idea|ideas|goal|aim|point|findings?|results?)(?:\s+of\s+(?:this|the)\s+(?:paper|article|work|study))?"
                             r"|(?P<summary_b>)what\s+(?:problem|task|question|gap)\s+(?:does|do|is)\s+(?:this|the)\s+(?:paper|article|work|study)\s+(?:address|solve|tackle|study|aim\s+to\s+solve|try\s+to\s+solve)"
                             r"|(?P<summary_c>)what\s+(?:does|did)\s+(?:this|the)\s+(?:paper|article|work|study)\s+(?:propose|introduce|present|contribute|show|find|do)"
                             r")\s*\??$", re.IGNORECASE)
