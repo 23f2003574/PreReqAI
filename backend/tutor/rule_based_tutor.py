@@ -1463,7 +1463,7 @@ _SECTION_EVERYDAY = re.compile(r"^(?:please\s+)?what(?:'s|\s+is|\s+are)\s+(?:the
 _PAPER_SUMMARY = re.compile(r"^(?:please\s+)?(?:(?P<summary>)what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:main|key|central|primary)\s+(?:contributions?|idea|ideas|goal|aim|point|findings?|results?)\s+of\s+(?:this|the)\s+(?:paper|article|work|study)"
                             r"|(?P<summary_b>)what\s+(?:problem|task|question|gap)\s+(?:does|do|is)\s+(?:this|the)\s+(?:paper|article|work|study)\s+(?:address|solve|tackle|study|aim\s+to\s+solve|try\s+to\s+solve)"
                             r"|(?P<summary_c>)what\s+(?:does|did)\s+(?:this|the)\s+(?:paper|article|work|study)\s+(?:propose|introduce|present|contribute|show|find|do)"
-                            r"|(?P<summary_d>)(?:summari[sz]e|give\s+me\s+a\s+summary\s+of|what\s+is\s+the\s+summary\s+of)\s+(?:this|the)\s+(?:paper|article|work|study))\s*\??$", re.IGNORECASE)
+                            r")\s*\??$", re.IGNORECASE)
 def _tabular(text):
     """Whether a paragraph is a table's text rather than prose: few of its words are ordinary words, or it is a header row of figures ("N respondents GPT-4 (S) win % ...")."""
     words = str(text).split()

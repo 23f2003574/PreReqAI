@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from backend.main import app
 
 pytestmark = pytest.mark.prereqai
-QUESTIONS = ["What is the main contribution of this paper?", "What problem does this paper address?", "What does the paper propose?", "Summarize this paper"]
+QUESTIONS = ["What is the main contribution of this paper?", "What problem does this paper address?", "What does the paper propose?"]
 
 
 @pytest.fixture(scope="module")
