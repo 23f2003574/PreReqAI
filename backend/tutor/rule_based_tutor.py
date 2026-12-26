@@ -930,7 +930,7 @@ class RuleBasedTutor(BaseTutor):
         pick = max if superlative.group("best") else min
         sample = next(iter(next(iter(models.values())).values()))[1].get("sentence") or ""
         flipped = False
-        if not re.search(r"\b(?:highest|lowest)\b", question, re.IGNORECASE) and (_LOWER_METRIC.search(column) or _LOWER_PHRASE.search(sample)):
+        if not re.search(r"\b(?:highest|lowest)\b", question, re.IGNORECASE) and _lower_is_better(column, sample):
             pick, flipped = (min if pick is max else max), True  # "best" on an error, loss or "lower is better" column is the smallest figure (26 Dec 2026)
         groups: dict = {}
         for m, values in models.items():
@@ -1498,10 +1498,27 @@ _AUTHOR_ORDINAL_QUESTION = re.compile(r"\b(?:who|name|list|what|which)\b.*?\bthe
                                       + r"|\d{1,3}(?:st|nd|rd|th))|first\s+(?P<many>" + "|".join(_AUTHOR_COUNT_WORDS) + r"|\d{1,2}))\s+(?:listed\s+|named\s+)?authors?\b", re.IGNORECASE)
 _MODEL_SIZE = re.compile(r"^(?:\d+(?:\.\d+)?[bmkt]|\d+x\d+(?:\.\d+)?[bmkt]|v\d+(?:\.\d+)?)$")
 _TABLE_COMPARISON = re.compile(r"\b(?:higher|lower|better|worse|best|compare[sd]?|comparison|versus|vs\.?|outperform(?:s|ed)?|beats?|ahead\s+of|behind|surpass(?:es|ed)?|exceeds?|exceeded)\b", re.IGNORECASE)
+_HIGHER_PHRASE = re.compile(r"higher\s+(?:is|are)\s+better|\u2191", re.IGNORECASE)
+_HIGHER_METRIC = re.compile(r"\b(?:accuracy|acc|f1|precision|recall|auc|auroc|bleu|rouge|map|miou|iou|dice|psnr|ssim|c-?index|r2)\b", re.IGNORECASE)
 _LOWER_PHRASE = re.compile(r"lower\s+(?:is|are)\s+better|\u2193", re.IGNORECASE)  # a caption that says the smallest figure wins
 _LOWER_METRIC = re.compile(r"\b(?:error|loss|perplexity|ppl|fid|rmse|mae|mse|wer|cer|latency|time\s+per|runtime|cost)\b", re.IGNORECASE)  # a column that measures something smaller is better for
 _TABLE_SUPERLATIVE = re.compile(r"\bwhich\b(?:(?!\bor\b).)*?\b(?:(?P<best>best|highest|top)|(?P<worst>worst|lowest)|benefits?\s+(?:the\s+)?(?P<most>most|least)\b)", re.IGNORECASE)
 _TABLE_DIFFERENCE = re.compile(r"\bhow\s+(?:many|much)\b[^?]*\b(?:higher|lower|better|worse|ahead|behind|beats?|outperform(?:s|ed)?|surpass(?:es|ed)?|exceeds?)\b|\bby\s+how\s+(?:many|much)\b|\bdifference\b|\bgap\b", re.IGNORECASE)
+
+
+def _lower_is_better(column, sample):
+    """Whether the smallest figure of a results column is the best one. The column's own name decides first, then the direction the caption
+    gives that column, then a caption that states only one direction ("Accuracy (higher is better) and FID (lower is better)" states two)."""
+    if _LOWER_PHRASE.search(column) or _LOWER_METRIC.search(column):
+        return True
+    if _HIGHER_PHRASE.search(column) or _HIGHER_METRIC.search(column):
+        return False
+    if not _LOWER_PHRASE.search(sample):
+        return False
+    if not _HIGHER_PHRASE.search(sample):
+        return True
+    own = re.search(re.escape(column) + r"\W{0,3}(?P<way>higher|lower|\u2191|\u2193)", sample, re.IGNORECASE)
+    return own is not None and own.group("way").lower() in ("lower", "\u2193")
 
 
 def _shown_figure(number):
