@@ -1129,10 +1129,10 @@ class RuleBasedTutor(BaseTutor):
                     _cite(_passage_id(paragraph.section_title, sentence), sentence, paragraph.page_number, paragraph.section_title)
             return RuleBasedTutor._grounded_quotations(passages) if passages else ""
 
-        named = _SECTION_QUESTION.search(text) or _SECTION_EVERYDAY.search(text)
+        named = _SECTION_QUESTION.search(text) or _SECTION_EVERYDAY.search(text) or _PAPER_SUMMARY.search(text)
         if named:
             groups = named.groupdict()
-            called = re.sub(r"\s+", " ", groups.get("name") or groups.get("name_b") or groups.get("name_c") or "conclusion")
+            called = "abstract" if "summary" in groups else re.sub(r"\s+", " ", groups.get("name") or groups.get("name_b") or groups.get("name_c") or "conclusion")  # the paper's own summary of what it does is its abstract (26 Dec 2026)
             wanted = _SECTION_ALIASES.get(called, called)
             titles = list(dict.fromkeys(p.section_title for p in paragraphs))
             matching = [t for t in titles if wanted in re.sub(r"^[\d.\sA-Z]{1,4}(?=\s)", "", t).lower() or wanted in t.lower()]
@@ -1459,6 +1459,11 @@ def stamp_page(paper, line):
 # count, so "What is the attention mechanism about?" stays a concept question.
 _SECTION_EVERYDAY = re.compile(r"^(?:please\s+)?what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:paper'?s\s+|main\s+)?(?P<name_c>abstract|introduction|conclusions?|discussion)(?:\s+of\s+(?:this|the)\s+paper)?(?:\s+about)?\s*\??$"
                                r"|^(?:please\s+)?what\s+does\s+(?:the|this)\s+(?:paper|article|work|study)\s+conclude\b")
+# "What is the main contribution of this paper?", "What problem does this paper address?", "What does the paper propose?": the paper's own summary of itself, which is its abstract (26 Dec 2026).
+_PAPER_SUMMARY = re.compile(r"^(?:please\s+)?(?:(?P<summary>)what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:main|key|central|primary)\s+(?:contributions?|idea|ideas|goal|aim|point|findings?|results?)\s+of\s+(?:this|the)\s+(?:paper|article|work|study)"
+                            r"|(?P<summary_b>)what\s+(?:problem|task|question|gap)\s+(?:does|do|is)\s+(?:this|the)\s+(?:paper|article|work|study)\s+(?:address|solve|tackle|study|aim\s+to\s+solve|try\s+to\s+solve)"
+                            r"|(?P<summary_c>)what\s+(?:does|did)\s+(?:this|the)\s+(?:paper|article|work|study)\s+(?:propose|introduce|present|contribute|show|find|do)"
+                            r"|(?P<summary_d>)(?:summari[sz]e|give\s+me\s+a\s+summary\s+of|what\s+is\s+the\s+summary\s+of)\s+(?:this|the)\s+(?:paper|article|work|study))\s*\??$", re.IGNORECASE)
 def _tabular(text):
     """Whether a paragraph is a table's text rather than prose: few of its words are ordinary words, or it is a header row of figures ("N respondents GPT-4 (S) win % ...")."""
     words = str(text).split()
