@@ -1,3 +1,4 @@
+import re
 from typing import Any
 import pdfplumber
 import pymupdf
@@ -283,7 +284,8 @@ def _rejoin_subscripts(label, height):
     extra = len(label) - height
     for line in label:
         if joined and extra and len(line.strip()) <= 2:
-            joined[-1] = f"{joined[-1]} {line.strip()}"
+            unread = re.match(r"\(cid:\d+\)", joined[-1])  # a glyph the reader could not decode ("l" of "l2 Reg") takes the subscript right after it
+            joined[-1] = f"{joined[-1][:unread.end()]}{line.strip()}{joined[-1][unread.end():]}" if unread else f"{joined[-1]} {line.strip()}"
             extra -= 1
         else:
             joined.append(line)

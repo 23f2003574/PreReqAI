@@ -214,10 +214,12 @@ def _spanning_header(rows):
             row[1:] = words
     for depth in range(len(block) - 1, 0, -1):
         sub = block[depth]
+        if sum(bool(row[0]) for row in block[:depth + 1]) > 1:  # rows that each have a label are settings held as words ("Optimizer | sgd ...", "Activation | SELU ..."), not lines of a header
+            continue
         for period, first in ((p, f) for f in range(1, width - 3) for p in range(2, 7)):
             span = sub[first:first + period]
             count = (width - first) // period
-            if count < 2 or not all(span) or any(sub[first + k * period:first + (k + 1) * period] != span for k in range(count)) or any(sub[first + count * period:]):
+            if count < 2 or not all(span) or len(set(span)) < period or any(sub[first + k * period:first + (k + 1) * period] != span for k in range(count)) or any(sub[first + count * period:]):
                 continue
             groups = block[depth - 1]
             headers = [" ".join(row[i] for row in block if row[i]) for i in range(width)]
@@ -258,13 +260,24 @@ def _condition_row(row, model, width):
     return f"{model} ({' '.join(start.group('condition').lower().split())})", values
 
 
+def _as_printed(cell, text):
+    """The cell with the spaces its page has: a table reader can drop narrow ones ("LearningRate" for "Learning Rate"), and `verify_table_row` then rejects the row. Only a cell with a letter that is not already on the page is looked up."""
+    if not text or not 3 <= len(cell) <= 80 or cell in text or not re.search(r"[A-Za-z]", cell):
+        return cell
+    glyph = re.compile(r"\(cid:\d+\)")  # a glyph the table reader could not decode stands for any one non-ASCII character of the page
+    pieces = [r"[^\x00-\x7f]" if glyph.fullmatch(part) else r"\s?".join(re.escape(c) for c in part) for part in re.split(r"(\(cid:\d+\))", "".join(cell.split())) if part]
+    match = re.search(r"(?<!\w)" + r"\s?".join(pieces) + r"(?!\w)", text)
+    return match.group(0) if match else cell
+
+
 def table_row_passages(paper):
     """One evidence passage per data row of every table whose rows were extracted: [{passage_id, sentence, page_number, section, concepts, kind="table_row", table, row_label, cells}]. `sentence` is
     "Table N (caption) row <label>: <column>: <value>; ..." built only from the extracted cells and the caption, so it is a stored text a citation can be checked against, and `cells` lists every cell value used.
     `headers` are the table's column headers. A row with no number in it, a table without a label or a header row, and tables whose rows were not found (nothing is invented for them) give no passage. `verify_table_row` checks the cells against the page."""
     passages = []
+    printed = {page.page_number: _flat(page.text) for page in getattr(paper, "pages", []) or []}
     for table in getattr(paper, "tables", []) or []:
-        rows = [[_flat(c) for c in row] for row in (table.rows or [])]
+        rows = [[_as_printed(_flat(c), printed.get(table.page_number)) for c in row] for row in (table.rows or [])]
         if not getattr(table, "detected", True) or len(rows) < 2 or not table.label:
             continue
         if any(p.get("layout") == "labelled_records" for p in getattr(table, "row_provenance", None) or [] if isinstance(p, dict)):
@@ -319,7 +332,8 @@ def verify_table_row(paper, passage):
     pages = {page.page_number: _flat(page.text) for page in getattr(paper, "pages", []) or []}
     text = pages.get(passage.get("page_number"))
     known = {t.label for t in getattr(paper, "tables", []) or []}
-    return text is not None and passage.get("table") in known and all(_flat(cell) in text for cell in passage.get("cells", []))
+    text = text.replace("\u2212", "-") if text else text  # a table prints its minus signs as U+2212 and the page text may use a hyphen, or the other way round
+    return text is not None and passage.get("table") in known and all(_flat(cell).replace("\u2212", "-") in text for cell in passage.get("cells", []))
 
 
 def build_evidence(paper, limit=MAX_PER_CONCEPT):

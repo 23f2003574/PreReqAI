@@ -591,7 +591,7 @@ class RuleBasedTutor(BaseTutor):
         from backend import retrieval
 
         def key(text):
-            return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", str(text)).replace("-", "").lower()))
+            return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", str(text)).replace("-", "").replace("\u2113", "l").lower()))
 
         asked = f" {key(question)} "
         spoken = asked

@@ -53,3 +53,8 @@ def test_a_subscript_on_its_own_line_does_not_stop_the_split():
     assert [r[0] for r in rows[1:]] == ["Optimizer", "Activation", "Reg 2", "Dropout"]
     uneven = _split_stacked_rows([["Setting", "A", "B"], [label, values, "x\ny\nz"]])
     assert len(uneven) == 2
+
+
+def test_a_glyph_that_could_not_be_decoded_takes_the_subscript_after_it():
+    rows = _split_stacked_rows([["Setting", "A", "B"], ["Optimizer\n(cid:96) Reg\n2\nDropout", "sgd\n1.9\n0.1", "adam\n4.4\n0.2"]])
+    assert [r[0] for r in rows[1:]] == ["Optimizer", "(cid:96)2 Reg", "Dropout"]
