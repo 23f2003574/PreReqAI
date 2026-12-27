@@ -9,7 +9,7 @@ pytestmark = pytest.mark.prereqai
 
 def test_every_record_is_reachable_and_the_report_counts_them():
     report = misconception_reach.evaluate()
-    assert report["records"] == len(misconceptions.RECORDS) == 233
+    assert report["records"] == len(misconceptions.RECORDS) == 245
     assert report["reachable"] == report["records"] and report["unreachable"] == [] and report["concepts_without_reachable"] == []
 
 
@@ -44,7 +44,7 @@ def test_a_record_no_option_carries_is_reported_unreachable_and_the_share_falls(
     orphan = {"id": "x-orphan", "concept": "Softmax", "text": "A statement that no question of the bank offers as an option.", "remediation": "n/a", "reviewed": False}
     monkeypatch.setattr(misconceptions, "RECORDS", [*misconceptions.RECORDS, orphan])
     report = misconception_reach.evaluate()
-    assert report["unreachable"] == ["x-orphan"] and report["share"] < 1.0 and report["records"] == 234
+    assert report["unreachable"] == ["x-orphan"] and report["share"] < 1.0 and report["records"] == 246
 
 
 def test_no_concept_question_offers_another_questions_true_answer_as_a_wrong_option_and_options_are_deterministic():
@@ -60,8 +60,8 @@ def test_no_concept_question_offers_another_questions_true_answer_as_a_wrong_opt
 # question and 337 of 1,125 wrong options named a concept the question does not. They are now ranked by relationship and topic (see diagnostic._foreign_ranked).
 def test_wrong_options_stay_on_the_questions_topic():
     report = misconception_reach.distractor_relevance()
-    assert report["questions"] == 385 and report["wrong_options"] == 1155
-    assert report["foreign"] == report["foreign_floor"] == 438  # 438 since the 10 Medium questions of 23 Dec 2026; each concept has 2 records (9 have none) for 3 questions of 3 wrong options: no selection can need fewer foreign options
+    assert report["questions"] == 403 and report["wrong_options"] == 1209
+    assert report["foreign"] == report["foreign_floor"] == 456  # 438 since the 10 Medium questions of 23 Dec 2026, 456 since the 18 survival-analysis questions of 27 Dec 2026; each concept has 2 records (9 have none) for 3 questions of 3 wrong options: no selection can need fewer foreign options
     assert report["foreign_topical"] >= 420  # was 151
     assert report["names_other_concept"] <= 150  # was 337
     assert report["topical_share"] >= 0.97  # was 0.737

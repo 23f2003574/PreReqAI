@@ -15,7 +15,8 @@ MIN_TERMS, MIN_COVERAGE, MAX_NOVEL = 3, 0.6, 0.25  # a claim may use words the p
 PREFIX = 5  # two terms that share their first 5 letters are one term (generalize, generalizes; evaluate, evaluated)
 EQUIVALENTS = (("help", "benefit", "assist"), ("learn", "train", "fit", "match"), ("prevent", "keep", "retain", "preserve"), ("send", "route", "direct"), ("little", "modest", "small", "slight"), ("one", "single", "same"),
                ("frozen", "freez", "fixed"), ("close", "closely", "near"), ("normal", "normalis", "normaliz"), ("add", "added", "adds", "extra"), ("through", "along", "via"), ("each", "every", "all"), ("highest", "best", "top"), ("inject", "add", "insert"), ("length", "size"), ("last", "lasts", "lasting", "train", "trains", "trained", "training"))
-_NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|fails?\s+to|unable|lack(?:s|ing)?|poorly|worse|unable|fails?|rather\s+than|instead\s+of)\b|n't\b", re.IGNORECASE)
+# "worse" is a comparative ("perform worse"), not a negation (26 Dec 2026); "poorly" stays: "generalizes poorly" restates "does not generalize"
+_NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't|fails?\s+to|unable|lack(?:s|ing)?|poorly|unable|fails?|rather\s+than|instead\s+of)\b|n't\b", re.IGNORECASE)
 _SCOPE = re.compile(r"\b(?:always|everything|none|nothing|guarantee[sd]?|impossible|proves?|entirely|completely|solely|best|(?<!not )(?<!not just )only(?!\s+(?:\d|one\b|two\b|a\s+(?:few|little|bit|handful)|slightly|marginally|modestly\b)))\b", re.IGNORECASE)
 _ENTITY = re.compile(r"\b[A-Z]{2,}[A-Za-z]*\b|\b[A-Za-z]*\d[A-Za-z0-9]*\b")
 _CAPITALISED = re.compile(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+(?:-[A-Z][a-z]+)*\b")
@@ -29,7 +30,12 @@ ANTONYMS = (("higher", "lower"), ("more", "less"), ("larger", "smaller"), ("incr
             ("requires", "eliminates"), ("requires", "avoids"), ("requires", "removes"), ("supervised", "unsupervised"),
             ("encourages", "prevents"), ("encourage", "prevent"), ("encourages", "discourages"), ("cause", "correlated"), ("causes", "correlated"), ("caused", "correlated"),
             # 21 Dec 2026: stability and timing (whether a thing is tuned or frozen, trained from scratch or pretrained, and who wrote it depends on which thing is meant: see _state_clash)
-            ("stable", "unstable"), ("deterministic", "stochastic"), ("synchronous", "asynchronous"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
+            ("stable", "unstable"), ("deterministic", "stochastic"), ("synchronous", "asynchronous"),
+            # 24 Dec 2026: the direction of an effect ("improves accuracy" against "hurts accuracy"), and a collapse against a stable run
+            ("improves", "hurts"), ("improve", "hurt"), ("improved", "hurt"), ("improves", "worsens"), ("improve", "worsen"), ("improved", "worsened"), ("helps", "harms"), ("help", "harm"),
+            ("helped", "harmed"), ("collapses", "stable"), ("collapse", "stable"), ("collapsed", "stable"),
+            # 24 Dec 2026: a term added to a quantity against one subtracted from (or removed from) it ("the KL penalty is added to the reward")
+            ("added", "subtracted"), ("add", "subtract"), ("adds", "subtracts"), ("adding", "subtracting"), ("added", "removed"))  # 16 Dec 2026: "encourages drift" against "prevents drift"
 
 
 # Words that say a quantity or position goes UP or DOWN. A claim and its best passage sentence that use words of opposite groups (and none of the same group) disagree on direction: "exceeds" against "falls below", "reduces"
@@ -109,9 +115,19 @@ _FAMILIES = {  # sets of alternatives that one model setting takes one of at a t
     "activation": ("activation|nonlinearity", {"ReLU": r"ReLU", "GELU": r"GELU", "SwiGLU": r"SwiGLU", "tanh": r"tanh", "sigmoid": r"sigmoid"}),
     "shot setting": ("shot", {"zero": r"(?:zero|0)[- ]shot", "one": r"(?:one|1|single)[- ]shot", "few": r"(?:few|two|three|four|five|[2-9]|\d\d+)[- ]shot"}),
     "policy regime": ("policy", {"on-policy": r"on[- ]policy", "off-policy": r"off[- ]policy"}),
+    "licence": ("licen[cs]e[sd]?|licen[cs]ing", {"MIT": r"MIT", "Apache": r"Apache(?:[- ]2(?:\.0)?)?", "BSD": r"BSD", "GPL": r"GPL(?:[- ]?v?[23](?:\.0)?)?", "LGPL": r"LGPL", "AGPL": r"AGPL",
+                                                 "Creative Commons": r"CC[- ]BY(?:[- ](?:SA|NC|ND))*(?:[- ]\d\.\d)?|Creative\s+Commons|CC0"}),  # 26 Dec 2026
     "granularity": ("per", {"token": r"per[- ]token", "sequence": r"per[- ]sequence", "layer": r"per[- ]layer", "example": r"per[- ](?:example|sample)", "batch": r"per[- ]batch", "head": r"per[- ]head"}),
 }
 _NEAR_PAIRS = (frozenset({"Adam", "AdamW"}),)  # variants of one another, not alternatives
+
+
+_LICENSED = {"model": r"models?|weights|checkpoints?", "data": r"data(?:sets?)?|corpus|corpora|benchmarks?", "code": r"code|implementation|software|library"}
+
+
+def _licensed_subjects(sentence):
+    """What a licence sentence is about: the model (its weights), the data, or the code; a dataset and a model can be released under different licences."""
+    return {name for name, pattern in _LICENSED.items() if re.search(rf"\b(?:{pattern})\b", sentence, re.IGNORECASE)}
 
 
 def _family_clash(claim, best):
@@ -122,6 +138,8 @@ def _family_clash(claim, best):
             continue
         mine = {name for name, pattern in members.items() if re.search(rf"(?<![A-Za-z])(?:{pattern})(?![A-Za-z])" if name not in ("Adam",) else r"(?<![A-Za-z])Adam(?![A-Za-z])", claim, re.IGNORECASE if name not in ("Adam", "Lion") else 0)}
         theirs = {name for name, pattern in members.items() if re.search(rf"(?<![A-Za-z])(?:{pattern})(?![A-Za-z])" if name not in ("Adam",) else r"(?<![A-Za-z])Adam(?![A-Za-z])", best, re.IGNORECASE if name not in ("Adam", "Lion") else 0)}
+        if family == "licence" and _licensed_subjects(claim) and _licensed_subjects(best) and not _licensed_subjects(claim) & _licensed_subjects(best):
+            continue  # the dataset's licence against the model's: two things, each with its own licence
         if mine and theirs and not (mine & theirs) and len(mine) == 1 and len(theirs) == 1 and frozenset(mine | theirs) not in _NEAR_PAIRS:
             return family, next(iter(mine)), next(iter(theirs))
     return None
@@ -271,11 +289,30 @@ def _names_a_value(sentence):
     return named
 
 
-def claims_of(answer):
+def claims_of(answer, support=""):
     """The sentences of an answer that make a claim: not a question, and with at least MIN_TERMS content terms, or at least MIN_QUANTITY_TERMS when the sentence counts something (a short quantitative claim is
     specific enough to check) or names a value (a member of a closed family such as an optimizer, or an activation: "The optimizer is RMSprop." is a claim); a short sentence naming nothing stays too vague to judge."""
     return [sentence for sentence in split_sentences(" ".join(str(answer).split())) if not sentence.rstrip().endswith("?")
-            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence) or _names_a_value(sentence) or _states_a_ratio(sentence))))]
+            and (len(_terms(sentence)) >= MIN_TERMS or (len(_terms(sentence)) >= MIN_QUANTITY_TERMS and (quantity_phrases(sentence) or _SCIENTIFIC.search(sentence) or _names_a_value(sentence) or _states_a_ratio(sentence)
+                                                                                    or _opposed_in(sentence, support))))]
+
+
+_PREFIXES = ("un", "in", "im", "ir", "il", "non-", "non")
+
+
+def _opposites(word):
+    """The words that say the opposite of `word`: its ANTONYMS partners, the word without its negating prefix ("unstable": stable) and the word with one ("stable": unstable)."""
+    found = {b if a == word else a for a, b in ANTONYMS if word in (a, b)}
+    found.add(_prefix_opposites(word))
+    found.update(prefix + word for prefix in _PREFIXES if _prefix_opposites(prefix + word) == word)
+    return found - {""}
+
+
+def _opposed_in(claim, support):
+    """The content terms of `claim` whose opposite word occurs in `support`. A two-term sentence with such a term ("The policy is deterministic." against a passage saying
+    "stochastic") is a claim the passages can contradict (24 Dec 2026: it was never assessed, so it was accepted); any other two-term sentence stays too vague to judge."""
+    there = set(re.findall(r"[a-z][a-z-]*", support.lower()))
+    return {term for word in set(re.findall(r"[a-z][a-z-]*", claim.lower())) if _opposites(word) & there for term in _terms(word)}
 
 
 def _states_a_ratio(sentence):
@@ -404,9 +441,13 @@ def quantity_phrases(sentence):
     return [phrase for _, phrase in _phrase_spans(sentence)]
 
 
+# "the top-2 experts" (24 Dec 2026): the number after "top-" counts the noun that follows, unless that noun is a metric ("top-1 accuracy" is a measure, not one accuracy)
+_TOP_N = re.compile(r"\b(top)-(?=\d+\s+(?!(?:accuracy|error|errors|score|scores|precision|recall|performance|rate|rates)\b)[a-z])", re.IGNORECASE)
+
+
 def _phrase_spans(sentence):
     """quantity_phrases with the (start, end) of each number in the whitespace-normalised sentence."""
-    text, found = " ".join(str(sentence).split()), []
+    text, found = _TOP_N.sub(r"\1 ", " ".join(str(sentence).split())), []  # "top-2 experts" counts 2 experts, like "top 2 experts" (same length, so the spans still fit the sentence)
     for match in _NUMBER.finditer(text):
         value = _value(match)
         if value is None or (value == 1 and match.group(0).lower() == "one") or (match.group("u") or "").strip():
@@ -446,13 +487,384 @@ def _duration_backed(value, rel, head, modifiers, stated):
     return any(compare_quantities(claimed, (p[0] * other, p[1])) == "supports" for p in stated if not p[3] and (other := _unit_seconds(p[2])) is not None)
 
 
+def _between_ranges(sentence):
+    """[(low, high, head, modifiers)] for each "between A and B" a sentence states of a counted thing (26 Dec 2026): "a batch size between 32 and 128" bounds the batch size to [32, 128].
+    Both ends must be numbers, so "between the encoder and decoder" is no range."""
+    text, found = " ".join(str(sentence).split()), []
+    for match in re.finditer(r"\bbetween\s+", text, re.IGNORECASE):
+        low = _NUMBER.match(text, match.end())
+        joint = re.match(r"\s+and\s+", text[low.end():], re.IGNORECASE) if low else None
+        high = _NUMBER.match(text, low.end() + joint.end()) if low and joint else None
+        if low is None or high is None:
+            continue
+        a, b = _value(low), _value(high)
+        if a is None or b is None or a >= b or (low.group("u") or "").strip() or (high.group("u") or "").strip():
+            continue
+        head, modifiers = _phrase(text, high.start(), high.end())  # "between 32 and 128 tokens"
+        if not head:  # "a batch size between 32 and 128": read as "a batch size of 32"
+            written = low.group(0)
+            head, modifiers = _phrase(text[:match.start()] + "of " + written + text[high.end():], match.start() + 3, match.start() + 3 + len(written))
+        if head:
+            found.append((a, b, head, modifiers))
+    return found
+
+
+_STATED_SPAN = re.compile(r"\b(?:(?P<between>between)|(?P<from>(?:(?:ranges?|ranging|varies|vary|varying)\s+)?from))\s+", re.IGNORECASE)
+_SPAN_BOUND = re.compile(r"\b(?P<rel>more\s+than|greater\s+than|over|above|at\s+least|fewer\s+than|less\s+than|under|below|at\s+most|up\s+to)\s+(?=\d)", re.IGNORECASE)
+_SCI = r"\d+(?:\.\d+)?(?:[eE][-+]?\d+|\s*[x×]\s*10\^?[-−]?\d+)"
+_SCIENTIFIC_SPAN = re.compile(rf"\b(?:between|from)\s+(?P<low>{_SCI})\s+(?:and|to)\s+(?P<high>{_SCI})(?!\w|\.\d)|(?<![\w.])(?P<point>{_SCI})(?!\w|\.\d)")
+
+
+def _sci_value(text):
+    """The value of "5e-5" or "3 x 10^-4"."""
+    mantissa, exponent = re.split(r"\s*(?:[eE]|[x×]\s*10\^?)\s*", text.replace("−", "-"), maxsplit=1)
+    return float(mantissa) * 10 ** float(exponent)
+
+
+_DASHED_SPAN = re.compile(r"(?<![\w.\-–])(?P<low>\d+(?:\.\d+)?)\s*[-–]\s*(?P<high>\d+(?:\.\d+)?)(?!\w|\.\d|\s*[-–]\s*\d)")
+_NOT_A_SPAN = re.compile(r"\b(?:pages?|pp\.?|p\.|equations?|eqs?\.?|sections?|§|tables?|figures?|figs?\.?|lines?|chapters?|appendix|steps?|rows?|columns?|layers?\s+\d+\s*$)\s*\(?$", re.IGNORECASE)
+_SPAN_RELATIONS = {"more than": "gt", "greater than": "gt", "over": "gt", "above": "gt", "at least": "ge", "fewer than": "lt", "less than": "lt", "under": "lt", "below": "lt", "at most": "le", "up to": "le"}
+_SPAN_LEAD = re.compile(r"\s+(?:is|are|was|were|lies|lie|ranges?|varies|vary)\s*$|\s+(?:ranging|varying)\s*$", re.IGNORECASE)
+
+
+def _span_phrase(text, start, end, high_start, high_end):
+    """(head, modifiers) of what a stated span or bound counts: the noun after its last number ("between 4 and 16 experts"), else the noun phrase before it ("the batch size is between")."""
+    head, modifiers = _phrase(text, high_start, high_end) if re.match(r"\s*[A-Za-z]", text[high_end:]) else ("", ())
+    if head:
+        return head, modifiers
+    lead = _SPAN_LEAD.sub(" is", text[:start].rstrip()) + " "
+    lead = lead if re.search(r"\b(?:is|of)\s*$", lead) else lead.rstrip() + " of "
+    return _phrase(lead + "1", len(lead), len(lead) + 1)
+
+
+def _stated_spans(sentence):
+    """[(interval, head, modifiers, is a span)] for each number a sentence gives of a counted thing (27 Dec 2026): "between A and B", "from A to B" and "ranges from A to B" are the
+    interval [A, B]; "more than N", "at most N" and the like are open intervals; a bare N is the point [N, N]. "between the encoder and decoder" names no numbers and is no span."""
+    text, found, used = " ".join(str(sentence).split()), [], []
+    for match in _STATED_SPAN.finditer(text):
+        low = _NUMBER.match(text, match.end())
+        joint = re.match(r"\s+(?:and|to)\s+" if match.group("between") else r"\s+to\s+", text[low.end():], re.IGNORECASE) if low else None
+        high = _NUMBER.match(text, low.end() + joint.end()) if low and joint else None
+        if low is None or high is None:
+            continue
+        a, b = _value(low), _value(high)
+        if a is None or b is None or a >= b or (low.group("u") or "").strip() or (high.group("u") or "").strip():
+            continue
+        head, modifiers = _span_phrase(text, match.start(), match.end(), high.start(), high.end())
+        if head:
+            found.append(((a, True, b, True), head, modifiers, True))
+        used.append((match.start(), high.end()))
+    for match in _SCIENTIFIC_SPAN.finditer(text):  # "between 1e-5 and 1e-4", "a learning rate of 5e-5" (28 Dec 2026)
+        low_text, high_text = match.group("low") or match.group("point"), match.group("high")
+        a_value, b_value = _sci_value(low_text), _sci_value(high_text) if high_text else _sci_value(low_text)
+        if any(a <= match.start() < b for a, b in used) or a_value > b_value:
+            continue
+        head, modifiers = _span_phrase(text, match.start(), match.end(), match.end(), match.end())
+        if head:
+            found.append(((a_value, True, b_value, True), head, modifiers, bool(high_text)))
+        used.append((match.start(), match.end()))
+    for match in _DASHED_SPAN.finditer(text):  # "a batch size of 32-128", "32–128 tokens": not pages, equations, sections or years (28 Dec 2026)
+        a_value, b_value = float(match.group("low")), float(match.group("high"))
+        if any(a <= match.start() < b for a, b in used) or a_value >= b_value or _NOT_A_SPAN.search(text[:match.start()]) or (a_value.is_integer() and 1800 <= a_value <= 2100 and 1800 <= b_value <= 2100):
+            continue
+        head, modifiers = _span_phrase(text, match.start(), match.start(), match.start("high"), match.end())
+        if head:
+            found.append(((a_value, True, b_value, True), head, modifiers, True))
+        used.append((match.start(), match.end()))
+    for match in _SPAN_BOUND.finditer(text):
+        number = _NUMBER.match(text, match.end())
+        value = _value(number) if number else None
+        if number is None or value is None or any(a <= match.start() < b for a, b in used):
+            continue
+        head, modifiers = _span_phrase(text, match.start(), match.end(), number.start(), number.end())
+        if head:
+            found.append((_interval(value, _SPAN_RELATIONS[" ".join(match.group("rel").lower().split())]), head, modifiers, False))
+        used.append((match.start(), number.end()))
+    for number in _NUMBER.finditer(text):
+        value = _value(number)
+        if value is None or not number.group("d") or any(a <= number.start() < b for a, b in used):
+            continue
+        head, modifiers = _span_phrase(text, number.start(), number.start(), number.start(), number.end())
+        if head:
+            found.append(((value, True, value, True), head, modifiers, False))
+    return found
+
+
+def _span_verdict(claim, sentences):
+    """(verdict, reason) for a claim that states a span ("between 32 and 128", "from 32 to 128"), or a bound against a span the passages state, compared with the passages' span, bound or
+    value of the same counted thing (27 Dec 2026): what the passages allow lying inside the claim's span supports it, nothing in common contradicts it, a partial overlap is insufficient
+    evidence. None when the claim states no span, no bound against a span, or the passages give nothing of that thing."""
+    mine = _stated_spans(claim)
+    theirs = [span for sentence in sentences for span in _stated_spans(sentence)]
+    for interval, head, modifiers, is_span in mine:
+        unit = _unit_seconds(head)
+        if unit is not None:  # "between 2 and 4 hours" against "150 minutes": durations are compared in seconds (28 Dec 2026)
+            interval = (interval[0] * unit, interval[1], interval[2] * unit, interval[3])
+            theirs = [((t[0][0] * other, t[0][1], t[0][2] * other, t[0][3]), head, t[2], t[3]) if (other := _unit_seconds(t[1])) is not None else t for t in theirs]
+        same = [t for t in theirs if _same_word(t[1], head) and all(any(_same_word(m, n) for n in t[2]) for m in modifiers)]
+        if not same or not (is_span or (interval[0] != interval[2] and any(t[3] for t in same))):
+            continue
+        thing = " ".join([*modifiers, head])
+        if any(_within(t[0], interval) for t in same):
+            return SUPPORTED, f"the passages' {thing} lies within the claim's"
+        if all(_apart(t[0], interval) for t in same):
+            return CONTRADICTED, f"the claim's {thing} has no value in common with the passages'"
+        return INSUFFICIENT, f"the passages' {thing} only partly overlaps the claim's"
+    return None
+
+
+_TABLE_ROW_SENTENCE = re.compile(r"^Table\s+(?P<table>\S+)\s+\((?P<caption>.*)\)\s+row\s+(?P<label>[^:]+):\s+(?P<cells>.+?)\.?$")
+_TABLE_CELL = re.compile(r"^(?P<header>[^:(]+?)(?:\s+\((?P<subs>[^)]*)\))?:\s+(?P<values>.+)$")
+_CELL_CLAIM = re.compile(r"^(?P<subject>.+?)\s+(?:(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?:an?\s+)?(?:score\s+of\s+)?|(?:has|have|had)\s+an?\s+score\s+of\s+)(?:(?P<bound>about|around|roughly|approximately|nearly|almost|over|above|more\s+than|at\s+least|under|below|less\s+than|at\s+most)\s+)?(?P<value>\d+(?:\.\d+)?)\s*%?"
+                         r"\s+(?:on|in)\s+(?:the\s+)?(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)(?P<rest>.*?)\.?$")
+
+
+_CELL_CLAIM_ORDERS = (re.compile(r"^(?P<subject>.+?)['’]s\s+(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)\s+(?:score|accuracy|result)\s+(?:is|was|of)\s+(?:(?P<bound>about|around|roughly|approximately|nearly|almost|over|above|more\s+than|at\s+least|under|below|less\s+than|at\s+most)\s+)?(?P<value>\d+(?:\.\d+)?)\s*%?(?P<rest>.*?)\.?$"),
+                      re.compile(r"^On\s+(?:the\s+)?(?P<header>[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?)\s*,\s*(?P<subject>.+?)\s+(?:scores?|scored|reach(?:es|ed)?|achieve[sd]?|obtain(?:s|ed)?|gets?|got)\s+(?:(?P<bound>about|around|roughly|approximately|nearly|almost|over|above|more\s+than|at\s+least|under|below|less\s+than|at\s+most)\s+)?(?P<value>\d+(?:\.\d+)?)\s*%?(?P<rest>.*?)\.?$", re.IGNORECASE))
+
+
+def _cell_conditions(text):
+    """`text` with the prompting conditions spelled as a table's sub-columns spell them: "chain-of-thought" and "chain of thought" are "cot", "standard prompting" is "standard", an
+    external calculator is "ext calc" (28 Dec 2026, 29 Dec 2026)."""
+    text = re.sub(r"(?:\+\s*)?\b(?:(?:an?\s+)?external\s+calculator|ext\.?\s*calc\.?)(?!\w)", "ext calc", text)
+    return re.sub(r"\bstandard\s+prompting\b", "standard", re.sub(r"chain[\s-]+of[\s-]+thought", "cot", text))
+
+
+_CONDITION_ROW = re.compile(r"^(?P<base>.+?)\s*\((?P<tag>standard|chain[\s-]+of[\s-]+thought|cot|\+?\s*ext\.?\s*calc\.?|external\s+calculator)\)$", re.IGNORECASE)
+
+
+def _condition_rows(rows):
+    """`rows` with the prompting-condition rows of one table folded into one row per model (29 Dec 2026): "GPT-3 175B (standard)", "GPT-3 175B (chain of thought)" and "GPT-3 175B
+    (+ ext. calc)" of Table 1 become the row "GPT-3 175B" whose cells hold one value per condition, like a paired cell, so a claim naming the model and a condition is checked against the
+    row of that condition and one naming none against every value. Any other parenthesised label ("HellaSwag (10-shot)") is left as it is."""
+    out: list = []
+    folded: dict = {}
+    for table, label, cells in rows:
+        found = _CONDITION_ROW.match(label)
+        if not found:
+            out.append((table, label, cells))
+            continue
+        condition = _cell_conditions(found.group("tag").lower()).strip()
+        key = (table, found.group("base").strip().lower())
+        if key not in folded:
+            folded[key] = (table, found.group("base").strip(), {})
+            out.append(folded[key])
+        for header, values in cells.items():
+            if len(values) == 1:
+                folded[key][2].setdefault(header, []).append((condition, values[0][1]))
+    return out
+
+
+def _table_rows(sentences):
+    """[(table, row label, {header: [(condition, value)]})] of the table-row sentences evidence.table_row_passages writes ("Table 2 (caption) row Mixtral 8x7B: MMLU: 70.6%; ..."): a
+    paired cell ("GSM8K (standard / CoT): 17.9 56.9") keeps each value with its condition; a cell whose values do not match its conditions one for one keeps them with no condition."""
+    rows = []
+    for sentence in sentences:
+        match = _TABLE_ROW_SENTENCE.match(" ".join(str(sentence).split()))
+        if not match:
+            continue
+        cells: dict[str, list] = {}
+        for cell in match.group("cells").split("; "):
+            parsed = _TABLE_CELL.match(cell.strip())
+            if not parsed:
+                continue
+            values = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", re.sub(r"\(\s*[+-]\s*\d[\d.]*\s*\)", "", parsed.group("values")))]  # "46.9 (+31.3)": the gain is not a value of the cell
+            subs = [sub.strip().lower() for sub in (parsed.group("subs") or "").split("/") if sub.strip()]
+            cells[parsed.group("header").strip().lower()] = list(zip(subs, values)) if subs and len(subs) == len(values) else [("", v) for v in values]
+        rows.append((match.group("table"), match.group("label").strip(), cells))
+    return _condition_rows(rows)
+
+
+def _is_proportion(written, after=""):
+    """Whether a number as written is a proportion ("0.706"): a decimal below one with no percent sign after it."""
+    return bool(re.fullmatch(r"0?\.\d+", written)) and not after.lstrip().startswith(("%", "percent", "per cent"))
+
+
+def _percent_named(value, sentences):
+    """`value` x 100 when the sentences state that figure as a percentage ("0.706" and "70.6%" are one figure), else `value` (25 Dec 2026). Only a percentage the passages print is
+    matched, so a count or a plain score is never scaled."""
+    scaled = round(value * 100, 10)
+    return scaled if any(re.search(rf"(?<![\d.]){re.escape(show_number(scaled))}\s*(?:%|percent\b|per\s?cent\b)", str(s)) for s in sentences) else value
+
+
+_APPROXIMATE_BOUNDS = ("about", "around", "roughly", "approximately", "nearly", "almost")
+
+
+def _bound_holds(bound, claimed, stated, decimals):
+    """Whether a cell's `stated` value is what "<bound> <claimed>" says: an approximation holds within half a unit of the claim's last digit or 1% of it, whichever is wider;
+    "over" / "above" / "more than" need a larger value, "at least" an equal or larger one, "under" / "below" / "less than" a smaller one, "at most" an equal or smaller one."""
+    if bound in _APPROXIMATE_BOUNDS:
+        return abs(stated - claimed) <= max(0.5 * 10 ** -decimals, 0.01 * abs(claimed)) + 1e-9
+    return {"over": stated > claimed, "above": stated > claimed, "more than": stated > claimed, "at least": stated >= claimed,
+            "under": stated < claimed, "below": stated < claimed, "less than": stated < claimed, "at most": stated <= claimed}.get(bound, False)
+
+
+def _versioned_row(subject, label, rows, sentences):
+    """True when `subject` names the row label's unversioned family with a version and the label's size ("gpt-3 175b" for "GPT 175B"), the passages name that version outside the
+    table rows ("GPT-3"), and no row has the versioned name. Without that evidence the mapping is uncertain and nothing is matched."""
+    words = label.lower().split()
+    if len(words) != 2 or not re.fullmatch(r"[a-z]+", words[0]) or not re.fullmatch(r"(?:\d+x)?\d+(?:\.\d+)?[bmkt]", words[1]):
+        return False
+    hit = re.search(rf"(?<![\w-]){re.escape(words[0])}-?(\d+(?:\.\d+)?)\s+{re.escape(words[1])}(?![\w.])", subject)
+    if not hit or any(re.match(rf"{re.escape(words[0])}-?{re.escape(hit.group(1))}\s", other[1].lower()) for other in rows):
+        return False
+    return any(not _TABLE_ROW_SENTENCE.match(" ".join(str(s).split())) and re.search(rf"(?<![\w-]){re.escape(words[0])}-?{re.escape(hit.group(1))}(?![\w.])", str(s), re.IGNORECASE)
+               for s in sentences)
+
+
+def _table_cell_verdict(claim, sentences):
+    """(verdict, reason) for "X scores V on H" against the table-row sentences of the passages (27 Dec 2026): the row named X and the column H decide. The cell's value supports the
+    claim and another value contradicts it; a row with no column H, a model no row names, or a paired cell the claim names no condition of is insufficient evidence. None when the
+    claim is not of that form or the passages hold no table row."""
+    rows = _table_rows(sentences)
+    text = " ".join(str(claim).split()).rstrip(".")
+    match = _CELL_CLAIM.match(text) or next((m for m in (order.match(text) for order in _CELL_CLAIM_ORDERS) if m), None)  # "X's MMLU score is V", "On MMLU, X scores V" (28 Dec 2026)
+    if not rows or not match:
+        return None
+    subject, header, value, rest = match.group("subject").lower(), match.group("header").lower(), float(match.group("value")), _cell_conditions(match.group("rest").lower())
+    if _is_proportion(match.group("value"), text[match.end("value"):]):  # "0.706 on MMLU" against a "70.6%" cell: one figure written two ways (25 Dec 2026)
+        value = _percent_named(value, sentences)
+    named = [row for row in rows if re.search(rf"(?<![\w.]){re.escape(row[1].lower())}(?![\w.])", subject)]
+    if not named:  # "GPT-3 175B" for the row "GPT 175B", when the passages name GPT-3 themselves and no row is "GPT-3 175B" (25 Dec 2026)
+        named = [row for row in rows if _versioned_row(subject, row[1], rows, sentences)]
+    if not named:  # a table given the other way round, a benchmark per row and a model per column (Mixtral's Table 3) (28 Dec 2026)
+        turned = [(row[0], column, {header: values}) for row in rows if re.sub(r"\s*\([^)]*\)", "", row[1]).strip().lower() == header
+                  for column, values in row[2].items() if re.search(rf"(?<![\w.]){re.escape(column)}(?![\w.])", subject)]
+        named = turned
+    if not named:
+        return INSUFFICIENT, f"no table row in the passages is the {match.group('subject')!r} row"
+    cells = [(row, row[2][header]) for row in named if header in row[2]]
+    if not cells:
+        return INSUFFICIENT, f"the {named[0][1]} row of Table {named[0][0]} has no {match.group('header')} column"
+    row, values = cells[0]
+    conditions = [v for v in values if v[0] and re.search(rf"(?<!\w){re.escape(v[0])}(?!\w)", rest)]
+    if len(values) > 1 and len(conditions) > 1:
+        return (INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {len(values)} {match.group('header')} values and the claim names more than one of their conditions")
+    bound = " ".join((match.group("bound") or "").lower().split())
+    if bound:  # "about 71%", "over 70%", "under 70%" against the cell (25 Dec 2026)
+        decimals = len(match.group("value").split(".")[1]) if "." in match.group("value") else 0
+        held = lambda stated: _bound_holds(bound, value, stated, decimals)  # noqa: E731
+        chosen = conditions if len(conditions) == 1 else values
+        if len(conditions) > 1:
+            return (INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {len(values)} {match.group('header')} values and the claim names more than one of their conditions")
+        listed = ", ".join(f"{show_number(v)}{f' ({c})' if c else ''}" for c, v in chosen)
+        if all(held(v) for _, v in chosen):
+            return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {match.group('header')}: {listed} is {bound} {show_number(value)}"
+        if not any(held(v) for _, v in chosen):
+            return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {match.group('header')}, which is not {bound} {show_number(value)}"
+        return INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {listed} for {match.group('header')}, and the claim does not say which is {bound} {show_number(value)}"
+    if len(values) > 1 and not conditions:  # "PaLM 540B scores 56.9 on GSM8K" against "17.9 56.9" under "standard / CoT": a value of the cell, under the condition it has (25 Dec 2026)
+        listed = ", ".join(f"{show_number(v)}{f' ({c})' if c else ''}" for c, v in values)
+        hits = [(c, v) for c, v in values if abs(v - value) < 1e-9]
+        if hits:
+            under = " or ".join(sorted({c for c, _ in hits if c}))
+            return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {match.group('header')}{f' ({under})' if under else ''}; the claim names no condition"
+        return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {match.group('header')}, not {show_number(value)}"
+    stated = (conditions or values)[0][1]
+    if abs(stated - value) < 1e-9:
+        return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {match.group('header')}"
+    return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {show_number(stated)} for {match.group('header')}, not {show_number(value)}"
+
+
+_UP_VERBS = r"improves?|improved|increases?|increased|rises|rose|raises?|raised|boosts?|boosted|helps?|helped|lifts?|lifted"
+_DOWN_VERBS = r"hurts?|harms?|harmed|lowers?|lowered|reduces?|reduced|drops?|dropped|decreases?|decreased|falls?|fell|declines?|declined"
+_NUM = r"\d+(?:\.\d+)?"
+_HEADER = r"[A-Za-z0-9][\w.-]*(?:\s+[A-Z0-9][\w.-]*)?"
+_CHANGE_FROM_TO = (re.compile(rf"^(?P<subject>.+?)\s+(?P<verb>{_UP_VERBS}|{_DOWN_VERBS}|goes|went)\s+from\s+(?P<a>{_NUM})\s*%?\s+to\s+(?P<b>{_NUM})\s*%?\s+(?:on|in)\s+(?:the\s+)?(?P<header>{_HEADER})(?P<rest>.*)$"),
+                   re.compile(rf"^(?P<subject>.+?)\s+(?P<verb>{_UP_VERBS}|{_DOWN_VERBS}|goes|went)\s+(?:on|in)\s+(?:the\s+)?(?P<header>{_HEADER})\s+from\s+(?P<a>{_NUM})\s*%?\s+to\s+(?P<b>{_NUM})\s*%?(?P<rest>.*)$"))
+_CONDITION_EFFECT = re.compile(rf"^(?P<condition>.+?)\s+(?P<verb>{_UP_VERBS}|{_DOWN_VERBS})\s+(?P<subject>.+?)\s+(?:on|in)\s+(?:the\s+)?(?P<header>{_HEADER})"
+                               rf"(?:\s+by\s+(?P<delta>{_NUM})\s*(?:percentage\s+points?|points?|%)?)?(?P<rest>.*)$")
+
+
+def _table_change_verdict(claim, sentences):
+    """(verdict, reason) for a claimed change between the paired conditions of one table cell (25 Dec 2026): "PaLM 540B improves from 17.9 to 56.9 on GSM8K with CoT" and
+    "Chain-of-thought prompting hurts PaLM 540B on GSM8K" against "GSM8K (standard / CoT): 17.9 56.9". The row the claim names and its column decide: the stated figures must be
+    two of the cell's values under different conditions (the later one under the condition the claim names, if it names one), and the change must go the way the verb says.
+    A row with one value per cell cannot show a change. None when the claim is not of that form, or no table row is in the passages."""
+    rows = _table_rows(sentences)
+    text = re.sub(r"(?i)\bstandard\s+prompting\b", "standard", re.sub(r"(?i)chain[\s-]+of[\s-]+thought", "cot", " ".join(str(claim).split()).rstrip(".")))
+    text = re.sub(r"(?i)\bCoT\b", "cot", text)
+    found = next((m for m in (pattern.match(text) for pattern in (*_CHANGE_FROM_TO, _CONDITION_EFFECT)) if m), None)
+    if not rows or not found:
+        return None
+    groups = found.groupdict()
+    subject, header, rest = groups["subject"].lower(), groups["header"].lower(), (groups.get("rest") or "").lower()
+    condition_words = (groups.get("condition") or "").lower()
+    if groups.get("condition") is not None and not re.search(r"\b(?:cot|standard)\b", condition_words):
+        return None  # "Data quality improves the model on MMLU": not a prompting condition of a table
+    named = [row for row in rows if re.search(rf"(?<![\w.]){re.escape(row[1].lower())}(?![\w.])", subject)]
+    cells = [(row, row[2][header]) for row in named if header in row[2]]
+    if not named:
+        return INSUFFICIENT, f"no table row in the passages is the {groups['subject']!r} row"
+    if not cells:
+        return INSUFFICIENT, f"the {named[0][1]} row of Table {named[0][0]} has no {groups['header']} column"
+    row, values = cells[0]
+    paired = [(c, v) for c, v in values if c]
+    if len(paired) < 2:
+        return INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives one {groups['header']} value, so it shows no change between conditions"
+    listed = ", ".join(f"{show_number(v)} ({c})" for c, v in paired)
+    up = bool(re.fullmatch(_UP_VERBS, groups["verb"].lower())) if groups["verb"].lower() not in ("goes", "went") else None
+    target = next((c for c, _ in paired if re.search(rf"\b{re.escape(c)}\b", condition_words or rest)), None)
+    if groups.get("a") is not None:
+        a, b = float(groups["a"]), float(groups["b"])
+        before = [c for c, v in paired if abs(v - a) < 1e-9]
+        after = [c for c, v in paired if abs(v - b) < 1e-9 and (target is None or c == target)]
+        if not before or not after or set(before) == set(after):
+            return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {groups['header']}, not a change from {show_number(a)} to {show_number(b)}"
+        if up is not None and (b > a) != up:
+            return CONTRADICTED, f"Table {row[0]}: {show_number(a)} to {show_number(b)} for {groups['header']} is not the change the claim's verb says"
+        return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {groups['header']}: {listed}"
+    if target is None:
+        return INSUFFICIENT, f"the {row[1]} row of Table {row[0]} has no {condition_words} value for {groups['header']}"
+    others = [(c, v) for c, v in paired if c != target]
+    baseline = next(((c, v) for c, v in others if c == "standard"), others[0] if len(others) == 1 else None)
+    if baseline is None:
+        return INSUFFICIENT, f"the {row[1]} row of Table {row[0]} gives {listed} for {groups['header']}, and the claim does not say what the change is measured from"
+    value = dict(paired)[target]
+    if abs(value - baseline[1]) < 1e-9 or (value > baseline[1]) != up:
+        return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {groups['header']}: {target} does not {groups['verb'].lower().rstrip('s')} it"
+    if groups.get("delta") and abs(abs(value - baseline[1]) - float(groups["delta"])) > 0.05 + 1e-9:
+        return CONTRADICTED, f"Table {row[0]} gives the {row[1]} row {listed} for {groups['header']}: a change of {show_number(round(abs(value - baseline[1]), 6))}, not {groups['delta']}"
+    return SUPPORTED, f"Table {row[0]}, row {row[1]}, column {groups['header']}: {listed}"
+
+
+def _range_binding(claim, sentences):
+    """(verdict, reason) for a claimed count of a thing the passages bound with "between A and B": contradicted outside the range, insufficient_evidence inside it (the boundaries included), since a range
+    does not pin one value; None when no range of that thing is stated (26 Dec 2026)."""
+    ranges = [r for sentence in sentences for r in _between_ranges(sentence)]
+    if not ranges:
+        return None
+    for value, rel, head, modifiers in quantity_phrases(claim):
+        mine = [r for r in ranges if _same_word(r[2], head) and all(any(_same_word(m, n) for n in r[3]) for m in modifiers) and len(r[3]) == len(modifiers)]
+        if not mine:
+            continue
+        thing = " ".join([*modifiers, head])
+        span = ", ".join(f"between {show_number(low)} and {show_number(high)}" for low, high, _, _ in mine)
+        claimed = (value, rel, False)
+        if all(compare_quantities(claimed, (low, "ge")) == "contradicts" or compare_quantities(claimed, (high, "le")) == "contradicts" for low, high, _, _ in mine):
+            return CONTRADICTED, f"the claim says {_said(value, rel)} {thing} where the passages state {span}"
+        return INSUFFICIENT, f"the passages state {thing} {span}, which neither confirms nor rules out {_said(value, rel)}"
+    return None
+
+
 def quantity_binding(claim, sentences):
     """(verdict, reason) when a count the claim states is not backed by the same counted thing in the cited sentences, else None. A count is backed only by a stated count of the same head noun whose modifiers
     include the claim's ('8 heads' is backed by '8 key-value heads'); a number that occurs in the passage for another noun ('6 decoder layers' for '6 heads') backs nothing.
     * contradicted: the passages state that exact phrase with a value the claim's does not match;
     * insufficient_evidence: the passages count no such thing, count it only with other modifiers (6 heads against 8 key-value heads: the query heads are not stated), or give the number for something else."""
+    ranged = _range_binding(claim, sentences)
+    if ranged:
+        return ranged
     stated = [phrase for sentence in sentences for phrase in quantity_phrases(sentence)]
+    proportions = {_value(m) for m in _NUMBER.finditer(str(claim)) if _value(m) is not None and _is_proportion(m.group(0).strip(), str(claim)[m.end():])}
     for value, rel, head, modifiers in quantity_phrases(claim):
+        if value in proportions and _percent_named(value, sentences) != value:  # "an accuracy of 0.706" against "an accuracy of 70.6%" (25 Dec 2026)
+            continue
+        if value in proportions:  # "an accuracy of 0.71" against "an accuracy of 70.6%": the passage's percentage of the same thing is another figure
+            given = [float(m.group(1)) for sentence in sentences if any(_same_word(w, head) for w in re.findall(r"[A-Za-z][\w-]*", str(sentence)))
+                     for m in re.finditer(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|percent\b|per\s?cent\b)", str(sentence))]
+            if given and rel == "eq":
+                return CONTRADICTED, f"the claim gives {head} as {show_number(value)} ({show_number(round(value * 100, 10))}%) where the passages state {', '.join(show_number(g) + '%' for g in given)}"
         claimed = (value, rel, False)
         peers = [p for p in stated if _same_word(p[2], head)]
         compatible = [p for p in peers if all(any(_same_word(m, n) for n in p[3]) for m in modifiers)]
@@ -786,6 +1198,18 @@ SUPPORTED, CONTRADICTED, INSUFFICIENT = "supported", "contradicted", "insufficie
 VERDICTS = (SUPPORTED, CONTRADICTED, INSUFFICIENT)
 
 
+def _passage_sentences(passage):
+    """The sentences of one evidence passage (29 Dec 2026). A table-row passage ("Table 2 (caption) row X: ...") stays one sentence whatever its caption says: a caption of several sentences
+    ("... Mixtral outperforms or matches Llama 2 70B performance ...") used to cut the row in two, so the row was no longer a row and the caption's comparison was read as evidence for
+    its cells. The caption's own sentences follow as sentences of their own, so a claim about the caption is still checked against it."""
+    flat = " ".join(str(passage).split())
+    match = _TABLE_ROW_SENTENCE.match(flat)
+    if not match:
+        return split_sentences(flat)
+    caption = match.group("caption")
+    return [flat, *(s for s in split_sentences(caption) if len(s.split()) > 3 and s != caption)]
+
+
 def assess(answer, passages, known_text=""):
     """[{claim, verdict, reason}] for every claim of `answer`, the verdict one of VERDICTS. The meaning of each, all from rules and none from a similarity score:
     * contradicted: a cited passage sentence that best matches the claim says the opposite (a negation the claim lacks or adds, an antonym, a reversed comparison, a different object of the same verb, "all" where the
@@ -803,15 +1227,16 @@ def assess(answer, passages, known_text=""):
     synonyms = _synonym_map()
     registry = _registry_names()
     aliases = [(c.name, c.aliases) for c in _registry()]
-    every = [s for passage in passages for s in split_sentences(" ".join(passage.split()))]
-    for claim in claims_of(answer):
+    every = [s for passage in passages for s in _passage_sentences(passage)]
+    for claim in claims_of(answer, support):
         terms = _terms(without_comparators(claim)) or _terms(claim)  # "fewer than 10 examples": the bound is the quantity rules' to compare, not a term the passage must repeat (23 Dec 2026)
         if len(terms) > 2:
             terms = {t for t in terms if not (t in _NUMBER_WORDS and t not in support_terms)} or terms  # "eight experts" for "8 experts": the number is the quantity rules' to compare, not a term the passage must spell the same way
         if any(_same_steps(claim, s) for s in every) and len(_without_order_words(terms)) >= 2:
             terms = _without_order_words(terms)  # "A comes before B" restates "first A, then B": the ordering words are not content the passage must repeat (19 Dec 2026)
         related = [s for s in every if len(terms & _terms(s)) >= (1 if _MEASURE_WORD.search(claim) or _names_a_value(claim) else 2)]
-        if any(_unit_clash(claim, s) or _split_clash(claim, s) for s in every if len(terms & _terms(s)) >= 1):
+        spanned = _table_cell_verdict(claim, every) or _table_change_verdict(claim, every) or _span_verdict(claim, every)
+        if not spanned and any(_unit_clash(claim, s) or _split_clash(claim, s) for s in every if len(terms & _terms(s)) >= 1):
             fail("contradicted", f"{claim!r} gives a duration in a unit or a count for a dataset split that the passage states for something else")
             continue
         family = next((clash for clash in (_family_clash(claim, s) for s in related) if clash), None) or (_schedule_clash(claim, " ".join(related)) if related else None)  # every related sentence at once: a later "then decayed" sentence is another phase
@@ -824,21 +1249,30 @@ def assess(answer, passages, known_text=""):
         in_passages = {t for t in terms if _present(t, support_terms, synonyms)}
         if _FROM_TO.search(claim) and _FROM_TO.search(support):  # "increased from 60% to 70%" against "decreased from 70% to 60%" (24 Dec 2026): the opposite direction word is the
             in_passages |= {t for t in terms if _opposed_direction(t, support_terms)}  # same term read the other way, so the ends of the change, not coverage, decide
+        if len(terms) < MIN_TERMS:  # a short claim whose predicate the passage states the opposite of ("deterministic" against "stochastic"): the opposition rules below, not coverage, decide
+            in_passages |= {t for t in terms if t in _opposed_in(claim, support)}
         covered = in_passages | {t for t in terms if _present(t, known_terms, synonyms)}
+        if spanned and spanned[0] != SUPPORTED:
+            fail(spanned[0], f"{claim!r}: {spanned[1]}")
+            continue
+        if spanned:  # "between 32 and 128" backed by a batch size of 64: the ends of the span are the span rules' to compare, not terms or names the passage must repeat
+            in_passages, covered = in_passages | terms, covered | terms
+        if any(_same_comparison(claim, s) for s in every):  # "performs better than B" restates "outperforms B": the comparison words are the rules' to compare, not terms to repeat
+            in_passages, covered = in_passages | terms, covered | terms
         if len(covered) / len(terms) < MIN_COVERAGE or len(in_passages) < min(2, len(terms)):
             fail("insufficient_evidence", f"{claim!r} is not covered by the cited passages ({len(in_passages)} of {len(terms)} of its terms occur in them)")
             continue
-        overlapping = [sentence for sentence in (s for passage in passages for s in split_sentences(" ".join(passage.split()))) if len(terms & _terms(sentence)) >= (min(3, len(terms)) if _states_a_ratio(claim) and len(terms) >= 2 else 3)]  # a short percentage claim ("The win rate is 61%.") shares all of its terms
+        overlapping = [sentence for sentence in (s for passage in passages for s in _passage_sentences(passage)) if len(terms & _terms(sentence)) >= (min(3, len(terms)) if _states_a_ratio(claim) and len(terms) >= 2 else 3)]  # a short percentage claim ("The win rate is 61%.") shares all of its terms
         conflict = next((reason for reason in (quantity_conflict(claim, sentence) for sentence in overlapping if not _qualified_backed(claim, sentence)) if reason), "") if overlapping and not any(not quantity_conflict(claim, sentence) for sentence in overlapping if quantities(sentence)) else ""
         if not conflict:
             close = [sentence for sentence in every if len(terms & _terms(sentence)) >= min(2, len(terms))]  # "The learning rate is 3e-4." names two terms: enough to say which value the sentence states
             conflict = next((reason for reason in (_scientific_conflict(claim, sentence) for sentence in (overlapping or close)) if reason), "")
-        if conflict:
+        if conflict and not spanned:
             fail("contradicted", f"{claim!r}: {conflict}")
             continue
-        shared_best = max([s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support], key=lambda s: len(terms & _terms(s)))
+        shared_best = max([s for passage in passages for s in _passage_sentences(passage)] or [support], key=lambda s: len(terms & _terms(s)))
         held: list[Any] = []
-        universal = _universal_clash(without_comparators(claim), without_comparators(shared_best))  # before the share rules, which only call "all" unproven where "only the" says otherwise
+        universal = _universal_clash(without_comparators(claim), without_comparators(shared_best)) or _only_list_clash(claim, shared_best)  # before the share rules, which only call "all" unproven where "only the" says otherwise
         if universal:
             fail("contradicted", f"{claim!r} says {universal[0]} where the passage sentence {shared_best!r} says {universal[1]}")
             continue
@@ -848,22 +1282,23 @@ def assess(answer, passages, known_text=""):
             continue
         if held:  # a share the stated ratio backs ("less than a third" of 13B/47B): its own words are covered
             covered = covered | {t for a, b in held for t in _terms(claim[a:b])}
-        every_sentence = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] + split_sentences(" ".join(known_text.split()))
+        every_sentence = [s for passage in passages for s in _passage_sentences(passage)] + split_sentences(" ".join(known_text.split()))
         bound = None if any(_qualified_backed(claim, s) for s in every_sentence) or _notation_backed(claim, every_sentence) else quantity_binding(claim, every_sentence)  # "47B in total" backs "47B parameters in total": the qualifier is its binding
-        if bound:
+        if bound and not spanned:
             fail(bound[0], f"{claim!r}: {bound[1]}")
             continue
         stated = _stated_values(support + " " + known_text)
-        restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and any(same_number(_value(m), _kilo(m), v) for v in stated)]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
+        restated = [m.span() for m in _NUMBER.finditer(claim) if _value(m) is not None and (any(same_number(_value(m), _kilo(m), v) for v in stated)
+                    or (_is_proportion(m.group(0).strip(), claim[m.end():]) and _percent_named(_value(m), [support]) != _value(m)))]  # 1.5M, 1.5 million and 1,500,000 are one number written three ways
         known_scientific = _scientific(support + " " + known_text) | _decimals(support + " " + known_text)
         restated += [m.span() for m in _SCIENTIFIC.finditer(claim) if _scientific(m.group(0)) <= known_scientific]  # 3e-4 is not a name when the passage states 3e-4 or 3 x 10^-4 (19 Dec 2026)
-        restated += [span for span, _ in _phrase_spans(claim)] + held  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
+        restated += [span for span, _ in _phrase_spans(claim)] + held + ([m.span() for m in re.finditer(r"[^\s,;]*\d[^\s,;]*", claim)] if spanned else [])  # every count the claim states passed quantity_binding: a stated range or value backs it ('more than 8 heads' from '12 heads'), so its digits need not recur
         entities = {m.group(0).lower() for m in _ENTITY.finditer(claim) if not any(a <= m.start() and m.end() <= b for a, b in restated)} | {m.group(0).lower() for m in _CAPITALISED.finditer(claim)} | {n.lower() for n in registry if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", claim, re.IGNORECASE)}
-        missing = sorted(e for e in entities if e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
+        missing = sorted(e for e in entities if not (spanned and _cell_conditions(e) in ("cot", "standard")) and e not in support_lower and e not in known_lower and e.rstrip("s") not in support_lower and not (e.isalpha() and len(e) <= 6 and _acronym_ok(e, support + " " + known_text, aliases)))
         if missing:
             fail("insufficient_evidence", f"{claim!r} names {', '.join(missing)}, which the cited passages do not mention")
             continue
-        sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
+        sentences = [s for passage in passages for s in _passage_sentences(passage)] or [support]
         best = max(sentences, key=lambda s: len(terms & _terms(s)))
         plain, plain_best = without_comparators(claim), without_comparators(best)  # 'no more than 8', 'at least 8': ranges for the quantity rules, not a negation or a direction
         opposites = _prefix_clash(plain, plain_best)
@@ -886,6 +1321,8 @@ def assess(answer, passages, known_text=""):
                       and not _clause_explains(plain, plain_best, {w for w in (a, b) if w in claim_list}, {a, b} - set(claim_list))), None)
         flipped = next((f"{a}/{b}" for a, b in ANTONYMS if _COMPARATOR.search(plain) and _COMPARATOR.search(plain_best) and all(w in claim_list and w in best_list for w in (a, b)) and (claim_list.index(a) < claim_list.index(b)) != (best_list.index(a) < best_list.index(b))), None)
         direction = _direction_clash(claim_list, best_list)
+        if direction and _other_compared_amount(plain, plain_best):
+            direction = ""  # "more heads than" against "fewer layers than": amounts of two different things, so no direction is opposed (25 Dec 2026)
         if direction and _clause_explains(plain, plain_best, (_UP | _DOWN) & set(claim_list), (_DOWN if _UP & set(claim_list) else _UP) - set(claim_list)):
             direction = ""  # the opposite direction word belongs to another clause of the passage sentence, which the claim does not restate
         clash = clash or direction or _relation_clash(plain, plain_best) or None
@@ -893,14 +1330,25 @@ def assess(answer, passages, known_text=""):
             clash = None  # the claim is a stretch of the passage sentence word for word: the opposite word stands in the rest of it, about something else
         if clash and "/" in clash and _pair_of_facts(plain, plain_best, clash.split("/")):
             clash = None  # "the encoder is frozen while the decoder is updated" states a fact about each member: a claim about one of them is checked against its own clause (23 Dec 2026)
-        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best)):
+        if clash and (_same_sides(plain, plain_best) or _same_steps(plain, plain_best) or _frozen_restated(plain, plain_best) or _mirrored_quantity(plain, plain_best)
+                      or _mirrored_antonyms(plain, plain_best, clash) or _other_compared_amount(plain, plain_best)):
             clash = None  # "higher on short than on long" is "lower on long than on short": the mirrored wording of one comparison
         if clash and "/" in clash and clash not in ("up/down", "down/up") and _clash_cancelled(clash, plain, claim_list, best_list):
             clash = None  # "prevents moving far" says close, "does not generalize" says overfits: the claim negates the opposite word it uses
+        if ((clash and "/" in clash) or flipped) and _clausewise_agrees(plain, plain_best):
+            clash, flipped = None, None  # "improves accuracy but hurts perplexity" restates "hurts perplexity but improves accuracy" clause by clause, in the other order (27 Dec 2026)
+        if not clash and not flipped:
+            clash = _clausewise_effect_clash(plain, plain_best) or None  # "reduces overfitting but increases training time" against the swapped sentence (27 Dec 2026)
         if clash or flipped:
             fail("contradicted", f"{claim!r} uses the opposite ({clash or flipped}) of the passage sentence {best!r}")
             continue
-        reversal = _order_reversal(plain, plain_best) or _comparison_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
+        attribute = _other_attribute(plain, plain_best)
+        if not attribute and _other_compared_amount(plain, plain_best):
+            attribute = (str((_quantity_comparison(plain) or ("",) * 4)[3]), str((_quantity_comparison(plain_best) or ("",) * 4)[3]))  # an amount of another thing ("heads" against "layers")
+        if attribute:
+            fail("insufficient_evidence", f"{claim!r} compares {attribute[0]} where the passage sentence {best!r} compares {attribute[1]}")
+            continue
+        reversal = (not _clausewise_agrees(plain, plain_best) and _order_reversal(plain, plain_best)) or _comparison_reversal(plain, plain_best) or _quantity_reversal(plain, plain_best) or _preference_reversal(plain, plain_best) or _sequence_reversal(plain, plain_best)
         if reversal:
             fail("contradicted", f"{claim!r} reverses {reversal} of the passage sentence {best!r}")
             continue
@@ -954,11 +1402,11 @@ def assess(answer, passages, known_text=""):
         loose = [w.lower() for w in _SCOPE.findall(claim) if w.lower() not in support_words and w.lower() not in known_words]
         if loose:
             fail("insufficient_evidence", f"{claim!r} claims more than the passages say ({', '.join(sorted(set(loose)))})")
-    sentences = [s for passage in passages for s in split_sentences(" ".join(passage.split()))] or [support]
+    sentences = [s for passage in passages for s in _passage_sentences(passage)] or [support]
     for item in failed.values():
         if item["verdict"] == INSUFFICIENT and _opposes(item["claim"], sentences):
             item["verdict"] = CONTRADICTED  # the claim was first stopped for want of coverage, but the passage sentence it overlaps most says the opposite: that is a contradiction, not a gap
-    return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer)]
+    return [failed.get(c) or {"claim": c, "verdict": SUPPORTED, "reason": ""} for c in claims_of(answer, support)]
 
 
 _FIXED_WORDS = re.compile(r"\b(?:frozen|fixed|held\s+fixed|kept\s+fixed|static|untrained)\b", re.IGNORECASE)
@@ -1066,6 +1514,46 @@ def _substitution(claim, best, available, synonyms):
     return None
 
 
+_COMPARATIVE_WORDS = frozenset("less more fewer higher lower larger smaller better worse greater faster slower above below most least".split())
+_EFFECT_OBJECT = re.compile(r"\b(?=(?P<effect>[a-z]+)\s+(?:the\s+|its\s+|their\s+)?(?P<object>[a-z][a-z-]*))", re.IGNORECASE)
+
+
+def _clause_effects(sentence):
+    """{object term: effect word} for each clause of `sentence` that applies an effect word with a direction (an ANTONYMS member, or an up/down word) to an object: "reduces overfitting but
+    increases training time" -> {overfit: reduces, train: increases}. An object with two effects in the sentence is left out (it is not one claim about it)."""
+    opposed = {w for pair in ANTONYMS for w in pair} | _UP | _DOWN
+    opposed = {w for w in opposed if len(w) > 3 and w.endswith(("s", "ed")) and w not in _COMPARATIVE_WORDS}  # an effect verb ("reduces", "hurt"s), not a comparative ("less") or a noun
+    found: dict = {}
+    for clause in _CLAUSE_SPLIT.split(sentence):
+        for match in _EFFECT_OBJECT.finditer(clause or ""):
+            effect = match.group("effect").lower()
+            terms = _terms(match.group("object"))
+            if effect in opposed and terms and match.group("object").lower() not in _STOP_WORDS:
+                for term in terms:
+                    found[term] = None if term in found and found[term] != effect else effect
+    return {term: effect for term, effect in found.items() if effect}
+
+
+def _opposite_effects(a, b):
+    return a != b and ((a, b) in ANTONYMS or (b, a) in ANTONYMS or (a in _UP and b in _DOWN) or (a in _DOWN and b in _UP))
+
+
+def _clausewise_effect_clash(claim, best):
+    """"effect/opposite" when a clause of the claim applies an effect to an object that a clause of the passage sentence applies the opposite effect to, else "". Each object is compared
+    with its own clause, so words of the pair standing elsewhere in either sentence (the other clause's effect) cancel nothing (27 Dec 2026)."""
+    mine, theirs = _clause_effects(claim), _clause_effects(best)
+    for term, effect in mine.items():
+        if term in theirs and _opposite_effects(effect, theirs[term]):
+            return f"{effect}/{theirs[term]}"
+    return ""
+
+
+def _clausewise_agrees(claim, best):
+    """True when the claim applies effects to two or more objects and the passage sentence applies the same effect to each of them, clause by clause."""
+    mine, theirs = _clause_effects(claim), _clause_effects(best)
+    return len(set(mine.values())) >= 2 and all(theirs.get(term) == effect for term, effect in mine.items())
+
+
 def _coordinated(sentence, a, b):
     """True when the sentence names the two opposed words side by side ("the encoder and decoder", "keys, queries"): it does not set one against the other, so a claim about one of them is not opposed to it."""
     return bool(re.search(rf"\b(?:{a}|{b})\s*(?:,|and|or|and/or|/)\s*(?:{a}|{b})\b", sentence, re.IGNORECASE))
@@ -1084,7 +1572,8 @@ def _clause_explains(claim, best, mine, theirs):
     clauses = [c for c in _CLAUSE_SPLIT.split(best) if c and c.strip()]
     if len(clauses) < 2:
         return False
-    verb = _AUX.search(clauses[0])
+    # the subject ends at the first auxiliary, or else at the pair's own verb ("The auxiliary loss hurts perplexity but improves accuracy", 24 Dec 2026)
+    verb = _AUX.search(clauses[0]) or re.search(r"\b(?:" + "|".join(map(re.escape, sorted(mine | theirs))) + r")\b", clauses[0], re.IGNORECASE)
     subject = _terms(clauses[0][:verb.start()]) if verb else set()
     shared = _terms(claim) & _terms(best)
     for clause in clauses:
@@ -1129,14 +1618,27 @@ def _same_bearer(a, b):
 
 
 _OPPOSITE_PREFIX = re.compile(r"^(?:(?P<n>non-?|un)(?P<a>[a-z\-]{4,})|(?:in|im|ir|il)(?P<b>[a-z]{2,}(?:ent|ant|able|ible|ably|ibly|ently|antly|ate|ately|ete|etely|ect|ectly|ite|itely|ive|ively|al|ally|ar|arly|ency|ance|ence|acy|ity|cise|cisely|id)))$")
+_DIS_MIS = re.compile(r"^(?:dis|mis)-?(?P<base>[a-z]{3,})$")
+# the bases whose dis-/mis- form says their opposite: a closed list, since "discuss", "distribution", "display", "dispatch", "mission", "missing" and "mistake" are not opposites of anything
+_DIS_MIS_BASES = frozenset("""agree agrees agreed agreement agreements similar similarity similarities aligned alignment align aligns classified classify classifies classification
+classifications continuous continuity connected connect connects joint advantage advantages advantageous abled able proportionate proportionately entangled entangle
+favored favoured favor favour trust trusted trusts interpret interprets interpreted interpretation labeled labelled label labels specified specification matched match
+matches use used uses understand understood understanding informed information calibrated calibration approve approved approves honest ordered order allowed allow
+allows enabled enable enables prove proves proved proven like likes liked satisfied satisfy obey obeys obeyed regard regards regarded""".split())
 _NOT_OPPOSITES = frozenset("""invariant invariance invariants invariably indifferent inflammable invaluable invaluably intense intensive instance inherent inherently intent incident incidence import important impressive improvement impact unique uniform union universal
 universe universally unit until unless unlike under understanding unfold imminent immanent instant instantly intuitive include implant instate inordinate""".split())  # the prefix of these is part of the word, or the word does not say the opposite ("invariant" is not the opposite of "variant")
+
+
+_ANTONYM_WORDS = frozenset(word for pair in ANTONYMS for word in pair)
 
 
 def _prefix_opposites(word):
     """The word a prefixed word is the opposite of (inefficient: efficient; non-linear and nonlinear: linear; unbiased: biased; gradient-free: gradient-based), "" when it carries no such prefix."""
     if word.endswith("-free"):
         return word[:-5] + "-based"
+    match = _DIS_MIS.match(word)
+    if match and match.group("base") in _DIS_MIS_BASES:  # disagree: agree, misaligned: aligned (24 Dec 2026); only listed stems, as most dis-/mis- words are no opposite (discuss, mission)
+        return match.group("base")
     match = _OPPOSITE_PREFIX.match(word)
     return "" if match is None or word in _NOT_OPPOSITES else (match.group("a") or match.group("b"))
 
@@ -1175,8 +1677,14 @@ def _pair_of_facts(claim, best, pair):
     opposed = {w for a, b in ANTONYMS for w in (a, b)}
     claim_words = re.findall(r"[a-z]+", claim.lower())
     predicates = {w for w in claim_words if w != mine[0] and (w in opposed or any(a.search(w) or b.search(w) for a, b in _RELATION_PATTERNS))}  # what the claim says of its member
-    for clause in re.split(r"\b(?:while|whereas|but|and|whilst)\b|[,;]", best, flags=re.IGNORECASE):
+    clauses = re.split(r"\b(?:while|whereas|but|and|whilst)\b|[,;]", best, flags=re.IGNORECASE)
+    # the object the claim's member acts on ("hurts accuracy"): a clause that gives the member another object, while the opposite word's clause has this one, is no clause of the claim's (26 Dec 2026)
+    after = re.search(rf"\b{mine[0]}\s+(?:the\s+|its\s+|their\s+)?(?P<object>[a-z][a-z-]*)", claim, re.IGNORECASE)
+    target = _terms(after.group("object")) if after and after.group("object").lower() not in _STOP_WORDS else set()
+    for clause in clauses:
         found = re.findall(r"[a-z]+", clause.lower())
+        if target and not target & _terms(clause) and any(other in re.findall(r"[a-z]+", c.lower()) and target & _terms(c) for c in clauses):
+            continue
         if mine[0] in found and other not in found and len(rest & _terms(clause)) >= min(2, len(rest)) and predicates <= set(found):
             return True
     return False
@@ -1325,7 +1833,8 @@ def _opposes(claim, sentences):
         return False
     claim, best = without_comparators(claim), without_comparators(best)
     claim_list, best_list = re.findall(r"[a-z]+", claim.lower()), re.findall(r"[a-z]+", best.lower())
-    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or bool(_direction_clash(claim_list, best_list)) or bool(_quantifier_clash(claim, best)) or bool(_universal_clash(claim, best))
+    direction = bool(_direction_clash(claim_list, best_list)) and not _other_compared_amount(claim, best)  # "more heads" against "fewer layers" opposes nothing (25 Dec 2026)
+    return bool(_NEGATION.search(claim)) != bool(_NEGATION.search(best)) or direction or bool(_quantifier_clash(claim, best)) or bool(_universal_clash(claim, best))
 
 
 def _registry():
@@ -1343,7 +1852,7 @@ def _registry_names():
 # Comparisons (17 Dec 2026): "A is simpler than B", "A outperforms B", "A is closer to B than to C". A claim that names the same pair as the passage sentence, with the same comparison, but in the
 # opposite roles says the opposite. Structural: the two arguments are aligned by their words (model names with digits included); no list of particular comparisons is involved.
 _COMPARATIVE = re.compile(r"\b(?:(?P<be>is|are|was|were|be|being|remains?)\s+)?(?:(?P<degree>more|less)\s+(?P<base>[a-z]+)|(?P<er>[a-z]{2,}er)|(?P<irr>better|worse))(?P<mid>(?:\s+(?!than\b)[\w-]+){0,7}?)\s+than\b(?P<to>\s+to\b)?", re.IGNORECASE)
-_BEATS = re.compile(r"\b(?P<verb>outperform|outperforms|outperformed|outperforming|beat|beats|beaten|exceed|exceeds|exceeded|surpass|surpasses|surpassed|underperform|underperforms|underperformed)\b", re.IGNORECASE)
+_BEATS = re.compile(r"\b(?P<verb>outperform|outperforms|outperformed|outperforming|beat|beats|beaten|exceed|exceeds|exceeded|surpass|surpasses|surpassed|underperform|underperforms|underperformed|trail|trails|trailed)\b", re.IGNORECASE)
 _NOT_ER = frozenset("other either neither whether rather after over under number layer paper together however never ever per inner outer upper lower order water matter later".split())
 _IRREGULAR = {"better": ("good", 1), "worse": ("good", -1)}
 _ARG_STOP = frozenset("a an the its their our this that these those of in on at for by with and or than to as".split())
@@ -1363,8 +1872,8 @@ def _comparison(sentence):
     if match and (match.group("er") or "").lower() in _NOT_ER:
         match = None
     if match:
-        if match.group("irr"):
-            kind, sign = _IRREGULAR[match.group("irr").lower()]
+        if (match.group("irr") or match.group("er") or "").lower() in _IRREGULAR:  # "better" also fits the "-er" form; it is the comparative of "good" (27 Dec 2026)
+            kind, sign = _IRREGULAR[(match.group("irr") or match.group("er")).lower()]
         elif match.group("degree"):
             kind, sign = _stem(match.group("base").lower()), (1 if match.group("degree").lower() == "more" else -1)
         else:
@@ -1381,7 +1890,7 @@ def _comparison(sentence):
             left = inner.group(1)
             kind = kind + " to"
         else:
-            if not match.group("be") and not match.group("irr"):
+            if not match.group("be") and not match.group("irr") and kind != "good":
                 return None  # "uses more heads than ...": not a comparison of the subject itself
             left = text[:match.start()]
         left = re.split(r"[,;:]|\b(?:that|which|because|while|when|whereas)\b", left)[-1]
@@ -1399,7 +1908,7 @@ def _comparison(sentence):
         a, b = _arg_key(left), _arg_key(right)
         if passive:
             a, b = b, a
-        return (a, b, "outperform", -1 if verb.group("verb").lower().startswith("under") else 1) if a and b else None
+        return (a, b, "outperform", -1 if verb.group("verb").lower().startswith(("under", "trail")) else 1) if a and b else None
     return None
 
 
@@ -1407,16 +1916,75 @@ def _same_argument(x, y):
     return bool(x and y) and (x == y or (len(x & y) >= max(1, min(len(x), len(y)) - 0) and (x <= y or y <= x)))
 
 
+def _performance_comparison(sentence):
+    """_comparison with "better/worse than" and the outperform verbs read as one comparison (27 Dec 2026): "performs worse than B" says what "underperforms B" says, the opposite of
+    "outperforms B"."""
+    found = _comparison(sentence)
+    return (found[0], found[1], "outperform", found[3]) if found and found[2] == "good" else found
+
+
+_CLAUSE_BREAK = re.compile(r"\s*(?:;|,?\s+but\s+|,?\s+while\s+|,?\s+whereas\s+|,?\s+although\s+|,\s+and\s+)\s*", re.IGNORECASE)
+_COMPARISON_SCOPE = re.compile(r"\b(?:on|for|in|at)\s+(?:the\s+)?(?P<scope>[A-Za-z0-9][\w.\-]*(?:\s+[A-Z0-9][\w.\-]*)?)", re.IGNORECASE)
+
+
+def _scoped_comparisons(sentence):
+    """[(left, right, kind, sign, scope)] for every comparison of the sentence, one per clause, with the benchmark or setting it is made on ("on MMLU") (28 Dec 2026): "A outperforms
+    B on code but underperforms it on MMLU" makes two, a clause with no subject taking the one before it and "it" or "them" the thing compared before."""
+    found: list = []
+    subject, compared = "", ""
+    for clause in _CLAUSE_BREAK.split(" ".join(str(sentence).split()).rstrip(".")):
+        if not clause:
+            continue
+        verb = _BEATS.search(clause) or _COMPARATIVE.search(clause)
+        if verb and not clause[:verb.start()].strip() and subject:
+            clause = f"{subject} {clause}"  # "... but underperforms it on MMLU": the subject is the first clause's
+        if compared:
+            clause = re.sub(r"\b(?:it|them)\b", compared, clause)
+        comparison = _performance_comparison(clause)
+        if not comparison:
+            continue
+        verb = _BEATS.search(clause) or _COMPARATIVE.search(clause)
+        subject = clause[:verb.start()].strip() if verb else subject
+        after = clause[verb.end():] if verb else clause
+        compared = _ARG_END.split(" " + re.sub(r"^\s*than\b", "", after.strip()) + " ", maxsplit=1)[0].strip() or compared
+        scope = frozenset(w.lower() for m in _COMPARISON_SCOPE.finditer(after) for w in re.findall(r"[A-Za-z0-9][\w.\-]*", m.group("scope")))
+        found.append((*comparison, scope))
+    return found
+
+
+def _comparison_pairs(claim, best):
+    """[(claim's comparison, passage's comparison)] that speak of the same scope: a scoped claim ("on MMLU") is read against the passage's comparison on that scope, else against an
+    unscoped one; a comparison on another scope is never its evidence (28 Dec 2026)."""
+    mine, theirs = _scoped_comparisons(claim), _scoped_comparisons(best)
+    pairs = []
+    for m in mine:
+        scoped = [t for t in theirs if m[4] and t[4] and m[4] <= t[4]]
+        pairs += [(m[:4], t[:4]) for t in (scoped or [t for t in theirs if not t[4] or not m[4]])]
+    return pairs
+
+
+def _same_comparison(claim, best):
+    """True when claim and passage sentence compare the same two things the same way, the claim in "better/worse than" or outperform-verb wording: the comparison words then need not
+    be repeated for the claim to be covered."""
+    for mine, theirs in _comparison_pairs(claim, best):
+        if mine[2] != "outperform" or theirs[2] != "outperform" or _same_argument(mine[0], mine[1]):
+            continue
+        if (_same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1])) or (_same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0])):
+            return True
+    return False
+
+
 def _comparison_reversal(claim, best):
-    """"A is more X than B" against "B is more X than A" (or "A is less X than B" against "A is more X than B"): a description of the clash, or ""."""
-    mine, theirs = _comparison(claim), _comparison(best)
-    if not mine or not theirs or mine[2] != theirs[2]:
-        return ""
-    (a, b, kind, sign), (c, d, _, other) = mine, theirs
-    if _same_argument(a, c) and _same_argument(b, d) and not _same_argument(a, b):
-        return "" if sign == other else f"the direction of the comparison ({kind})"
-    if _same_argument(a, d) and _same_argument(b, c) and not _same_argument(a, b):
-        return "" if sign != other else f"the two sides of the comparison ({kind}: {' '.join(sorted(a))} and {' '.join(sorted(b))})"
+    """"A is more X than B" against "B is more X than A" (or "A is less X than B" against "A is more X than B"): a description of the clash, or "". Only a passage comparison on the
+    claim's own scope is weighed (28 Dec 2026)."""
+    for mine, theirs in _comparison_pairs(claim, best):
+        if mine[2] != theirs[2]:
+            continue
+        (a, b, kind, sign), (c, d, _, other) = mine, theirs
+        if _same_argument(a, c) and _same_argument(b, d) and not _same_argument(a, b):
+            return "" if sign == other else f"the direction of the comparison ({kind})"
+        if _same_argument(a, d) and _same_argument(b, c) and not _same_argument(a, b):
+            return "" if sign != other else f"the two sides of the comparison ({kind}: {' '.join(sorted(a))} and {' '.join(sorted(b))})"
     return ""
 
 
@@ -1574,6 +2142,77 @@ def _preference_reversal(claim, best):
     return ""
 
 
+_QUANTITY_COMPARISON = re.compile(r"^(?P<a>.+?)\s+(?P<verb>[a-z]+)\s+(?P<dir>more|fewer|less)\s+(?P<noun>[a-z][a-z-]*(?:\s+[a-z][a-z-]*)?)\s+than\s+(?P<b>.+?)$", re.IGNORECASE)
+
+
+def _quantity_comparison(sentence):
+    """(left key, right key, verb, noun, sign) of "A uses more layers than B" (+1) or "A uses fewer layers than B" (-1), or None (28 Dec 2026): _comparison reads only "A is more X
+    than B", so this form had no sides to mirror."""
+    match = _QUANTITY_COMPARISON.match(" ".join(str(sentence).split()).rstrip("."))
+    if not match:
+        return None
+    a, b = _arg_key(match.group("a")), _arg_key(_ARG_END.split(" " + match.group("b") + " ", maxsplit=1)[0])
+    noun = " ".join(_noun_key(w) for w in match.group("noun").split())
+    return (a, b, _stem(match.group("verb").lower()), noun, 1 if match.group("dir").lower() == "more" else -1) if a and b else None
+
+
+def _other_compared_amount(claim, best):
+    """True when the claim and `best` each compare an amount ("uses more heads than", "has fewer layers than") and the amounts are of different things (heads, layers): an
+    up word in one and a down word in the other then oppose nothing."""
+    mine, theirs = _quantity_comparison(claim), _quantity_comparison(best)
+    if not (mine and theirs):
+        return False
+    return mine[3] != theirs[3] and not all(_same_word(a, b) for a, b in zip(mine[3].split(), theirs[3].split()))
+
+
+def _mirrored_quantity(claim, best):
+    """True when "A uses more X than B" restates "B uses fewer X than A": the sides swapped and the direction turned say the same thing."""
+    mine, theirs = _quantity_comparison(claim), _quantity_comparison(best)
+    return bool(mine and theirs and mine[2:4] == theirs[2:4] and mine[4] != theirs[4] and _same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0])
+                and not _same_argument(mine[0], mine[1]))
+
+
+def _quantity_reversal(claim, best):
+    """"A uses more X than B" against "B uses more X than A" or "A uses fewer X than B": a description of the clash, or ""."""
+    mine, theirs = _quantity_comparison(claim), _quantity_comparison(best)
+    if not (mine and theirs and mine[2:4] == theirs[2:4]) or _same_argument(mine[0], mine[1]):
+        return ""
+    if _same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0]) and mine[4] == theirs[4]:
+        return f"the two sides of the comparison ({mine[3]})"
+    if _same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1]) and mine[4] != theirs[4]:
+        return f"the direction of the comparison ({mine[3]})"
+    return ""
+
+
+def _mirrored_antonyms(claim, best, clash):
+    """True when "A is larger than B" restates "B is smaller than A" (25 Dec 2026): the two comparisons swap their sides and use the two words of the antonym pair `clash`
+    ("larger/smaller"), one in each, the same way round. Opposite words with the same sides, or comparisons of different things, are not a restatement."""
+    words = [w.strip().lower() for w in str(clash).split("/")]
+    mine, theirs = _comparison(claim), _comparison(best)
+    if len(words) != 2 or not (mine and theirs) or (mine[2] == theirs[2]) == (mine[3] == theirs[3]):
+        return False  # antonyms ("larger" / "smaller") or one word's two degrees ("better" / "worse", "more" / "less efficient"), one in each sentence
+    said = lambda sentence, word: re.search(rf"\b{re.escape(word)}\b", sentence, re.IGNORECASE)  # noqa: E731
+    if not ((said(claim, words[0]) and said(best, words[1])) or (said(claim, words[1]) and said(best, words[0]))):
+        return False
+    return _same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0]) and not _same_argument(mine[0], mine[1])
+
+
+def _other_attribute(claim, best):
+    """(claim's comparative, passage's) when both compare the same two things, either way round, by different attributes that are neither one word, synonyms nor antonyms
+    ("A is larger than B" against "B is slower than A"): neither confirms the other (25 Dec 2026). None otherwise."""
+    if not (re.search(r"\bthan\b", claim, re.IGNORECASE) and re.search(r"\bthan\b", best, re.IGNORECASE)):
+        return None  # "outperforms", "surpasses": a verb of comparison, which the direction rules read
+    mine, theirs = _comparison(claim), _comparison(best)
+    if not (mine and theirs) or mine[2] == theirs[2] or _same_word(mine[2], theirs[2]) or _same_argument(mine[0], mine[1]):
+        return None
+    if not ((_same_argument(mine[0], theirs[0]) and _same_argument(mine[1], theirs[1])) or (_same_argument(mine[0], theirs[1]) and _same_argument(mine[1], theirs[0]))):
+        return None
+    words = lambda sentence: {w.lower() for w in re.findall(r"[A-Za-z]+", sentence)}  # noqa: E731
+    if any((a in words(claim) and b in words(best)) or (b in words(claim) and a in words(best)) for a, b in ANTONYMS):
+        return None
+    return mine[2], theirs[2]
+
+
 def _same_sides(claim, best):
     """True when the claim and `best` give the same winner and loser (a mirrored wording of one preference or scoped comparison)."""
     mine, theirs = _sides(claim), _sides(best)
@@ -1684,10 +2323,17 @@ _QUALIFIER_WORDS = re.compile(r"\b(?:" + "|".join(sorted((re.escape(w) for w in 
 
 
 def _other_qualifier(value, claim, stated, sentence):
-    """Whether a claimed value and a stated one carry different qualifiers (total, active, trainable...): both are qualified and they share none, so they measure different things."""
+    """Whether a claimed value and a stated one carry different qualifiers (total, active, trainable...): both are qualified and they share none, so they measure different things. A count
+    qualified as a part of the whole (13B active, 12B trainable parameters) against one with no qualifier ("Mixtral has 47B parameters") is a different measure too (24 Dec 2026): the bare
+    figure may be the total, so it neither confirms nor rules out the part, either way round."""
     mine = set().union(*[found for v, found in _qualified_values(claim) if v == value])
     theirs = set().union(*[found for v, found in _qualified_values(sentence) if v == stated])
+    if bool(mine) != bool(theirs):
+        return bool((mine or theirs) & _PART_QUALIFIERS)
     return bool(mine and theirs and not mine & theirs)
+
+
+_PART_QUALIFIERS = {"active", "trainable", "per token", "shared"}  # qualifiers that count a part of a whole, which a bare count may not be
 
 
 def _qualified_values(sentence):
@@ -1787,6 +2433,37 @@ def _universal_clash(claim, best):
         key = _noun_key(match.group("noun"))
         if key in restricted and key not in stated and not re.search(r"\bonly\b", claim, re.IGNORECASE):
             return (f"{match.group('q').lower()} {match.group('noun')}", restricted[key])
+    return None
+
+
+# "only X" against "X and Y" (26 Dec 2026): "The method is only evaluated on summarization." against "The method is evaluated on summarization and dialogue." The claim restricts a verb's object to one item that
+# the passage sentence lists with others after the same preposition and the same verb. A passage naming X alone neither confirms nor rules out "only X", and "only two experts" (a count) is left to the quantity rules.
+_ONLY_OBJECT = re.compile(r"\b(?:only\s+(?P<verb1>[a-z]+(?:ed|en)|[a-z]{3,}s)|(?P<verb2>[a-z]+(?:ed|en)|[a-z]{3,}s)\s+only)\s+(?:(?P<prep>on|with|to|for|in|from)\s+)?(?:the\s+)?(?P<obj>[a-z][\w-]*(?:\s+[a-z][\w-]*)?)\s*(?=[.;]|$)",
+                          re.IGNORECASE)
+
+
+def _only_list_clash(claim, best):
+    """(claim's words, passage's list) when the claim says a verb applies "only" to one object that `best` lists with others for the same verb and preposition; else None."""
+    match = _ONLY_OBJECT.search(claim)
+    if not match or re.search(r"\b(?:and|or)\b|,", match.group("obj")):
+        return None
+    verb, prep, obj = (match.group("verb1") or match.group("verb2")).lower(), (match.group("prep") or "").lower(), match.group("obj").lower()
+    if not re.search(rf"\b{re.escape(verb[:max(5, len(verb) - 3)])}", best, re.IGNORECASE):
+        return None
+    words = obj.split()
+    if not prep and (words[0] in _NUMBER_WORDS or words[0].isdigit() or words[0] in ("last", "first", "a", "an", "one", "few", "some")):
+        return None  # "uses only two experts" is a count, "only the last layer" a position: not one item of a list (28 Dec 2026)
+    lead = prep or rf"{re.escape(verb[:max(3, len(verb) - 2)])}\w*"  # "uses only English data" against "uses English and French data": the list is the verb's direct object (28 Dec 2026)
+    for listed in re.finditer(rf"\b{lead}\s+(?P<list>[^.;]*?\b{re.escape(words[0])}\b[^.;]*|[^.;]*?\b{re.escape(words[0])}\b)", best, re.IGNORECASE):
+        text = listed.group("list")
+        if len(words) == 2 and not re.search(rf"\b{re.escape(obj)}\b", text, re.IGNORECASE):  # "only on English text" against "on English and French text" (27 Dec 2026): the head is shared
+            shared = re.match(rf"(?P<items>.*?\b{re.escape(words[0])}\b.*?)\s+{re.escape(words[1])}\b", text, re.IGNORECASE)
+            if not shared:
+                continue
+            text = ", ".join(item.strip() + " " + words[1] for item in re.split(r",\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+", shared.group("items")) if item.strip())
+        items = [item.strip() for item in re.split(r",\s*(?:and\s+|or\s+)?|\s+and\s+", text) if item.strip()]
+        if len(items) > 1 and any(re.search(rf"\b{re.escape(obj)}\b", item, re.IGNORECASE) for item in items) and not re.search(r"\bor\b", listed.group("list"), re.IGNORECASE):
+            return " ".join(w for w in ("only", verb, prep, obj) if w), " ".join(w for w in (prep, listed.group("list").strip()) if w)
     return None
 
 

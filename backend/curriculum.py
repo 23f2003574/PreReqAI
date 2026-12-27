@@ -27,6 +27,8 @@ def _paper_view(session, adapted=True):
     importance = {item["concept"]: item.get("importance") for item in report.get("missing_prerequisites", [])}
     done = {item["concept"] for item in report.get("study_progress", []) if item.get("completed")}
     known = {item["concept"] for item in report.get("missing_prerequisites", []) if str(item.get("reason", "")).startswith("Already known")}
+    # a subject the learner called known but the session's assessed answers planned again (adaptive_plan reinstates it) is to be studied, not known, in the adapted view (24 Dec 2026)
+    known -= {step["concept"] for step in report.get("learning_plan", []) if step.get("reinstated")}
     # the calendar's own steps: the plan's subjects and then the paper's mathematics, without the ones the learner showed mastery of
     steps = [SimpleNamespace(concept=step.concept, estimated_hours=float(step.estimated_hours)) for step in study_calendar.planned_steps(report)]
     return {"session_id": session.session_id, "title": (report.get("paper") or {}).get("title") or session.paper_title or session.session_id,

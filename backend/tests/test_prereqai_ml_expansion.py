@@ -29,8 +29,8 @@ def detect(text):
     return {c.name: c.occurrences for c in RuleBasedConceptDetector().detect(paper).concepts}
 
 
-def test_there_are_fifty_unique_concepts_and_no_alias_belongs_to_two():
-    assert len(NAMES) == 50 == len(set(NAMES))
+def test_there_are_fifty_six_unique_concepts_and_no_alias_belongs_to_two():
+    assert len(NAMES) == 56 == len(set(NAMES))
     terms = [t.lower() for c in ConceptRegistry().all() for t in (c.name, *c.aliases)]
     assert len(terms) == len(set(terms))
 

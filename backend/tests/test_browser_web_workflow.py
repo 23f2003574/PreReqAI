@@ -123,6 +123,19 @@ def test_progress_updates_change_the_page_and_the_server(page, server):
     assert page.locator(".known-list").inner_text().startswith("Marked as known")
 
 
+def test_the_page_lists_maths_steps_and_ticking_one_reaches_the_server_and_the_plan(page):
+    analyse(page, ROOT / "backend" / "prereqai_eval" / "benchmark" / "pdfs" / "mixtral.pdf")
+    row = page.locator("#plan table tr", has_text="Math: ").first
+    concept = row.locator("td").nth(2).inner_text()
+    assert row.get_by_role("button", name="I already know this").is_hidden()
+    row.locator("input[type=checkbox]").check()
+    page.wait_for_function("document.querySelector('#plan input:checked') !== null && !document.querySelector('#plan input:disabled')")
+    sid = page.evaluate("localStorage.getItem('prereqai.session')")
+    body = page.evaluate("(sid) => fetch('/api/session/' + sid).then(r => r.json())", sid)
+    assert {p["concept"]: p["completed"] for p in body["study_progress"]}[concept] is True and body["readiness"]["total_concepts"] == len(body["study_progress"])
+    assert f"[x] {concept} (~" in page.evaluate("(sid) => fetch('/api/session/' + sid + '/plan').then(r => r.text())", sid)
+
+
 def test_a_tutor_question_is_answered_in_the_page_and_unanswerable_ones_are_declined(page):
     analyse(page)
     page.fill("#question", "What is attention?")

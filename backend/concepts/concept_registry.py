@@ -1,6 +1,6 @@
 from dataclasses import dataclass, replace
 
-from .ml_expansion import ALIAS_CONTEXT, AMBIGUOUS, EXPANSION
+from .ml_expansion import ALIAS_CONTEXT, AMBIGUOUS, EXPANSION, OWN_CONTEXT
 
 
 @dataclass(frozen=True)
@@ -148,7 +148,7 @@ class ConceptRegistry:
         # Modern vision, self-supervised, reinforcement-learning, alignment, retrieval and sparse-model concepts (see ml_expansion).
         for name, domain, aliases, *_ in EXPANSION:
             technical, context = AMBIGUOUS.get(name, ((), ()))
-            self._concepts.append(Concept(name, domain, aliases=tuple(aliases), ambiguous=name in AMBIGUOUS, technical=technical, context=context, alias_context=ALIAS_CONTEXT.get(name, ())))
+            self._concepts.append(Concept(name, domain, aliases=tuple(aliases), ambiguous=name in AMBIGUOUS, technical=technical, context=context, alias_context=ALIAS_CONTEXT.get(name, ()), own_context=name in OWN_CONTEXT))
 
         if custom:
             from backend.custom_concepts import load

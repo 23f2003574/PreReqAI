@@ -7,7 +7,7 @@ from .reference_metadata_parser import ReferenceMetadataParser
 
 
 # "[13]", a list "[1, 2]" / "[1,2,3]", a range "[1-3]" (hyphen or en dash), or a mix "[1, 3-5]".
-CITATION_PATTERN = re.compile(r"\[(\d+(?:\s*(?:,|-|\u2013)\s*\d+)*)\]")
+CITATION_PATTERN = re.compile(r"(?:(?<!\bIn )(?<!\bIn)(?<!\bOut )(?<!\bOut)|(?!\[[\d,\s-]+\]\s*:))\[(\d+(?:\s*(?:,|-|\u2013)\s*\d+)*)\]")  # not a notebook cell label, "In [26]:" or "Out[26]:" (26 Dec 2026)
 _PART_SEPARATOR = re.compile(r"\s*,\s*")
 _RANGE_SEPARATOR = re.compile(r"\s*[-\u2013]\s*")
 YEAR_LIKE = 1000  # a list or range reaching this ("[2019-2021]", "[2018, 2020]") is years, not reference numbers

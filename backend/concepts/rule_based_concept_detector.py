@@ -32,7 +32,8 @@ def normalise_text(text):
     """Lower-case text with ligatures (LaTeX PDFs encode "ff", "fi"... as single characters; NFKC expands them), soft hyphens and the
     en/em dashes and non-breaking hyphens of typeset papers (the registry has a plain hyphen) normalised."""
     text = unicodedata.normalize("NFKC", text.lower()).replace("\u00ad", "")
-    return re.sub("[\u2010\u2011\u2012\u2013\u2014\u2212]", "-", text)
+    text = re.sub("[\u2010\u2011\u2012\u2013\u2014\u2212]", "-", text)
+    return re.sub(r"(?<![a-z0-9])k[- ]means?(?=[ -]cross[ -]validation)", "k-fold", text)  # "k-means cross validation" (DeepSurv) is the validation scheme, not the clustering method (26 Dec 2026)
 
 
 # Terms that show a paper mentions each prerequisite subject, independent of the concept registry (most subjects have no entry in it).

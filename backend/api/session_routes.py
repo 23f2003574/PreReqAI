@@ -19,7 +19,7 @@ from backend.api.workflow_result import (StrictRequest,
     success_body,
 )
 
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from backend import adaptive_plan, learner_profile, mastery_model, study_calendar
 from backend import learning_services
@@ -102,12 +102,13 @@ def _next_resources(report):
     """Study links for the planned concepts not yet studied, in study order (same list as `analyze --resources`)."""
 
     done = studied_concepts(report)
-    order = {step["concept"]: step["step"] for step in report.get("learning_plan", [])}
-
-    return sorted(
-        (item for item in report.get("learning_resources", []) if item["concept"] not in done),
-        key=lambda item: order.get(item["concept"], len(order) + 1),
-    )
+    steps = [step for step in report.get("learning_plan", []) if not step.get("skipped")]
+    order = {step["concept"]: step.get("step", position) for position, step in enumerate(steps, 1)}
+    found = [item for item in report.get("learning_resources", []) if item["concept"] not in done and item["concept"] in order]
+    listed = {item["concept"] for item in found}
+    # a step with no curated resource (a known subject planned again) is still listed by name, so the next steps never read as finished while it is left (26 Dec 2026)
+    found += [{"concept": step["concept"], "title": step["concept"], "provider": None, "url": None} for step in steps if step["concept"] not in done and step["concept"] not in listed]
+    return sorted(found, key=lambda item: order.get(item["concept"], len(order) + 1))
 
 
 @router.get("/{session_id}")
@@ -131,9 +132,9 @@ def get_session(session_id: str):
         "plan_start": session.plan_start_date().isoformat(),
         "study_progress": adapted.get("study_progress", []),  # a studied subject that assessed answers call back is shown as not complete
 
-        "readiness": session.report.get("readiness"),
+        "readiness": adapted.get("readiness"),  # counted over the adapted steps: a subject planned again keeps the paper from being ready
 
-        "next_resources": _next_resources(session.report),
+        "next_resources": _next_resources(adapted),  # the adapted plan's unstudied steps, a step planned again included (26 Dec 2026)
 
         "study_time": adapted.get("study_time"),  # the adapted plan's hours and days, as the calendar and the plan file give them
 
@@ -221,6 +222,10 @@ def _adapted_workload(plan, adapted, report):
     return plan
 
 
+PLAN_START_DAYS_BEFORE = 366  # a year before the session was created: a learner may restart a plan they began on paper earlier
+PLAN_START_DAYS_AHEAD = 1827  # five years from today: a plan set for a later term (2030 for a 2026 session) stays possible
+
+
 @router.post("/{session_id}/plan-start")
 def set_plan_start(session_id: str, date: str | None = None):
     """Start the plan over: its start becomes `date` (YYYY-MM-DD, default today, UTC), so days before it are never reported as missed. Studied concepts stay studied."""
@@ -231,6 +236,12 @@ def set_plan_start(session_id: str, date: str | None = None):
         day = study_calendar.parse_date(date, "date") if date else datetime.now(timezone.utc).date()
     except study_calendar.CalendarError as error:
         return failure_response(422, "calendar", str(error), hint="Send a date as YYYY-MM-DD.")
+    # a start long before the session existed or years ahead is a typing slip, not a plan: it would mark years of days missed or hide every step (26 Dec 2026)
+    created = datetime.fromtimestamp(session.created_at, timezone.utc).date() if isinstance(getattr(session, "created_at", None), (int, float)) else datetime.now(timezone.utc).date()
+    earliest, latest = created - timedelta(days=PLAN_START_DAYS_BEFORE), datetime.now(timezone.utc).date() + timedelta(days=PLAN_START_DAYS_AHEAD)
+    if not earliest <= day <= latest:
+        return failure_response(422, "calendar", f"date {day.isoformat()} is outside {earliest.isoformat()} to {latest.isoformat()}: a plan starts at most a year before the session was created "
+                                "and at most five years from today.", hint="Send a date as YYYY-MM-DD in that range, or leave it out to start today.")
     session.plan_start = day.isoformat()
     session_manager.save(session)
     return success_body("Study Calendar", "calendar", session_id=session_id, plan_start=session.plan_start)

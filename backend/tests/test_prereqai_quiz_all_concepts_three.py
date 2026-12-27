@@ -10,7 +10,7 @@ pytestmark = pytest.mark.prereqai
 
 def test_all_registry_concepts_have_three_distinct_explained_questions():
     names = [c.name for c in ConceptRegistry().all()]
-    assert len(names) >= 116
+    assert len(names) >= 122
     for name in names:
         items = ASKABLE[name]
         assert len(items) >= 3, name

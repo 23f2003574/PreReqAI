@@ -200,7 +200,7 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
                                 "evidence": {k: v for k, v in evidence.get(step.concept, {}).items()}, "can_override": action != "keep"})
         plan.append({"concept": step.concept, "hours": adjusted, "original_hours": original, "adapted": adjusted != original, "importance": importance.get(step.concept)})
     for concept in claimed_known(report):  # a subject the learner called known, whose assessed answers (here or in the learner profile) say otherwise, comes back as a step (the stored known list is left alone)
-        if concept in {s.concept for s in steps} or concept not in evidence:
+        if concept in {s.concept for s in steps} or concept not in evidence or concept in studied:  # studied since it was planned again: the learner's mark completes the step
             continue
         action, _, reason = decide(concept, 0.0, evidence[concept])
         if action != "remediate":
@@ -214,7 +214,7 @@ def propose(report, attempts, overrides=None, calendar=None, profile=None, now=N
         plan.append({"concept": concept, "hours": adjusted, "original_hours": 0.0, "adapted": adjusted != 0.0, "importance": None, "reinstated": True})
     planned_hours = {step["concept"]: step["estimated_hours"] for step in [*report.get("learning_plan", []), *report.get("math_plan", [])]}
     for concept in studied:  # a subject the learner marked studied, whose assessed answers say it is not learnt, comes back as a step too (the studied mark itself is left alone)
-        if concept not in evidence or concept in {item["concept"] for item in plan}:
+        if concept not in evidence or concept in {item["concept"] for item in plan} or concept in claimed_known(report):  # a known subject planned again and then studied is done
             continue
         action, _, reason = decide(concept, 0.0, evidence[concept])
         if action != "remediate":
@@ -341,7 +341,11 @@ def adapted_report(report, attempts, overrides=None, profile=None):
     proposal = propose(report, attempts, overrides, None, profile)
     changed = {item["concept"]: item["hours"] for item in proposal["plan"] if item["adapted"]}
     reinstated = {item["concept"]: item["hours"] for item in proposal["plan"] if item.get("reinstated") and item["adapted"]}
-    if not changed:
+    completed = {item["concept"] for item in report.get("study_progress", []) if item.get("completed")}
+    own = {step["concept"] for step in report.get("learning_plan", [])}
+    # a known subject planned again and since marked studied (its progress item came with the studied mark): a completed step of the plan, not a known subject again (26 Dec 2026)
+    done_again = [concept for concept in claimed_known(report) if concept in completed and concept not in own and concept not in changed]
+    if not changed and not done_again:
         return report
     def adapt(step):
         if step["concept"] not in changed:
@@ -358,6 +362,15 @@ def adapted_report(report, attempts, overrides=None, profile=None):
         following = set(order[order.index(name) + 1:])
         at = next((i for i, s in enumerate(steps) if s["concept"] in following), len(steps))
         steps.insert(at, {"concept": name, "estimated_hours": reinstated[name], "original_hours": 0.0, "adapted": True, "reinstated": True, "reason": why.get(name, "")})
+    before: list = []
+    if done_again:  # where the proposal put it before it was studied, so its number does not change when it is ticked (27 Dec 2026)
+        unticked = {**report, "study_progress": [{**item, "completed": False} if item["concept"] in done_again else item for item in report.get("study_progress", [])]}
+        before = [item["concept"] for item in propose(unticked, attempts, overrides, None, profile)["plan"]]
+    for name in done_again:
+        following = set(before[before.index(name) + 1:]) if name in before else set()
+        at = next((i for i, s in enumerate(steps) if s["concept"] in following), len(steps))
+        steps.insert(at, {"concept": name, "estimated_hours": _known_hours(name), "original_hours": 0.0, "adapted": True, "reinstated": True, "studied": True,
+                          "reason": "you said you know this, then your assessed answers planned it again and you marked it studied"})
     if any(s.get("reinstated") and "step" not in s for s in steps):  # a step planned again has no number of its own: number the plan again in its new order (the plan file lists by number)
         steps = [{**s, "step": i} for i, s in enumerate(steps, 1)]
     found = {**report, "learning_plan": steps, "adapted_concepts": sorted(changed)}
@@ -366,9 +379,26 @@ def adapted_report(report, attempts, overrides=None, profile=None):
     again = {item["concept"] for item in proposal["plan"] if item.get("studied") and item["adapted"]}
     if again:  # a studied subject planned again is not complete in this view (calendar, plan text, progress); the learner's studied list is unchanged
         found["study_progress"] = [{**item, "completed": False, "progress_percent": 0, "reinstated": True} if item["concept"] in again else item for item in report.get("study_progress", [])]
+    progress = found.get("study_progress", report.get("study_progress", []))
+    missing = [s["concept"] for s in steps if s.get("reinstated") and s["concept"] not in {item["concept"] for item in progress}]
+    if missing:  # a known subject planned again is a step to study: it is in the progress list, unstudied, until the learner marks it studied (24 Dec 2026)
+        found["study_progress"] = [*progress, *({"concept": name, "completed": False, "progress_percent": 0, "reinstated": True} for name in missing)]
+    if found.get("study_progress"):  # the progress list in the plan's order, a step planned again in its place rather than last (27 Dec 2026)
+        place = {step["concept"]: i for i, step in enumerate(steps)}
+        found["study_progress"] = sorted(found["study_progress"], key=lambda item: place.get(item["concept"], len(place)))
+    if again or missing:
+        found["readiness"] = _adapted_readiness(report.get("readiness"), found["study_progress"])
     if report.get("study_time"):  # the hours, days and day-by-day schedule of the adapted plan, so the page, the plan file and the calendar give one figure
         found["study_time"] = adapted_study_time(found, report["study_time"])
     return found
+
+
+def _adapted_readiness(stored, progress):
+    """The report's readiness recounted over the adapted progress list: a paper is not ready to read while a step its assessed answers planned again is unstudied."""
+    done = sum(bool(item.get("completed")) for item in progress)
+    ready = done == len(progress)
+    return {**(stored or {}), "progress_percent": round(done / len(progress) * 100) if progress else 100, "ready_to_read": ready, "completed_concepts": done, "total_concepts": len(progress),
+            "status": "Ready to Read" if ready else "Preparation Required"}
 
 
 def adapted_study_time(report, stored):

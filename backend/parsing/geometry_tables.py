@@ -1,4 +1,5 @@
 from typing import Any
+import re
 """Table rows recovered from word positions, for tables drawn without ruling lines (most ML-paper tables).
 
 Only a table the paper CAPTIONS is searched for, in the region next to its caption (below it, else above it, within the caption's own text column). Words are grouped into lines by vertical position and each line into cells
@@ -91,12 +92,25 @@ def _run(lines, upward):
             run.append(cells)
         elif cells[0][1] - cells[0][0] < 160 and _header_ahead(lines, index) and (run or _stacked_label(cells)):
             run.append(cells)  # a short sub-heading row inside the table, or one line of a header spread over several lines
+        elif run and _dense_row(cells) and index + 1 < len(lines) and len(_cells(lines[index + 1])) >= 2:
+            run.append(cells)  # a row set so tightly that it is one cell ("(text-davinci-002) Chain of thought 46.9 (+31.3) 68.9 ..."), between two rows of the table (25 Dec 2026)
         else:
             break
         previous = (top, bottom)
     while run and len(run[-1]) < 2 and not upward:
         run.pop()
     return run
+
+
+DENSE_FIGURES = 2  # a single-cell line with this many stand-alone figures inside a table is a tightly set row, not prose
+
+
+def _dense_row(cells):
+    """Whether the single cell of a line is a table row whose cells were set closer than CELL_GAP: it holds DENSE_FIGURES or more stand-alone figures (a sentence quotes a number now and then;
+    a row is mostly figures)."""
+    words = cells[0][2].split()
+    figures = [w for w in words if re.fullmatch(r"\(?[-+−–]?\d+(?:\.\d+)?%?\)?", w)]
+    return len(cells) == 1 and len(figures) >= DENSE_FIGURES and len(figures) * 2 >= len(words) - 1
 
 
 STACK_OFFSET = 7.0  # points: a label line whose centre lies this close to a row of cells is one line of that row's label, set above or below the numbers (two-line row labels centred on the row)
@@ -184,7 +198,63 @@ def _gutter_refine(run, words):
     return refined if _modal(refined) > _modal(run) else run
 
 
+def _split_spanning(run, columns, words):
+    """`run` with each cell that runs over several columns split at them, when every word of the cell lies inside one column and the words fall in at least two (24 Dec 2026): tightly set
+    figures ("83.6% 83.1% 59.7% 30.6%") and their headers ("MMLU HellaS WinoG PIQA") sit closer than CELL_GAP, so a line was one cell where the table's other lines have four. A cell
+    whose words straddle a column boundary (a header centred over two columns, a long row label) is kept whole."""
+    def column_of(word):
+        width = max(word[2] - word[0], 1e-6)
+        best = max(range(len(columns)), key=lambda i: max(0.0, min(word[2], columns[i][1]) - max(word[0], columns[i][0])))
+        inside = max(0.0, min(word[2], columns[best][1]) - max(word[0], columns[best][0]))
+        return best if inside >= 0.5 * width else None
+
+    out = []
+    for cells in run:
+        made: list[Any] = []
+        for cell in cells:
+            x0, x1, _, y0, y1 = cell
+            inner = sorted((w for w in words if x0 - 0.5 <= w[0] and w[2] <= x1 + 0.5 and y0 - 1 <= w[1] and w[3] <= y1 + 1), key=lambda w: w[0])
+            placed = [column_of(w) for w in inner]
+            if len(inner) < 2 or None in placed or 0 in placed or len(set(placed)) < 2 or placed != sorted(placed):  # the label column is never split off a value
+                made.append(cell)
+                continue
+            groups: list[Any] = []
+            for word, index in zip(inner, placed):
+                if groups and groups[-1][0] == index:
+                    _, (gx0, _, text, gy0, gy1) = groups[-1]
+                    groups[-1] = (index, (gx0, word[2], f"{text} {word[4]}", min(gy0, word[1]), max(gy1, word[3])))
+                else:
+                    groups.append((index, (word[0], word[2], word[4], word[1], word[3])))
+            if not all(" " not in text or re.search(r"\d", text) for _, (_, _, text, _, _) in groups):  # a part of several words without a figure ("Prior best N/A", "Chain of") is a label
+                made.append(cell)  # that wraps or a phrase, not a cell of its own: kept whole as before
+                continue
+            made.extend(group for _, group in groups)
+        out.append(made)
+    return out
+
+
+def _dense_fit(cells, columns):
+    """The row of a tightly set single-cell line: its leading words are the label, then one figure (with any "(+0.3)" change after it) per value column, when the figures fill
+    exactly the columns after the first; else None (the line is fitted like any other)."""
+    if not _dense_row(cells):
+        return None
+    words, label, values = cells[0][2].split(), [], []  # type: ignore[var-annotated]
+    for word in words:
+        if re.fullmatch(r"\(?[-+−–]?\d+(?:\.\d+)?%?\)?", word) and not (word.startswith("(") and values):
+            values.append(word)
+        elif values and word.startswith("("):
+            values[-1] += " " + word
+        elif values:
+            return None  # a word after the figures: not a plain row
+        else:
+            label.append(word)
+    return [" ".join(label), *values] if label and len(values) == len(columns) - 1 else None
+
+
 def _fit(cells, columns):
+    dense = _dense_fit(cells, columns) if len(cells) == 1 else None
+    if dense:
+        return dense
     row = [""] * len(columns)
     for x0, x1, text, _, _ in cells:
         overlaps = [max(0.0, min(x1, c1) - max(x0, c0)) for c0, c1 in columns]
@@ -213,6 +283,7 @@ def table_below_or_above(words, caption_bbox, page_width):
                 run = _stack_labels(run)
                 run = _gutter_refine(run, words_in)
                 columns = _columns(run)
+                run = _split_spanning(run, columns, words_in)
                 rows = [_fit(cells, columns) for cells in run]
                 provenance = [{"bbox": (min(c[0] for c in cells), min(c[3] for c in cells), max(c[1] for c in cells), max(c[4] for c in cells))} for cells in run]
                 return _flag_duplicates(rows, provenance)

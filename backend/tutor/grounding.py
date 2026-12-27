@@ -45,6 +45,7 @@ def _bag(text):
 def named_concepts(paper_concepts, question):
     """The detected concepts a question names, by the concept's name or any alias ("What is DPO?" names Direct Preference Optimization), in the paper's order."""
     registry = {c.name: c for c in ConceptRegistry().all()}
+    question = without_versioned_models(question)
     return [name for name in paper_concepts if name in registry and _pattern(registry[name]).search(question)]
 
 
@@ -302,6 +303,21 @@ def asks_for_paper_value(question):
 from backend.evidence import row_words  # noqa: E402
 
 
+_ASKING_VERBS = "evaluated evaluate evaluates tested test tests measured measure measures compared compare compares reported report reports assessed assess benchmarked examined"
+_ASKING_VERB_PHRASE = re.compile(r"\b(?P<aux>is|are|was|were|been|be|being)\s+(?:" + "|".join(w for w in _ASKING_VERBS.split() if w.endswith("ed")) + r")\b", re.IGNORECASE)
+
+
+def _without_asking_verb(question):
+    """The question without the passive verb that only asks how the subject was studied ("Which languages are tested?" -> "Which languages are?"): the verb pulls a search towards "test set"
+    sentences instead of the one that names the languages. A noun use ("Which test sets are used?") and an active verb are kept; a question that is nothing but the verb is left whole."""
+    stripped = _ASKING_VERB_PHRASE.sub(lambda match: match.group("aux"), question)
+    return stripped if stripped != question and re.search(r"[A-Za-z]{3,}", _ASKING_VERB_PHRASE.sub("", question)) else question
+
+
+_REPORTS_A_RESULT = re.compile(r"\b(?:outperform\w*|evaluat\w*|benchmark\w*|compar\w*|measur\w*|test(?:s|ed|ing)?|scores?|accuracy|results?|performance|perform(?:s|ed)?|surpass\w*|"
+                               r"match(?:es|ed)?|beats?|exceeds?)\b", re.IGNORECASE)
+
+
 def _speaks_to(passages, question, frequency):
     """False when a subject word is rare in the paper (RARE_SUBJECT) and no returned passage says the rest of the question about the subject (a subject word and another question term in
     one sentence): the passages share only the question's other words, or name the subject in passing ("Mixture-of-Experts" in a citation)."""
@@ -312,6 +328,8 @@ def _speaks_to(passages, question, frequency):
 
     subject = {t for w in words for t in _subject_terms(w)}
     others = set(retrieval._tokens(question)) - subject  # the rest of what the question asks ("selected", "token"): a passage must say it about the subject
+    asked = others & set(retrieval._tokens(_ASKING_VERBS))  # "Which languages are evaluated?" (24 Dec 2026): a sentence that reports a result on the subject ("outperforms ... on 4
+    # languages") answers how it was evaluated without repeating the question's verb
     for passage in passages:
         terms = set(retrieval._tokens(passage["sentence"]))
         if passage.get("kind") == "table_row":
@@ -319,13 +337,22 @@ def _speaks_to(passages, question, frequency):
             if terms & subject:
                 return True  # table_search chose the row because the question names its label; the table belongs to the paper, so "of Mistral 7B" need not be in the row
         names_subject = bool(terms & subject) or any(w.lower() in passage["sentence"].lower() for w in words)
-        if names_subject and (terms & others or not others or (_SETTING.search(question) and re.search(r"\d", passage["sentence"]))):  # a value asked for is a number beside the subject ("the RMSprop optimizer with a learning rate of 1e-6")
+        if names_subject and (terms & others or not others or (asked and _REPORTS_A_RESULT.search(passage["sentence"])) or (_SETTING.search(question) and re.search(r"\d", passage["sentence"]))):  # a value asked for is a number beside the subject ("the RMSprop optimizer with a learning rate of 1e-6")
             return True
     return False
 
 
 _MODEL_FAMILY = r"(?:GPT|ChatGPT|InstructGPT|Llama|LLaMA|PaLM|Claude|Gemini|Gemma|BERT|RoBERTa|T5|FLAN|Mistral|Mixtral|Falcon|Pythia|Vicuna|Alpaca|OPT|BLOOM|Chinchilla|Gopher|Codex|Qwen|Phi|DeepSeek|Yi)"
 _ENTITY = re.compile(rf"(?<![A-Za-z0-9])(?i:{_MODEL_FAMILY})(?![A-Za-z0-9])(?:[\s\-]+(?:\d+(?:\.\d+)?(?:x\d+)?[A-Za-z]?|[A-Z]{{1,3}}|XL|Base|Large|Chat|Instruct)(?![A-Za-z0-9]))*")
+_VERSIONED_MODEL = re.compile(rf"(?<![A-Za-z0-9])(?i:{_MODEL_FAMILY})(?:[\s-]+(?i:\d[\w.]*|base|large|small|xl|tiny|chat|instruct|turbo))+(?![A-Za-z0-9])")
+
+
+def without_versioned_models(text):
+    """`text` without the models it names with a version or size ("GPT-3.5", "BERT-base", "Llama 2 70B"): such a name is that model, not the concept a registry alias of its family
+    stands for ("GPT" and "BERT" are aliases of Large Language Model), so it must not make the question about that concept (27 Dec 2026)."""
+    return _VERSIONED_MODEL.sub(" ", text)
+
+
 _ENTITY_SKIP = re.compile(r"^(?:opt|phi|yi|t5)$", re.IGNORECASE)  # words that are also ordinary text unless they are followed by a number or a size ("opt", "phi")
 _ENTITY_TOKEN = re.compile(r"[a-z0-9]+(?:\.\d+)?")
 
@@ -359,6 +386,23 @@ def binds_entities(question):
     return bool(named_entities(question)) and bool(asks_for_paper_value(question) or _VALUE_WORD.search(question))
 
 
+_SIZE = re.compile(r"^(?:\d+x)?\d+(?:\.\d+)?[bmk]$", re.IGNORECASE)
+
+
+def _sized_subject(entity, sentences):
+    """True when `entity` is the paper's subject named with its size ("Mixtral 8x7B" in the Mixtral paper) (25 Dec 2026): the family name alone is in more than SUBJECT_SHARE of the
+    sentences and every size the paper prints after it is this one, so "Mixtral" in "Mixtral only uses 13B active parameters" is that model. A size the paper never prints after the
+    family ("Mixtral 8x22B") or a family the paper gives in several sizes ("Llama 2 7B", "Llama 2 70B") is not."""
+    words = [str(w) for w in entity] if isinstance(entity, (list, tuple)) else str(entity).split()
+    if len(words) < 2 or not _SIZE.match(words[-1]):
+        return False
+    family = " ".join(words[:-1])
+    if sum(bool(_mentions(sentence, words[:-1])) for sentence in sentences) <= SUBJECT_SHARE * len(sentences):
+        return False
+    sizes = {m.group(1).lower() for sentence in sentences for m in re.finditer(rf"\b{re.escape(family)}\s+(\S+?)[,.;:)]?(?=\s|$)", sentence, re.IGNORECASE) if _SIZE.match(m.group(1))}
+    return sizes == {words[-1].lower()}
+
+
 def bind_to_entities(paper, question, passages, frequency=None):
     """The passages that say something about the entity a value question names. For each model or system the question names (named_entities): when the paper never names it, nothing answers (None); otherwise
     only passages that name it are kept, so "How many parameters does Llama 2 70B have?" is not answered with Mixtral's 47B and a DPO learning rate is not an answer about GPT-4. An entity the paper is about
@@ -371,7 +415,7 @@ def bind_to_entities(paper, question, passages, frequency=None):
         mentions = sum(_mentions(sentence, entity) for sentence in sentences)
         if mentions == 0:
             return None  # the paper never names it: whatever it says about other models is not an answer
-        if mentions > SUBJECT_SHARE * len(sentences):
+        if mentions > SUBJECT_SHARE * len(sentences) or _sized_subject(entity, sentences):
             continue
         passages = [p for p in passages if _mentions(p["sentence"], entity) or _mentions(p.get("row_label", ""), entity)]
     return passages
@@ -384,7 +428,8 @@ def verified_passages(paper, question, limit=4, why=None):
 
     if not getattr(paper, "pages", None):  # no page text to verify a quotation against (a session saved before pages were recorded): the paragraph-level retrieval answers instead
         return []
-    query, frequency = retrieval._query(paper, question), retrieval._index(paper)["frequency"]
+    searched = _without_asking_verb(question) if subject_words(question) else question  # "Which languages are tested?" is about the languages, not "test" sentences (26 Dec 2026)
+    query, frequency = retrieval._query(paper, searched), retrieval._index(paper)["frequency"]
     unknown = [term for term in query if not frequency.get(term)]
     if len(unknown) >= 2 and len(unknown) * 2 >= len(query):  # half or more of what the question is about never occurs in the paper ("football", "cup" and "won"): sentences that share only its other words are not an answer
         return []
@@ -400,7 +445,7 @@ def verified_passages(paper, question, limit=4, why=None):
     pages = {page.page_number: _norm(page.text) for page in getattr(paper, "pages", []) or []}
     checked: list[Any] = []
     for depth in (limit, limit * 2):  # a deeper search only when front-matter lines were left out, so an ordinary answer is ranked exactly as before
-        found, checked, skipped = hybrid_search(paper, question, depth), [], False
+        found, checked, skipped = hybrid_search(paper, searched, depth), [], False
         for passage in found:
             number = passage.get("page_number")
             if front_matter(paper, passage):

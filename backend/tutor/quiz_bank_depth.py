@@ -166,7 +166,7 @@ THIRD_ROWS = [
 ]
 
 
-# A third question, with its explanation, for each of the remaining concepts that had only two (all 116 registry concepts now have three different questions, so mastery can be reached from fresh
+# A third question, with its explanation, for each of the remaining concepts that had only two (all 122 registry concepts now have three different questions, so mastery can be reached from fresh
 # evidence without repeating one). Each asks about an aspect the first two do not.
 REMAINING_THIRD_ROWS = [
     ("Backpropagation", "Why must the forward pass keep its intermediate activations until the backward pass?", "The local derivatives needed by the chain rule depend on the values each layer computed on that input.", "Without the stored activations they would have to be recomputed, which is why training uses much more memory than inference.", "Medium"),
@@ -247,6 +247,12 @@ REMAINING_THIRD_ROWS = [
     ("Switch Transformer", "Why can a Switch Transformer grow its parameter count without growing the compute per token?", "Each token goes to just one expert, so adding experts adds parameters but not work per token.", "Routing is sparse: most of the parameters are idle for any given token.", "Medium"),
     ("Load Balancing Loss", "What does an auxiliary load-balancing loss prevent in a mixture of experts?", "A few experts receiving most tokens while the others are rarely used.", "Spreading tokens evenly keeps all experts trained and the hardware busy.", "Medium"),
     ("Rotary Position Embedding", "Which vectors does a rotary embedding rotate and which does it leave unchanged?", "It rotates the queries and keys by a position-dependent angle; the values are left as they are.", "Only the query-key dot product needs to depend on relative distance, so the values carry content alone.", "Hard"),
+    ("Survival Analysis", "Which two things does a survival dataset record for each subject?", "How long the subject was followed, and whether the event was seen at the end of it.", "The pair of follow-up time and event indicator is what separates censored subjects from those with an observed event.", "Easy"),
+    ("Censoring", "Why does censoring not make a subject useless for the analysis?", "Its follow-up time still shows that the subject survived at least that long.", "Methods use that lower bound: the subject stays in the risk set until it is censored.", "Medium"),
+    ("Hazard Function", "Can the hazard at some time be larger than 1?", "Yes, because it is a rate per unit of time, not a probability.", "A hazard of 2 per year only says that events would come twice a year at that rate; the probability of an event in a short interval is smaller.", "Hard"),
+    ("Cox Proportional Hazards Model", "What does a hazard ratio of 2 for a covariate mean in the Cox model?", "A subject with one unit more of the covariate has twice the hazard at every time.", "The exponentiated coefficient is the factor by which the covariate scales the baseline hazard.", "Medium"),
+    ("Partial Likelihood", "What is the risk set at an event time?", "The subjects who have not had the event or been censored before that time.", "The partial likelihood compares the subject with the event to everyone in the risk set at that moment.", "Medium"),
+    ("Concordance Index", "Does the concordance index measure how close the predicted survival times are to the observed ones?", "No, it only measures whether the predicted risks order the subjects correctly.", "A model can have a high concordance index and badly scaled predicted times.", "Medium"),
 ]
 
 

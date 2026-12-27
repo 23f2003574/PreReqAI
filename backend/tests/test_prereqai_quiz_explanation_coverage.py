@@ -12,7 +12,7 @@ SAMPLE = "examples/prerequisites/sample-paper.pdf"
 
 def test_every_question_in_both_banks_has_an_explanation():
     assert unexplained_questions() == []
-    assert sum(len(v) for v in QUIZ_BANK.values()) == 357 and sum(len(v) for v in SUBJECT_QUIZ_BANK.values()) == 28  # 10 Medium questions added 23 Dec 2026 (Graphs is a subject)
+    assert sum(len(v) for v in QUIZ_BANK.values()) == 375 and sum(len(v) for v in SUBJECT_QUIZ_BANK.values()) == 28  # 6 survival concepts with three questions each added 27 Dec 2026, so 369 + 6; 10 Medium questions added 23 Dec 2026 (Graphs is a subject)
 
 
 def test_explanations_explain_and_do_not_repeat_the_answer():

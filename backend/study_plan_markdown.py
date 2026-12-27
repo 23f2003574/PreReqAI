@@ -24,17 +24,19 @@ def plan_markdown(report, start=None):
     if start:  # the day the plan began, so a later --resume can tell which scheduled days were missed
         lines += [f"Plan started: {start}", ""]
     steps = report["learning_plan"]
+    maths_steps = [step for step in report.get("math_plan") or [] if str(step.get("concept", "")).startswith("Math: ")]  # ticked like the others, so a saved plan keeps them
     if steps:
         from backend import study_calendar
 
         remaining, _, _ = study_calendar.plan_inputs(report)  # the same steps the calendar schedules: the plan's own and its mathematics
         left = round(sum(step.estimated_hours for step in remaining), 2)
         maths = round(sum(step.estimated_hours for step in remaining if str(step.concept).startswith("Math: ")), 2)
-        ticked = sum(step["concept"] in done for step in steps)
-        lines += [f"{ticked} of {len(steps)} studied, about {left:g}h left" + (f" ({maths:g}h of it mathematics)." if maths else "."), ""]
+        ticked = sum(step["concept"] in done for step in steps) + sum(step["concept"] in done for step in maths_steps)
+        lines += [f"{ticked} of {len(steps) + len(maths_steps)} studied, about {left:g}h left" + (f" ({maths:g}h of it mathematics)." if maths else "."), ""]
     from backend.platform.prereqai_platform import KNOWN_REASON
 
-    known = [item["concept"] for item in report.get("missing_prerequisites", []) if item.get("reason") == KNOWN_REASON]
+    again = {step["concept"] for step in steps if step.get("reinstated")}  # called known, then planned again by the learner's assessed answers: to be studied, not known (24 Dec 2026)
+    known = [item["concept"] for item in report.get("missing_prerequisites", []) if item.get("reason") == KNOWN_REASON and item["concept"] not in again]
     if known:  # kept in the file so `--resume` does not put concepts the learner already knows back into the plan
         lines += [f"Already known: {'; '.join(_one_line(name) for name in known)}", ""]
     study_time = report.get("study_time") or {}
@@ -56,7 +58,9 @@ def plan_markdown(report, start=None):
             lines.append(f"  - Why: {_one_line(reasons[concept])}")
         if step.get("reinstated") and step.get("reason"):  # why a subject the learner had set aside is planned again
             lines.append(f"  - Planned again: {_one_line(step['reason'])}")
-    if not report["learning_plan"]:
+    for step in maths_steps:
+        lines.append(f"- [{'x' if step['concept'] in done else ' '}] {_one_line(step['concept'])} (~{step['estimated_hours']}h)")
+    if not report["learning_plan"] and not maths_steps:
         lines.append("Nothing left to study: no planned prerequisites.")
     return "\n".join(lines) + "\n"
 

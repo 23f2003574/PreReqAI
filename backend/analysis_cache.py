@@ -28,7 +28,7 @@ STALE_TEMP_SECONDS = 3600
 _CHUNK = 1024 * 1024
 
 
-SOURCE_PACKAGES = ("ingestion", "parsing", "concepts", "prerequisites", "pipeline", "models", "reporting", "resources", "platform", "graph", "serialization")
+SOURCE_PACKAGES = ("ingestion", "parsing", "concepts", "prerequisites", "pipeline", "models", "reporting", "resources", "platform", "graph", "serialization", "progress")  # progress: readiness is part of the stored analysis (25 Dec 2026)
 SOURCE_MODULES = ("evidence.py", "extraction_confidence.py", "math_plan.py", "sentences.py", "custom_concepts.py", "filelock.py")
 _SOURCE_SUFFIXES = (".py", ".json")
 

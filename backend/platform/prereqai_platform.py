@@ -146,7 +146,8 @@ def _confidence_warning(paper) -> list:
 def _ocr_warning(paper) -> list:
     """Pages whose text came from OCR (recognition errors are possible) and scanned pages that could not be read at all."""
     pages = paper.pages or []
-    used = [p.page_number for p in pages if getattr(p, "ocr", False)]
+    used = [p.page_number for p in pages if getattr(p, "ocr", False) and not getattr(p, "ocr_regions", 0)]
+    partly = [p.page_number for p in pages if getattr(p, "ocr", False) and getattr(p, "ocr_regions", 0)]
     stopped = [p for p in pages if getattr(p, "ocr_stopped", False)]
     failed = [(p.page_number, p.ocr_error) for p in pages if getattr(p, "ocr_error", "") and not getattr(p, "ocr_stopped", False)]
     notes = []
@@ -155,7 +156,9 @@ def _ocr_warning(paper) -> list:
                      "recognised and are missing; the pages read before the limit are included. Raise the time limit (or analyse a smaller scan) for the whole paper.")
     if used:
         notes.append(f"Pages {_page_list(used)} are scans; their text was recognised by OCR, so words may be misread and some concepts missed or wrongly detected.")
-    turned = [(p.page_number, p.ocr_rotation) for p in pages if getattr(p, "ocr_rotation", 0)]
+    if partly:
+        notes.append(f"Pages {_page_list(partly)} have a readable text layer and an image with text; only the image's text was recognised by OCR, so words from the image may be misread.")
+    turned = [(p.page_number, p.ocr_rotation) for p in pages if getattr(p, "ocr_rotation", 0) and not getattr(p, "ocr_regions", 0)]
     if turned:
         notes.append("Scanned pages " + _page_list(f"{n} (turned {d} degrees)" for n, d in turned) + " were upside down or sideways; they were rotated before recognition.")
     for page in pages:
@@ -565,15 +568,32 @@ class PreReqAIPlatform:
         session = session_manager.get(session_id)
         if session is None or session.paper is None:
             return None
+        from backend import adaptive_plan
+        from backend.models.paper import StudyProgress
+
         planned = {_concept_key(item.concept): item.concept for item in session.paper.study_progress}
+        again = {_concept_key(step["concept"]): step["concept"] for step in adaptive_plan.session_report(session).get("learning_plan", []) if step.get("reinstated")}
+        own = {_concept_key(step.concept) for step in session.paper.learning_plan}
+        own |= {_concept_key(item.concept) for item in session.paper.study_progress if item.concept.startswith("Math: ")}  # a mathematics step stays a progress item when unmarked
+        planned.update({key: name for key, name in again.items() if key not in planned})  # a known subject that assessed answers planned again is a step of the plan too (24 Dec 2026)
+        from backend import math_plan
+
+        planned.update({_concept_key(step["concept"]): step["concept"] for step in math_plan.paper_steps(session.paper)
+                        if _concept_key(step["concept"]) not in planned})  # the paper's mathematics steps, which the plan schedules and readiness waits for (25 Dec 2026)
         if _concept_key(concept) not in planned:  # matched like --studied and question topics: case-insensitively
             raise ValueError(f"'{concept}' is not a concept in this session's study plan ({', '.join(planned.values()) or 'it is empty'})")
         concept = planned[_concept_key(concept)]
+        if _concept_key(concept) not in own:  # a step planned again, outside the analysis's own plan: its studied mark is a progress item of its own
+            session.paper.study_progress = [item for item in session.paper.study_progress if _concept_key(item.concept) != _concept_key(concept)]
+            if studied:  # unmarking removes the item, so the adapted plan schedules the step again rather than a stale unstudied item blocking readiness
+                session.paper.study_progress.append(StudyProgress(concept=concept, completed=True, progress_percent=100))
         tracker = StudyProgressTracker()
         (tracker.complete if studied else tracker.reset)(session.paper, concept)
-        fresh = self._refresh_progress(session.paper, session.report)
+        self._refresh_progress(session.paper, session.report)
         session_manager.save(session)
-        return {"study_progress": fresh["study_progress"], "readiness": fresh["readiness"], "study_time": fresh["study_time"]}
+        # the adapted view, as GET /api/session/{id} gives it (26 Dec 2026): the page shows this response, so a step the assessed answers planned again keeps the paper from reading as ready
+        adapted = adaptive_plan.session_report(session)
+        return {"study_progress": adapted.get("study_progress", []), "readiness": adapted.get("readiness"), "study_time": adapted.get("study_time")}
 
     def _refresh_progress(self, paper, report) -> dict:
         """Re-evaluate readiness after the paper's study progress changed and copy the parts of a freshly
