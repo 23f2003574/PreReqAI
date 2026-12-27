@@ -240,7 +240,7 @@ EXPANSION = [
       ("Why can the Cox model be fitted without specifying the baseline hazard?", "The partial likelihood depends only on the ordering of events and the covariates, so the baseline hazard cancels.", "That is the point of Cox's partial likelihood.", "Hard")]),
     ("Partial Likelihood", SV, ("Cox partial likelihood", "partial log-likelihood", "partial log likelihood"), [PR, CA, OP], "Advanced",
      "The likelihood of Cox's model that multiplies, over each observed event, the chance that this subject is the one to have it among those still at risk; the baseline hazard cancels.",
-     ("Survival regression with lifelines", "https://lifelines.readthedocs.io/en/latest/Survival%20Regression.html", 2),
+     ("Stanford STATS 200, Lecture 28", "https://web.stanford.edu/class/archive/stats/stats200/stats200.1172/Lecture28.pdf", 2),
      [("Over which subjects is each factor of the Cox partial likelihood normalised?", "Those still at risk at the time of that event.", "Each factor is the chance that the subject who had the event was the one among the risk set.", "Hard"),
       ("Do censored subjects contribute a factor to the partial likelihood?", "No factor of their own, but they stay in the risk set until they are censored.", "Only observed events give factors.", "Hard")]),
     ("Concordance Index", SV, ("C-index", "c index", "concordance statistic", "Harrell's C", "c-statistic"), [ST, PR], "Intermediate",
@@ -285,6 +285,10 @@ AMBIGUOUS = {
 # long-context model pre-fills, which has nothing to do with splitting documents for retrieval.
 # Ambiguous concepts that only their own cues corroborate, not the shared machine-learning vocabulary (a survival paper's "censoring" is not made technical by the word "neural" nor an ecologist's by "model").
 OWN_CONTEXT = {"Censoring", "Hazard Function"}
+
+# Concepts that long predate the papers that use them (Cox 1972, Kaplan-Meier 1958, Harrell 1982): a paper naming one in its title, or recapping it in a section of its own, applies it and does not introduce it, so a reader who
+# does not know it still has to study it (a plan step), where for a newer concept the paper's own definition is taken as teaching it (27 Dec 2026).
+ESTABLISHED = frozenset({"Survival Analysis", "Censoring", "Hazard Function", "Cox Proportional Hazards Model", "Partial Likelihood", "Concordance Index"})
 
 ALIAS_CONTEXT = {
     "Document Chunking": ((("chunk size",), (r"retriev\w*", r"embedd?\w*", r"\brag\b", r"vector (?:store|database|index)", r"passages?", r"documents?", r"corpus|corpora", r"knowledge base")),),
