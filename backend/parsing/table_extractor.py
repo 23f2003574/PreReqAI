@@ -252,5 +252,39 @@ def _tables_in(pdf_path, pages):
             for located in page.find_tables():
                 table = located.extract()
                 if table:
-                    found.append((page.page_number, table, tuple(located.bbox)))
+                    found.append((page.page_number, _split_stacked_rows(table), tuple(located.bbox)))
     return found
+
+
+MIN_STACKED = 3  # fewer lines in every cell of a row may be wrapped text, such as a value above its interval
+
+
+def _split_stacked_rows(rows):
+    """The rows with each stacked one split. A table ruled only around its header and its body gives pdfplumber one row that holds every body row, a line for each. It is split when all its cells hold the same number of lines
+    (MIN_STACKED or more); cells that differ cannot be matched line by line and stay as they are."""
+    split: list[Any] = []
+    for position, row in enumerate(rows):
+        lines = [str(cell or "").strip().split("\n") for cell in row]
+        if position and len(row) > 2 and len({len(cell) for cell in lines[1:]}) == 1:
+            lines[0] = _rejoin_subscripts(lines[0], len(lines[1]))
+        height = len(lines[0]) if lines else 0
+        if position and len(row) > 1 and height >= MIN_STACKED and all(len(cell) == height for cell in lines):
+            split.extend([cell[index].strip() for cell in lines] for index in range(height))
+        else:
+            split.append(row)
+    return split
+
+
+def _rejoin_subscripts(label, height):
+    """A row label whose line holds a subscript or superscript on a line of its own ("l2 Reg" printed as "l Reg" above "2") has more lines than the other cells of its row. Lines of one or two characters are joined to the one above until it has `height` lines, or it is returned as it was."""
+    if len(label) <= height:
+        return label
+    joined: list[str] = []
+    extra = len(label) - height
+    for line in label:
+        if joined and extra and len(line.strip()) <= 2:
+            joined[-1] = f"{joined[-1]} {line.strip()}"
+            extra -= 1
+        else:
+            joined.append(line)
+    return joined if len(joined) == height else label
