@@ -53,10 +53,12 @@ def test_the_manifest_holds_no_test_evaluation_or_experimental_code_and_names_th
     assert any(m.startswith("backend/agent_task_recovery") for m in manifest) and "backend/ingestion/isolated_parse.py" in manifest and "backend/learner_profile.py" in manifest
 
 
-def test_the_image_ships_at_least_half_less_code_than_the_backend_tree():
+def test_the_image_leaves_out_the_code_the_product_does_not_load():
+    # Until the December 2026 cleanup the tree held ~2,600 modules no entry point loaded, and this test required the image to ship under a quarter of the files.
+    # Those modules are deleted now, so what the image still leaves out is the evaluation harness and the CI and release tooling.
     sizes = image.sizes()
-    assert sizes["shipped_bytes"] <= 0.5 * sizes["all_bytes"], sizes
-    assert sizes["shipped_files"] < 0.25 * sizes["all_files"] and sizes["shipped_py_bytes"] <= 0.5 * sizes["all_py_bytes"], sizes  # the Python alone shrinks by at least half as well
+    assert sizes["shipped_files"] < sizes["all_files"] and sizes["shipped_py_bytes"] < sizes["all_py_bytes"], sizes
+    assert not any(str(f).startswith(("backend/prereqai_eval/", "backend/ci_shards.py", "backend/release_check.py")) for f in image.files()), sizes
 
 
 def test_the_staged_tree_has_the_page_and_data_files_but_no_tests_harness_or_frontend(staged):

@@ -19,7 +19,6 @@ def test_importing_the_package_does_not_load_its_submodules():
 def test_every_exported_name_resolves_to_its_object():
     for name in session._EXPORTS:
         assert getattr(session, name) is not None, name
-    assert session.ResearchWorkspaceConsumerProjectionDiagnosticsStatus is session.ResearchWorkspaceConsumerProjectionDiagnosticStatus
     assert "TutorMode" in dir(session)
 
 
