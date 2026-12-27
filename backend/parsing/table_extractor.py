@@ -22,14 +22,16 @@ class TableExtractor:
 
         tables: list = []
 
-        drawn_pages = self._pages_with_table_edges(pdf_path)
+        captions = self._captions(pdf_path)
+
+        drawn_pages = self._pages_with_table_edges(pdf_path, captions)
 
         table_counter = 1
 
         # No page draws anything: nothing can be found, so the file is not opened a third time (which
         # parses every page object). Otherwise pdfplumber is told which pages it will be asked about.
         if drawn_pages is not None and not drawn_pages:
-            paper.tables = self.reconcile(tables, [], self._captions(pdf_path), pdf_path)
+            paper.tables = self.reconcile(tables, [], captions, pdf_path)
             return paper
 
         found = self._tables_of_pages(pdf_path, sorted(drawn_pages) if drawn_pages else None)
@@ -40,7 +42,7 @@ class TableExtractor:
 
             table_counter += 1
 
-        paper.tables = self.reconcile(tables, found, self._captions(pdf_path), pdf_path)
+        paper.tables = self.reconcile(tables, found, captions, pdf_path)
 
         return paper
 
@@ -123,27 +125,40 @@ class TableExtractor:
     EDGE_MIN, EDGE_TOLERANCE = 3.0, 1.0  # pdfplumber's default edge_min_length, and how far from level a drawn line may be and still count as horizontal or vertical
 
     @classmethod
-    def _pages_with_table_edges(cls, pdf_path):
+    def _pages_with_table_edges(cls, pdf_path, captions=None):
         """1-based numbers of pages whose drawings give pdfplumber's ruled-line detection a table, or None when that cannot be determined (every page is then examined). The other pages are never loaded into
-        pdfplumber, which is where nearly all of this stage's time goes (see _could_hold_a_table)."""
+        pdfplumber, which is where nearly all of this stage's time goes (see _could_hold_a_table). With table `captions`, `reconcile` keeps only the grids near a caption on their own page, so a page
+        without one is left out as well: the panels and colour bars of a plot look like a ruled table."""
 
         try:
 
             with pymupdf.open(pdf_path) as document:
 
-                return {number for number, page in enumerate(document, start=1) if cls._could_hold_a_table(page.get_cdrawings())}
+                kept = set()
+                for number, page in enumerate(document, start=1):
+                    near = [c["bbox"] for c in captions if c["page"] == number] if captions else None
+                    if near == []:
+                        continue
+                    if near and (page.rotation or page.cropbox != page.mediabox):  # captions and pdfplumber's grids are then measured from different corners
+                        near = None
+                    if cls._could_hold_a_table(page.get_cdrawings(), near):
+                        kept.add(number)
+                return kept
 
         except Exception:
 
             return None
 
+    CAPTION_MARGIN = 10.0  # points added to the binding distance of a caption, for the difference between MuPDF's and pdfplumber's coordinates
     MAX_EDGES = 4000  # a page with more edges than this is handed to pdfplumber as it is
 
     @classmethod
-    def _could_hold_a_table(cls, drawings):
+    def _could_hold_a_table(cls, drawings, near=None):
         """Whether pdfplumber's ruled-line detection would build a table from a page's drawings (`page.get_cdrawings()`). It is asked with pdfplumber's own table functions on the edges MuPDF has already read, because loading a page
-        into pdfplumber parses every path in Python: four scatter plots took it about 30 seconds, only to find no table. Any doubt answers True, and the page is then loaded as before."""
+        into pdfplumber parses every path in Python: four scatter plots took it about 30 seconds, only to find no table. With `near` (the boxes of the page's table captions) the table must also be close enough to one to be bound to it. Any doubt answers True, and the page is then loaded as before."""
         from pdfplumber import table as plumber
+
+        from backend.parsing.captions import MAX_GAP, gap
 
         horizontal = vertical = 0
         edges = []
@@ -164,7 +179,14 @@ class TableExtractor:
             merged = plumber.merge_edges(edges, snap_x_tolerance=3, snap_y_tolerance=3, join_x_tolerance=3, join_y_tolerance=3)
             merged = [e for e in merged if e["width" if e["orientation"] == "h" else "height"] >= cls.EDGE_MIN - 0.1]
             cells = plumber.intersections_to_cells(plumber.edges_to_intersections(merged, 3 + cls.EDGE_TOLERANCE, 3 + cls.EDGE_TOLERANCE))
-            return len(cells) > 1
+            if near is None or len(cells) < 2:
+                return len(cells) > 1
+            reach = MAX_GAP["table"] + cls.CAPTION_MARGIN
+            for table in plumber.cells_to_tables(cells):
+                box = (min(c[0] for c in table), min(c[1] for c in table), max(c[2] for c in table), max(c[3] for c in table))
+                if any(gap(box, caption) <= reach for caption in near):
+                    return True
+            return False
         except Exception:
             return True
 

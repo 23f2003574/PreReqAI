@@ -52,9 +52,10 @@ class FigureExtractor:
 
                     figure_counter += 1
 
-            drawings = self._drawings(document)
+            captions = self._captions(pdf_path)
+            drawings = self._drawings(document, {c["page"] for c in captions})
 
-        paper.figures = self.reconcile(figures, regions, self._captions(pdf_path), drawings)
+        paper.figures = self.reconcile(figures, regions, captions, drawings)
 
         return paper
 
@@ -72,36 +73,68 @@ class FigureExtractor:
 
     @staticmethod
     def _clusters(rects, gap):
-        """Bounding boxes of the connected groups of `rects` (rects within `gap` of each other join), with how many paths each holds."""
-        parents = list(range(len(rects)))
+        """Bounding boxes of the connected groups of `rects` (rects within `gap` of each other join), with how many paths each holds, in the order of each group's first rect. Small rects wait in a grid until a
+        neighbour reaches them and leave it for good, so a scatter plot of tens of thousands of points is not compared pair by pair."""
+        size = 32.0
+        waiting: dict[tuple[int, int], set[int]] = {}
+        wide = set()
+        for i, r in enumerate(rects):
+            if r[2] - r[0] <= size and r[3] - r[1] <= size:
+                waiting.setdefault((int(r[0] // size), int(r[1] // size)), set()).add(i)
+            else:
+                wide.add(i)
 
-        def find(i):
-            while parents[i] != i:
-                parents[i] = parents[parents[i]]
-                i = parents[i]
-            return i
+        def leave(i):
+            r = rects[i]
+            if i in wide:
+                wide.discard(i)
+                return
+            key = (int(r[0] // size), int(r[1] // size))
+            waiting[key].discard(i)
+            if not waiting[key]:
+                del waiting[key]
 
-        order = sorted(range(len(rects)), key=lambda i: rects[i][0])
-        for position, i in enumerate(order):
-            root = find(i)
-            for j in order[position + 1:]:
-                if rects[j][0] > rects[i][2] + gap:
-                    break
-                if rects[j][1] <= rects[i][3] + gap and rects[j][3] >= rects[i][1] - gap:
-                    other = parents[j] if parents[j] == root else find(j)
-                    if other != root:
-                        parents[other] = root
-        groups: dict[int, list] = {}
-        for i, rect in enumerate(rects):
-            groups.setdefault(find(i), []).append(rect)
-        return [((min(r[0] for r in g), min(r[1] for r in g), max(r[2] for r in g), max(r[3] for r in g)), len(g)) for g in groups.values()]
+        def neighbours(i):
+            x0, y0, x1, y1 = rects[i]
+            left, right = int((x0 - gap - size) // size), int((x1 + gap) // size)
+            top, bottom = int((y0 - gap - size) // size), int((y1 + gap) // size)
+            if (right - left + 1) * (bottom - top + 1) < len(waiting):
+                keys = [(x, y) for x in range(left, right + 1) for y in range(top, bottom + 1) if (x, y) in waiting]
+            else:
+                keys = [key for key in waiting if left <= key[0] <= right and top <= key[1] <= bottom]
+            for pool in [wide, *(waiting[key] for key in keys)]:
+                for j in pool:
+                    r = rects[j]
+                    first, second = (r, rects[i]) if (r[0], j) < (x0, i) else (rects[i], r)
+                    if second[0] <= first[2] + gap and second[1] <= first[3] + gap and second[3] >= first[1] - gap:
+                        yield j
+
+        done = [False] * len(rects)
+        groups = []
+        for start in range(len(rects)):
+            if done[start]:
+                continue
+            done[start] = True
+            leave(start)
+            group, todo = [start], [start]
+            while todo:
+                for j in list(neighbours(todo.pop())):
+                    done[j] = True
+                    leave(j)
+                    group.append(j)
+                    todo.append(j)
+            boxes = [rects[i] for i in group]
+            groups.append(((min(r[0] for r in boxes), min(r[1] for r in boxes), max(r[2] for r in boxes), max(r[3] for r in boxes)), len(boxes)))
+        return groups
 
     @staticmethod
-    def _drawings(document):
+    def _drawings(document, pages=None):
         """{page: [bbox of each sizeable vector drawing]}: figures drawn with vector graphics have no embedded picture. A plot is many small paths, so the paths of a page are clustered first and each cluster big enough
-        (and made of enough paths) is one drawing; a single sizeable path is one as before."""
+        (and made of enough paths) is one drawing; a single sizeable path is one as before. `pages` limits the search to the pages whose captions will ask for a drawing."""
         found = {}
         for number, page in enumerate(document, start=1):
+            if pages is not None and number not in pages:
+                continue
             try:
                 rects = [tuple(d["rect"]) for d in page.get_cdrawings()]
                 width = page.rect.width
