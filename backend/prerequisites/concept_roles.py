@@ -9,9 +9,11 @@ Rule-based and deterministic; the thresholds are reasoned values checked against
 from typing import Any
 import re
 
+from backend.concepts.ml_expansion import ESTABLISHED
 from backend.evidence import _pattern, quotable_sentences
 
 INCIDENTAL_MENTIONS, BACKGROUND_MENTIONS, BACKGROUND_SECTIONS = 2, 6, 3
+
 MIN_WORDS = 2000  # a document shorter than this is a note or an abstract: a concept it names twice is not 'in passing' (there is no body for it to pass through)
 CUE = re.compile(r"\b(?:we|this (?:paper|work|study|article)|our (?:work|method|approach|model|models|framework))\s+(?:\w+\s+){0,2}?(?:propose|introduce|present|develop|release|describe|call|study|design)\w*", re.IGNORECASE)
 _FRONT = re.compile(r"^(?:front matter|abstract|\d*\.?\s*introduction|summary)\b", re.IGNORECASE)
@@ -60,9 +62,9 @@ def classify(paper):
         mentions: int = occurrences if isinstance(occurrences, int) else 0
         places = where.get(concept.name, [])
         evidence, role = [], "background"
-        if pattern is not None and title and pattern.search(title):
+        if pattern is not None and title and pattern.search(title) and concept.name not in ESTABLISHED:  # a classic method named in a title is applied by the paper, not introduced
             evidence.append({"sentence": title, "page_number": 1, "section": "Title", "why": "named in the paper's title"})
-        if pattern is not None and mentions >= 3:
+        if pattern is not None and mentions >= 3 and concept.name not in ESTABLISHED:
             for section, sentence, page in sentences:
                 if _FRONT.match(section) and _is_object_of_cue(sentence, pattern):
                     evidence.append({"sentence": sentence, "page_number": page, "section": section, "why": "the paper says it proposes or presents it"})
@@ -87,7 +89,7 @@ def background_prerequisites(paper, roles=None):
     for name, info in roles.items():
         if info["role"] != "background" or info["mentions"] < BACKGROUND_MENTIONS or info["sections"] < BACKGROUND_SECTIONS or name not in registry:
             continue
-        if not _defined(registry[name], sentences):
+        if name in ESTABLISHED or not _defined(registry[name], sentences):  # a paper's recap of a classic method does not teach it to a newcomer
             found.append(name)
     return found
 

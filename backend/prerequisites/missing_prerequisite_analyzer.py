@@ -1,5 +1,6 @@
 import re
 
+from backend.concepts.ml_expansion import ESTABLISHED
 from backend.concepts.rule_based_concept_detector import section_mentions, subject_mentions
 from backend.models import (
     Paper,
@@ -144,10 +145,15 @@ class MissingPrerequisiteAnalyzer:
             teaching = [item for item in where if item["role"] == "instructional"]
 
             satisfied = bool(count) and counted >= COVERAGE_MIN_MENTIONS and bool(teaching)
+            recap = satisfied and prerequisite.concept in ESTABLISHED  # a paper's few paragraphs on a classic method (the Cox model) are a recap for those who know it, not a course for those who do not (27 Dec 2026)
+            if recap:
+                satisfied = False
 
             if count is None:
                 status = "unknown"
                 reason = "No mention count is available for this concept, so coverage cannot be judged; requires external study"
+            elif recap:
+                status = "mentioned_only"
             elif satisfied:
                 status = "covered"
             elif count:
@@ -157,6 +163,8 @@ class MissingPrerequisiteAnalyzer:
 
             if count is None:
                 pass
+            elif recap:
+                reason = f"The paper recaps it ({count} mentions) but did not introduce it: it is established prior work, so a reader new to it needs to study it"
             elif satisfied:
                 reason = (f"Covered within the paper ({count} mentions, {sum(i['mentions'] for i in teaching)} of them in "
                           f"{', '.join(i['section'] for i in teaching)})")

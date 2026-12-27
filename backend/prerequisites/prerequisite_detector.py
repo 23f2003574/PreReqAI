@@ -2,6 +2,7 @@ from typing import Any
 import logging
 
 from backend.concepts.concept_registry import ConceptRegistry
+from backend.concepts.ml_expansion import ESTABLISHED
 from backend.prerequisites import prerequisite_graph
 from backend.models import (
     Paper,
@@ -12,6 +13,7 @@ from backend.models import (
 logger = logging.getLogger("prereqai.prerequisites")
 
 
+ESTABLISHED_EDGE_MENTIONS = 3  # a classic method (see ml_expansion.ESTABLISHED) is never the paper's contribution, so a few mentions of it are enough for its edges
 CONCEPT_EDGE_MENTIONS = 5  # mentions of a dependent concept at which its concept-to-concept prerequisite edges count
 MAX_WEAK_MENTIONS = 1  # a concept mentioned at most this often in a full paper gives its prerequisites only weak support
 
@@ -89,7 +91,7 @@ class PrerequisiteDetector:
 
                 is_edge = (prerequisite_graph.provenance(concept.name, prerequisite) or {}).get("edge") == "concept"
                 if is_edge and not (
-                        role_map.get(concept.name, {}).get("role") == "contribution" or role_map.get(concept.name, {}).get("mentions", 0) >= CONCEPT_EDGE_MENTIONS):
+                        role_map.get(concept.name, {}).get("role") == "contribution" or role_map.get(concept.name, {}).get("mentions", 0) >= (ESTABLISHED_EDGE_MENTIONS if concept.name in ESTABLISHED else CONCEPT_EDGE_MENTIONS)):
                     continue  # a concept-to-concept edge needs a dependent the paper is about (its contribution, or at least CONCEPT_EDGE_MENTIONS mentions): a brief mention of DPO does not make Bradley-Terry a prerequisite
 
                 needed_by.setdefault(prerequisite, []).append(concept.name)
