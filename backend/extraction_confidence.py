@@ -1,6 +1,6 @@
 """How far the extraction of one paper can be trusted, and what the learner can do about it.
 
-Seven signals are measured from the analysed paper (text layer, OCR, headings, references, citations, paragraph layout, concepts); each is "ok", "warn" or "poor" with a measured value, and each
+Nine signals are measured from the analysed paper (text layer, OCR, headings, references, citations, paragraph layout, concepts, main topic, language); each is "ok", "warn" or "poor" with a measured value, and each
 that is not ok has a plain warning with an action. The overall level is "low" when any signal is poor, "medium" when any is a warning, else "high". Nothing is hidden by a low level: the report
 still lists everything found, with the level and warnings beside it, so the learner knows which results to double-check. Thresholds are in THRESHOLDS; they are reading aids, not probabilities."""
 from statistics import median
@@ -91,6 +91,33 @@ def _concepts(paper):
     return _signal("concepts", "ok", count, f"{count} known concepts were detected.")
 
 
+MAIN_TOPIC_MIN_MENTIONS = 5  # an unknown subject the paper repeats this often, and more than any subject the registry knows, is its main topic
+
+
+def _main_topic(paper):
+    """Whether the subject the paper repeats most is one the registry knows. A paper can contain a few known concepts (gradient descent, a neural network) yet be about something the registry has no entry for
+    (quantum error correction, say): the concepts found are then true but not what the paper is about, and the study plan misses its main topic. The most repeated term that no registry entry covers is compared with
+    the most mentioned concept found (27 Dec 2026)."""
+    from backend.concepts import candidate_terms
+
+    try:
+        candidates = candidate_terms.find(paper)
+    except Exception:
+        return _signal("main_topic", "ok", None, "The paper's main subject could not be compared with the registry.")
+    registry = candidate_terms._known_terms()
+
+    def variant_of_known(candidate):  # "transformer computes attention" repeats known concepts: a variant of a known topic, not a missing one
+        text = f" {candidate['term'].lower()} "
+        return any(f" {term} " in text for term in registry)
+
+    top = max((c for c in candidates if len(c["term"].split()) >= 2 and not variant_of_known(c)), key=lambda c: c["mentions"], default=None)
+    known = max((c.occurrences for c in getattr(paper, "concepts", []) or []), default=0)
+    if top is not None and top["mentions"] >= MAIN_TOPIC_MIN_MENTIONS and top["mentions"] > known:
+        return _signal("main_topic", "warn", top["term"], f"The term the paper repeats most, {top['term']!r} ({top['mentions']} mentions), is not one PreReqAI knows, and it is mentioned more than any concept found ({known} mentions): the paper's main topic is probably missing from the concepts, prerequisites and study plan.",
+                       "Treat the study plan as covering only the background the paper shares with known concepts, and add the missing topic as a custom concept.")
+    return _signal("main_topic", "ok", top["term"] if top else None, "The subject the paper repeats most is covered by the concepts found." if known else "No term stood out against the registry.")
+
+
 def _language(paper):
     from backend import language
 
@@ -104,7 +131,7 @@ def _language(paper):
 
 def assess(paper):
     """{"level": "high"|"medium"|"low", "signals": [...], "warnings": [{signal, severity, message, action}], "note": str}."""
-    signals = [_text_layer(paper), _ocr(paper), _headings(paper), _references(paper), _citations(paper), _layout(paper), _concepts(paper), _language(paper)]
+    signals = [_text_layer(paper), _ocr(paper), _headings(paper), _references(paper), _citations(paper), _layout(paper), _concepts(paper), _main_topic(paper), _language(paper)]
     bad = [s for s in signals if s["status"] != "ok"]
     level = "low" if any(s["status"] == "poor" for s in signals) else "medium" if bad else "high"
     warnings = [{"signal": s["name"], "severity": s["status"], "message": s["detail"], "action": s["action"]} for s in bad]
@@ -123,8 +150,8 @@ def warning_lines(confidence):
 # paragraph-layout problems make the quoted evidence and section-based importance doubtful; references and citations only affect the reading list. These are reading aids, NOT calibrated
 # probabilities: the thresholds were chosen by reasoning and are only checked for being monotone on controlled degradations (prereqai_eval/confidence_eval.py).
 STAGE = {"text_layer": "the PDF's text layer", "ocr": "OCR of scanned pages", "headings": "section heading detection", "references": "the reference list", "citations": "citation linking",
-         "layout": "paragraph layout recovery", "concepts": "concept detection"}
-DOUBTS_CONCEPTS = ("text_layer", "ocr", "concepts")
+         "layout": "paragraph layout recovery", "concepts": "concept detection", "main_topic": "concept detection"}
+DOUBTS_CONCEPTS = ("text_layer", "ocr", "concepts", "main_topic")
 DOUBTS_EVIDENCE = ("headings", "layout")
 RANK = {"ok": 0, "warn": 1, "poor": 2}
 

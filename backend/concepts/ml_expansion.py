@@ -9,6 +9,7 @@ Prerequisites name only subjects the planner already has hours for. Aliases avoi
 NN, LA, PR, CA, OP, ST, IT, MDP, TR, AT, _UNUSED, GR = ("Neural Networks", "Linear Algebra", "Probability", "Calculus", "Optimization", "Statistics",
                                                      "Information Theory", "Markov Decision Process", "Transformer", "Attention", "Multi-Head Attention", "Graphs")
 V, S, R, A, G, M = "vision", "self_supervised", "reinforcement_learning", "alignment", "retrieval", "sparse_models"
+SV = "survival_analysis"
 
 EXPANSION = [
     ("Residual Network", V, ("ResNet",), [NN, OP], "Beginner", "A deep convolutional network built from blocks whose output is added to their input, so very deep stacks stay trainable.",
@@ -216,6 +217,37 @@ EXPANSION = [
      ("RoFormer: Enhanced Transformer with Rotary Position Embedding", "https://arxiv.org/abs/2104.09864", 3),
      [("How does rotary position embedding encode position?", "It rotates the query and key vectors by position-dependent angles.", "The dot product then depends on the relative offset.", "Hard"),
       ("What is the advantage of rotary embeddings over absolute ones?", "Attention depends on relative distance, which generalises better to other sequence lengths.", "No separate position vectors are added to the input.", "Medium")]),
+    # Survival analysis (27 Dec 2026): the time until an event, when some subjects are never seen to have it. The everyday words among them are in AMBIGUOUS below.
+    ("Survival Analysis", SV, ("time-to-event analysis", "time-to-event data", "survival model", "survival models", "survival modelling", "survival modeling"), [PR, ST], "Intermediate",
+     "Modelling the time until an event such as death, failure or relapse, when some subjects are not observed to have the event before the study ends.",
+     ("Survival analysis with lifelines", "https://lifelines.readthedocs.io/en/latest/Survival%20Analysis%20intro.html", 3),
+     [("What does survival analysis model?", "The time until an event happens, such as death or failure.", "Its outcome is a duration, not a class or a plain number.", "Easy"),
+      ("Why is ordinary regression on the observed times wrong when some subjects have not had the event yet?", "Their true times are unknown and only bounded below; treating the last follow-up as the event time biases the estimate.", "Censoring has to be modelled, not ignored.", "Medium")]),
+    ("Censoring", SV, ("right-censored", "right censoring", "censored data", "censored observations", "censored survival times"), [PR, ST], "Intermediate",
+     "A subject's event time is only partly known: it is known to be later than the last follow-up (right censoring), or to lie in an interval.",
+     ("Survival analysis with lifelines", "https://lifelines.readthedocs.io/en/latest/Survival%20Analysis%20intro.html", 1),
+     [("What does right-censored mean for a patient in a survival study?", "The patient had not had the event by the end of follow-up, so the true event time is only known to be later.", "The last observation is a lower bound, not the event time.", "Easy"),
+      ("Which assumption about censoring do standard survival methods make?", "That censoring is independent of the event time given the covariates.", "Informative censoring makes the estimates biased.", "Hard")]),
+    ("Hazard Function", SV, ("hazard rate", "hazard ratio", "hazard ratios", "baseline hazard", "cumulative hazard", "instantaneous hazard"), [PR, CA], "Intermediate",
+     "The instantaneous rate at which the event occurs at time t for a subject who has survived until t.",
+     ("Survival analysis with lifelines", "https://lifelines.readthedocs.io/en/latest/Survival%20Analysis%20intro.html", 2),
+     [("What does the hazard function h(t) give?", "The event rate at time t among subjects who have survived until t.", "It is conditional on survival so far, unlike the density of event times.", "Medium"),
+      ("How are the hazard function and the survival function related?", "S(t) = exp(-integral of h(u) from 0 to t).", "The survival function is the exponential of the negative cumulative hazard.", "Hard")]),
+    ("Cox Proportional Hazards Model", SV, ("Cox model", "Cox regression", "proportional hazards model", "proportional hazard model", "Cox proportional hazard", "proportional hazards regression"), [ST, PR, OP], "Advanced",
+     "A semi-parametric survival model in which covariates multiply an unspecified baseline hazard by exp(beta x), fitted by maximising the partial likelihood.",
+     ("Survival regression with lifelines", "https://lifelines.readthedocs.io/en/latest/Survival%20Regression.html", 3),
+     [("What does the Cox model assume about the hazards of two subjects?", "Their ratio is constant over time (proportional hazards).", "Covariates scale the baseline hazard by a factor that does not depend on t.", "Medium"),
+      ("Why can the Cox model be fitted without specifying the baseline hazard?", "The partial likelihood depends only on the ordering of events and the covariates, so the baseline hazard cancels.", "That is the point of Cox's partial likelihood.", "Hard")]),
+    ("Partial Likelihood", SV, ("Cox partial likelihood", "partial log-likelihood", "partial log likelihood"), [PR, CA, OP], "Advanced",
+     "The likelihood of Cox's model that multiplies, over each observed event, the chance that this subject is the one to have it among those still at risk; the baseline hazard cancels.",
+     ("Survival regression with lifelines", "https://lifelines.readthedocs.io/en/latest/Survival%20Regression.html", 2),
+     [("Over which subjects is each factor of the Cox partial likelihood normalised?", "Those still at risk at the time of that event.", "Each factor is the chance that the subject who had the event was the one among the risk set.", "Hard"),
+      ("Do censored subjects contribute a factor to the partial likelihood?", "No factor of their own, but they stay in the risk set until they are censored.", "Only observed events give factors.", "Hard")]),
+    ("Concordance Index", SV, ("C-index", "c index", "concordance statistic", "Harrell's C", "c-statistic"), [ST, PR], "Intermediate",
+     "The share of comparable pairs of subjects in which the one with the higher predicted risk has the earlier event; 0.5 is chance and 1 is a perfect ordering.",
+     ("Evaluating survival models", "https://lifelines.readthedocs.io/en/latest/Survival%20Analysis%20intro.html", 1),
+     [("What does a concordance index of 0.5 mean?", "The model orders pairs no better than chance.", "1.0 is a perfect ordering and 0.5 a coin flip.", "Easy"),
+      ("Why are some pairs of subjects not comparable in the concordance index?", "When the earlier time is censored, the true order of the two events is unknown.", "Only pairs whose order is certain count.", "Hard")]),
 ]
 
 # Concepts that are also everyday words: a bare mention counts only where the text is technical (see Concept in concept_registry).
@@ -239,12 +271,21 @@ AMBIGUOUS = {
     "Large Language Model": ((r"large language models?", r"\bllms?\b", r"(?:bert|gpt)[- ]?\d", r"\b(?:bert|gpt)\b (?:model|architecture|pre-?train|fine-?tun|encoder|decoder)", r"language models? (?:pre-?train|fine-?tun|scal|with \d)"),
                              (r"transformer", r"neural", r"pre-?train", r"\btokens?\b", r"attention", r"billion parameters", r"fine-?tun", r"perplexity|benchmark")),
     # "CLIP" alone is not an alias of Contrastive Language-Image Pretraining: PPO papers "clip the ratio" and many papers "clip the gradient".
+    # Survival-analysis words are everyday words of other fields (a hazard at work, moral hazard, the censorship of the press, a seedling's survival). Each counts only in one of its survival phrases or beside survival
+    # evidence of its own (never the bare word "survival" or "hazard"), which is what a workplace, press or ecology paper lacks.
+    "Censoring": ((r"(?:right|left|interval)[- ]censor(?:ed|ing)", r"censored (?:observations?|data|survival|patients|subjects|times?|events?)", r"censoring (?:time|times|mechanism|distribution|indicator|rate)", r"(?:independent|informative|non-?informative) censoring"),
+                  (r"time-to-event", r"kaplan", r"\bcox\b", r"hazard (?:rate|function|ratio)", r"survival (?:analysis|function|curves?|times?|models?|data)", r"event times?", r"proportional hazards")),
+    "Hazard Function": ((r"(?:baseline|cumulative|instantaneous|proportional|partial) hazards?\b", r"hazard (?:ratios?|rates?)\b", r"hazard function\W+h\(t\)"),
+                        (r"time-to-event", r"kaplan", r"\bcox\b", r"censor(?:ed|ing)", r"survival (?:analysis|function|curves?|times?|models?|data)", r"event times?", r"proportional hazards")),
     "AI Alignment": ((r"ai alignment", r"alignment (?:problem|research|tax)", r"value alignment", r"aligned with human (?:values|intent)"),
                      (r"language models?", r"human feedback", r"reward", r"safety", r"preferences?")),
 }
 
 # Aliases of an expansion concept that count only with one of these cues close by (see Concept.alias_context): "chunk size" is also the size of the prompt pieces a
 # long-context model pre-fills, which has nothing to do with splitting documents for retrieval.
+# Ambiguous concepts that only their own cues corroborate, not the shared machine-learning vocabulary (a survival paper's "censoring" is not made technical by the word "neural" nor an ecologist's by "model").
+OWN_CONTEXT = {"Censoring", "Hazard Function"}
+
 ALIAS_CONTEXT = {
     "Document Chunking": ((("chunk size",), (r"retriev\w*", r"embedd?\w*", r"\brag\b", r"vector (?:store|database|index)", r"passages?", r"documents?", r"corpus|corpora", r"knowledge base")),),
 }

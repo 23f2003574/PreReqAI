@@ -914,6 +914,68 @@
       "status": "provisional",
       "source": "ConceptRelationshipBuilder.RELATIONSHIPS, merged into this graph on 19 Dec 2026 (reviewed by the maintainers' engineering, no domain-expert review)",
       "rationale": "PPO is a policy-gradient method with a clipped objective."
+    },
+    {
+      "concept": "Partial Likelihood",
+      "needs": [
+        "Maximum Likelihood Estimation"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "curated by maintainers on 27 Dec 2026 (engineering review only, no domain-expert review)",
+      "rationale": "The partial likelihood is the likelihood of Cox's model with the baseline hazard left out; maximising it is the same idea as maximum likelihood estimation."
+    },
+    {
+      "concept": "Cox Proportional Hazards Model",
+      "needs": [
+        "Survival Analysis",
+        "Hazard Function",
+        "Maximum Likelihood Estimation"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "curated by maintainers on 27 Dec 2026 (engineering review only, no domain-expert review)",
+      "rationale": "The Cox model is a survival model (a model of the hazard function, covariates scaling a baseline hazard) fitted by maximising a likelihood, the partial likelihood."
+    },
+    {
+      "concept": "Hazard Function",
+      "needs": [
+        "Survival Analysis"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "curated by maintainers on 27 Dec 2026 (engineering review only, no domain-expert review)",
+      "rationale": "The hazard function is defined for the time-to-event outcome that survival analysis studies."
+    },
+    {
+      "concept": "Censoring",
+      "needs": [
+        "Survival Analysis"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "curated by maintainers on 27 Dec 2026 (engineering review only, no domain-expert review)",
+      "rationale": "Censoring is the incomplete observation of event times that survival analysis exists to handle."
+    },
+    {
+      "concept": "Concordance Index",
+      "needs": [
+        "Survival Analysis"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "curated by maintainers on 27 Dec 2026 (engineering review only, no domain-expert review)",
+      "rationale": "The concordance index scores a survival model's ordering of event times, so the survival setting is assumed."
+    },
+    {
+      "concept": "Survival Analysis",
+      "needs": [
+        "Maximum Likelihood Estimation"
+      ],
+      "kind": "curated",
+      "status": "provisional",
+      "source": "curated by maintainers on 27 Dec 2026 (engineering review only, no domain-expert review)",
+      "rationale": "Survival models are fitted by maximising a likelihood in which censored subjects enter through the chance of surviving past their last follow-up."
     }
   ],
   "presupposed_edges": [
