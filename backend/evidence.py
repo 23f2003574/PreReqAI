@@ -332,8 +332,12 @@ def verify_table_row(paper, passage):
     pages = {page.page_number: _flat(page.text) for page in getattr(paper, "pages", []) or []}
     text = pages.get(passage.get("page_number"))
     known = {t.label for t in getattr(paper, "tables", []) or []}
-    text = text.replace("\u2212", "-") if text else text  # a table prints its minus signs as U+2212 and the page text may use a hyphen, or the other way round
-    return text is not None and passage.get("table") in known and all(_flat(cell).replace("\u2212", "-") in text for cell in passage.get("cells", []))
+
+    def tidy(value):  # a minus is written as U+2212 or a hyphen, and an interval as "(0.814,0.821)" or "(0.814, 0.821)": the same figures
+        return re.sub(r"\s*([,()\[\]])\s*", r"\1", value.replace("\u2212", "-"))
+
+    text = tidy(text) if text else text
+    return text is not None and passage.get("table") in known and all(tidy(_flat(cell)) in text for cell in passage.get("cells", []))
 
 
 def build_evidence(paper, limit=MAX_PER_CONCEPT):

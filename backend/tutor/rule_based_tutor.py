@@ -854,7 +854,7 @@ class RuleBasedTutor(BaseTutor):
             pairs = [p for p in pairs if _qualifier_words(p[0]) & wanted]
         if pairs:  # a cell with one value per sub-column ("standard CoT"): each value with its condition, never the two run together (27 Dec 2026)
             value = " and ".join(f"{number} ({condition})" for condition, number in pairs)
-        elif len(str(value).split()) > 1:
+        elif len(str(value).split()) > 1 and _cell_number(value) is None:
             value = f"{len(str(value).split())} values, {', '.join(str(value).split())}, whose sub-columns the table extraction could not identify"
         setting = f" ({setting_note})" if setting_note else ""
         return f"{value}: Table {row.get('table')} (page {row.get('page_number')}), row {label}, column {column}{setting}. The row reads: “{row['sentence']}”"
@@ -870,6 +870,7 @@ class RuleBasedTutor(BaseTutor):
         settings = {"cot": "CoT", "standard": "standard", "extcalc": "+ ext. calc"}
         asked_settings = [settings[w] for w in _qualifier_words(question) if w in settings]
         by_table: dict = {}
+        unread: dict = {}  # (table, benchmark) -> the names whose cell holds figures that are not one number: a ranking says that it leaves them out
         for row in every:
             cells, headers = row.get("cells") or [], row.get("headers") or []
             values = cells[1:] if len(cells) == len(headers) + 1 else cells if len(cells) == len(headers) else []
@@ -885,8 +886,17 @@ class RuleBasedTutor(BaseTutor):
                 if not pairs and _cell_number(value) is not None:
                     setting = in_header.group(1) if in_header else ({"chain of thought": "CoT"}.get(own.group(1), own.group(1)) if own else "")
                     found = [(setting, float(_cell_number(value) or 0), str(value).strip())]
+                if not found and re.search(r"\d", str(value)):
+                    unread.setdefault((row.get("table"), column), []).append(model)
                 for setting, number, shown in found:
                     by_table.setdefault((row.get("table"), column), {}).setdefault(model, {})[setting] = (number, row, shown)
+        def label_of(row):
+            return key(re.sub(r"\s*\([^)]*\)$", "", row.get("row_label") or ""))
+
+        for table in {t for t, _ in by_table}:  # a table of settings ("Hyper-parameters") ranks a model only when the question names one of its rows: "best on WHAS" is about the results table, not the dropout row of the settings (27 Dec 2026)
+            mine = [r for r in every if r.get("table") == table]
+            if mine and _SETTINGS_CAPTION.search(str(mine[0].get("sentence") or "")[:160]) and not any(label_of(r) and f" {label_of(r)} " in asked for r in mine):
+                by_table = {k: v for k, v in by_table.items() if k[0] != table}
         if not by_table and not superlative.group("most"):  # a table with a benchmark per row and a model per column (a "WHAS" row, "RSF" and "DeepSurv" columns): the models are the headers (26 Dec 2026)
             for row in every:
                 label = re.sub(r"\s*\([^)]*\)$", "", row.get("row_label") or "").strip()
@@ -894,7 +904,11 @@ class RuleBasedTutor(BaseTutor):
                 if not key(label) or f" {key(label)} " not in asked or len(cells) not in (len(headers), len(headers) + 1) or _GENERIC_HEADER.match(key(label)):
                     continue
                 for header, value in zip(headers[1:] if len(cells) == len(headers) else headers, cells[1:]):
-                    if key(header) and not _GENERIC_HEADER.match(key(header)) and _cell_number(value) is not None:
+                    if not key(header) or _GENERIC_HEADER.match(key(header)):
+                        continue
+                    if _cell_number(value) is None and re.search(r"\d", str(value)):
+                        unread.setdefault((row.get("table"), label), []).append(header)
+                    elif _cell_number(value) is not None:
                         by_table.setdefault((row.get("table"), label), {}).setdefault(header, {})[""] = (float(_cell_number(value) or 0), row, str(value).strip())
         if not by_table:
             if superlative.group("most") and asked_settings:  # "Which model benefits most from chain of thought?": the answer differs by benchmark, so ask which (26 Dec 2026)
@@ -937,6 +951,8 @@ class RuleBasedTutor(BaseTutor):
             for setting, (number, row, shown) in values.items():
                 if not asked_settings or setting in asked_settings:
                     groups.setdefault(setting, []).append((number, m, row, shown))
+        ranked = {m for listed in groups.values() for _, m, _, _ in listed}
+        left_out = [name for name in dict.fromkeys(unread.get((table, column), [])) if name not in ranked]  # a model with a readable figure in another of its rows is ranked by that one
         if not groups:
             return f"Table {table} gives no {_plain(column)} figure under {', '.join(asked_settings)}, so I cannot say which model is {'best' if pick is max else 'lowest'} there."
         sentences = []
@@ -949,7 +965,10 @@ class RuleBasedTutor(BaseTutor):
             who = " and ".join(_plain(m) for m, _ in winners)
             where = f" with {setting}" if setting else ""
             sentences.append(f"{who} {'are tied' if len(winners) > 1 else 'is'} {'highest' if pick is max else 'lowest'}{(' (' + ('best' if superlative.group('best') else 'worst') + ', as lower is better here)') if flipped else ''} on {_plain(column)}{where} in Table {table} (page {page}), "
-                             f"at {shown}, among the {len(listed)} models it lists.")
+                             f"at {shown}, among the {len(listed)} {'entries I could read' if left_out else 'models it lists'}.")
+        if left_out:
+            names = ", ".join(_plain(name) for name in left_out)
+            sentences.append(f"Not ranked, because the cell is not a single number: {names}. Check the table before relying on this order.")
         return " ".join(sentences)
 
     @staticmethod
@@ -1536,6 +1555,8 @@ def _lower_is_better(column, sample):
 
 
 def _shown_figure(number):
+    if 0 < abs(number) < 1:  # a gap of 0.002 between two scores is not 0
+        return f"{number:.3g}"
     return f"{number:.2f}".rstrip("0").rstrip(".")
 
 
@@ -1554,6 +1575,10 @@ _YES_NO = re.compile(r"^\s*(?:does|do|did|is|are|was|were|has|have|can|could)\b"
 _LOWER_WORDS = re.compile(r"\b(?:lower|worse|behind|below|less)\b", re.IGNORECASE)
 
 
+_SETTINGS_CAPTION = re.compile(r"hyper-?\s?parameters?|\bsettings\b|configuration", re.IGNORECASE)
+_LOWER_IS_ASKED = re.compile(r"\b(?:lower|higher|smaller|larger|greater|less|more|below|above)\b", re.IGNORECASE)  # the question names the direction itself
+
+
 def _verdict_told(question, numbers, names, spoken, key):
     """"Yes. " or "No. " for a yes-or-no comparison of two table figures ("Does Mixtral beat LLaMA 2 70B on MMLU?", "Is Mistral 7B lower than Mixtral on MMLU?"): the model the question names
     first is the subject, and it is asked to be higher unless the question says lower or behind. '' for any other question (29 Dec 2026)."""
@@ -1566,7 +1591,11 @@ def _verdict_told(question, numbers, names, spoken, key):
     mine, other = numbers[subject][0], numbers[1 - subject][0]
     if mine == other:
         return "No, they are tied. "
-    return "Yes. " if (mine < other if _LOWER_WORDS.search(question) else mine > other) else "No. "
+    row, header = numbers[subject][1], numbers[subject][2]
+    column = header if names[subject] != _plain(header) else row.get("row_label") or ""
+    judged = not _LOWER_IS_ASKED.search(question) and _lower_is_better(re.sub(r"\s*\([^)]*\)$", "", column).strip(), row.get("sentence") or "")
+    wants_lower = bool(_LOWER_WORDS.search(question)) != judged  # "better" on an error or FID column asks for the smaller figure, "worse" for the larger one
+    return ("Yes" if (mine < other if wants_lower else mine > other) else "No") + (" (lower is better here). " if judged else ". ")
 
 
 def _condition_cells(found):
@@ -1652,10 +1681,22 @@ def _flat_text(text):
     return " ".join(re.sub(r"-\n(?=\w)", "-", str(text)).split())
 
 
+_FIGURE = r"[-+]?\d+(?:\.\d+)?"
+_INTERVAL = rf"[(\[]\s*{_FIGURE}\s*(?:,|\u2013|-|to)\s*{_FIGURE}\s*[)\]]"
+_SPREAD = re.compile(rf"\s*(?:{_INTERVAL}|(?:\u00b1|\+/-)\s*\d+(?:\.\d+)?)$")
+_SCIENTIFIC = re.compile(rf"^({_FIGURE})(?:e|\s*[x\u00d7]\s*10\s*\^?\s*)([-+]?\d+)$", re.IGNORECASE)
+
+
 def _cell_number(value):
-    """The number a single-value cell holds ("70.6%" -> 70.6), None for an empty or multi-value cell."""
-    parts = str(value).replace("%", "").split()
-    return float(parts[0]) if len(parts) == 1 and re.fullmatch(r"[-+]?\d+(?:\.\d+)?", parts[0]) else None
+    """The number a single-value cell holds ("70.6%" -> 70.6, "2.922e-4", "0.643 (0.639,0.647)" and "71.2 \u00b1 0.3" by their estimate, "88.5*" without its mark), None for an empty or multi-value cell."""
+    text = str(value).replace("\u2212", "-").replace("%", "").strip().strip("*\u2020\u2021\u00a7").strip()
+    text = _SPREAD.sub("", text).strip("*\u2020\u2021\u00a7 ")
+    if re.fullmatch(r"[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?", text):
+        text = text.replace(",", "")
+    scientific = _SCIENTIFIC.match(text)
+    if scientific:
+        return float(f"{scientific.group(1)}e{scientific.group(2)}")
+    return float(text) if re.fullmatch(_FIGURE, text) else None
 
 
 # The benchmark names a paper's table abbreviates in its headers (Mixtral's Table 2: HellaS, WinoG, Arc-e, Arc-c, NQ, TriQA, HumanE), by the header as `key` writes it (29 Dec 2026).
