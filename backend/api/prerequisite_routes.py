@@ -1,4 +1,5 @@
 import json
+import re
 import math
 import os
 import tempfile
@@ -74,9 +75,12 @@ def _hide_server_path(outcome: dict, temp_path: str, name: str) -> dict:
 
                 if isinstance(holder.get(key), str):
 
-                    holder[key] = holder[key].replace(temp_path, name)
+                    holder[key] = _SERVER_PATH.sub("<path>", holder[key].replace(temp_path, name))  # any other file path a library names is the server's, not the client's (code scanning alert 2, 28 Dec 2026)
 
     return outcome
+
+
+_SERVER_PATH = re.compile(r"(?<![\w:/.])(?!/api/)(?:[A-Za-z]:\\|/)(?:[\w.\-]+[/\\])+[\w.\-]+")  # an absolute path of at least two parts; a URL's "//host/path" and a bare "/api/..." route are not matched
 
 
 # The platform words known/studied warnings with these names; an HTTP client sent form fields, not command-line flags.

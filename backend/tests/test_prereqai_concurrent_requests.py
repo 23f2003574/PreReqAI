@@ -44,5 +44,6 @@ def test_other_requests_are_served_while_an_analysis_is_running(monkeypatch):
     status, longest_stall, uploaded = asyncio.run(scenario())
 
     assert status == 404
-    assert longest_stall < ANALYSIS_SECONDS / 2, f"the event loop was blocked for {longest_stall:.2f}s by the analysis"
+    # A slow CI runner stalls the loop a little (0.36 s was seen on py3.10); an analysis that really blocks it stalls it for the whole ANALYSIS_SECONDS.
+    assert longest_stall < ANALYSIS_SECONDS * 0.75, f"the event loop was blocked for {longest_stall:.2f}s by the analysis"
     assert uploaded.status_code == 200 and uploaded.json()["status"] == "success"

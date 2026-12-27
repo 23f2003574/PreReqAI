@@ -16,7 +16,7 @@ class NewConcept(StrictRequest):
 @router.get("")
 def list_custom_concepts():
     concepts, problem = custom_concepts.load()
-    return success_body("Custom Concepts", "custom_concepts", concepts=concepts, store=str(custom_concepts.store_path() or ""), warnings=[problem] if problem else [])
+    return success_body("Custom Concepts", "custom_concepts", concepts=concepts, warnings=[problem] if problem else [])
 
 
 @router.post("")
