@@ -4,7 +4,7 @@ import pytest
 pytest.importorskip("playwright.sync_api")
 from backend.tests.test_browser_web_workflow import analyse, browser, server  # noqa: E402,F401  (the module's real-server launcher and fixtures)
 
-pytestmark = pytest.mark.prereqai
+pytestmark = pytest.mark.browser
 
 
 @pytest.fixture
