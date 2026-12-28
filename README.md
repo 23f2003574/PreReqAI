@@ -44,6 +44,21 @@ Leave it running and open <http://127.0.0.1:8000/> in your browser. Choose a PDF
 
 Next time, only the `cd`, `activate` and step 3 commands are needed.
 
+**4. Keep your analyses (optional)**
+
+By default, analyses are kept in memory and are lost when the server stops. To keep them, and what you already know, start the server with two folders set:
+
+```bash
+export PREREQAI_SESSION_DIR=~/prereqai-data/sessions
+export PREREQAI_PROFILE_DIR=~/prereqai-data/profiles
+python -m uvicorn backend.main:app --port 8000
+```
+
+- **fish:** `set -x PREREQAI_SESSION_DIR ~/prereqai-data/sessions`, and the same for `PREREQAI_PROFILE_DIR`
+- **Windows (PowerShell):** `$env:PREREQAI_SESSION_DIR = "$HOME\prereqai-data\sessions"`, and the same for `PREREQAI_PROFILE_DIR`
+
+The folders are created for you. On the page, type a name such as `me` under **Learner profile**, so it remembers what you know from one paper to the next.
+
 <details>
 <summary>If something goes wrong, or you want the HTTP API</summary>
 

@@ -518,8 +518,11 @@ class RuleBasedTutor(BaseTutor):
 
         done = RuleBasedTutor._studied(paper)
         hours = sum(step.estimated_hours for step in getattr(paper, "learning_plan", []) if step.concept not in done)
-        if hours:
-            parts.append(f"Preparation left: about {hours} hours.")
+        from backend import math_plan
+
+        maths = round(sum(step["estimated_hours"] for step in math_plan.paper_steps(paper) if step["concept"] not in done), 2)  # the plan and its calendar count the mathematics steps too
+        if hours or maths:
+            parts.append(f"Preparation left: about {round(hours + maths, 2):g} hours{f', {maths:g} of them on the mathematics its equations use' if maths else ''}.")
 
         readiness = getattr(paper, "readiness", None)
         if readiness is not None:

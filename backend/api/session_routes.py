@@ -66,6 +66,7 @@ def list_sessions():
     return {
         "status": "success",
         "sessions": sessions,
+        "saved": session_manager._directory() is not None,  # False: kept in memory only, so they are lost when the server stops
         "unreadable": session_manager.unreadable_ids(),  # saved files that cannot be read; DELETE /api/session/{id} removes one
     }
 
@@ -825,8 +826,7 @@ def ask_question(
     )
 
     if placeholder:
-        warnings = ["No tutoring model is configured in this release: the answer is a placeholder; "
-                    "supporting_concepts and supporting_sections show where the paper covers the question. "
+        warnings = ["No tutoring model is configured in this release, so the answer is a placeholder. "
                     + ANSWERABLE_HINT]
     elif any(str(getattr(response, "answer", "")).startswith(EXTRACTIVE_PREFIX) for response in responses):
         warnings = ["No tutoring model is configured in this release: this answer quotes passages of the paper that match your question; "
