@@ -8,26 +8,57 @@ Turns a research paper into a study plan. Give it a PDF, an arXiv link or a DOI 
 
 ## Quickstart
 
-Requires Python 3.10 or newer. From the repository root (on Windows, activate the environment with `.venv\Scripts\activate` instead of `source .venv/bin/activate`, and use `py -m venv .venv` if `python` is not found):
+You need Python 3.10 or newer ([download](https://www.python.org/downloads/)) and [Git](https://git-scm.com/downloads). No API key or account is needed, and nothing after the install needs the internet unless you give it an arXiv link or a DOI.
+
+**1. Download and install**
 
 ```bash
+git clone https://github.com/23f2003574/PreReqAI.git
+cd PreReqAI
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+```
 
-# First run: analyse the bundled sample paper (no API keys or network needed)
+The `activate` line depends on your shell:
+
+- **fish:** `source .venv/bin/activate.fish`
+- **Windows:** `.venv\Scripts\activate`
+- If `python` is not found, use `python3` (Linux, macOS) or `py` (Windows) for the `venv` line.
+
+**2. Try the bundled sample paper**
+
+```bash
 python -m backend.cli prerequisites analyze examples/prerequisites/sample-paper.pdf
 ```
 
 You should see `Analysed 'Attention Is All You Need (PreReqAI sample paper)'` with concept and
 prerequisite counts, and exit code 0. Add `--json` for the full report, or pass your own paper PDF.
 
-The same workflow over HTTP, with a web page at `http://127.0.0.1:8000/`:
+**3. Open the web page**
 
 ```bash
-uvicorn backend.main:app --port 8000
+python -m uvicorn backend.main:app --port 8000
+```
+
+Leave it running and open <http://127.0.0.1:8000/> in your browser. Choose a PDF or type an arXiv link, then press **Analyse paper**. Most papers take seconds; one with very dense plots can take a minute. Press Ctrl+C in the terminal to stop the server.
+
+Next time, only the `cd`, `activate` and step 3 commands are needed.
+
+<details>
+<summary>If something goes wrong, or you want the HTTP API</summary>
+
+- **`No module named fastapi` (or `backend`):** activate the environment again, and run the commands from the `PreReqAI` folder.
+- **`address already in use`:** use another port, for example `--port 8001`, and open that address.
+- **No concepts found:** the PDF may be a scan. Reading scans needs Tesseract; see [docs/usage.md](docs/usage.md).
+
+With the server running, the same analysis from a second terminal:
+
+```bash
 curl -F "paper=@examples/prerequisites/sample-paper.pdf;type=application/pdf" \
     http://127.0.0.1:8000/api/prerequisites/analyze
 ```
+
+</details>
 
 ## What it does
 
