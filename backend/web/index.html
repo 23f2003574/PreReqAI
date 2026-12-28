@@ -45,13 +45,16 @@
   svg.trajectory .band { fill: var(--chart-band); fill-opacity: var(--chart-band-opacity); stroke: none; } svg.trajectory .estimate { fill: none; stroke: var(--chart-line); stroke-width: 2; }
   svg.trajectory .right { fill: var(--chart-right); stroke: var(--card); stroke-width: 1; } svg.trajectory .wrong { fill: none; stroke: var(--chart-wrong); stroke-width: 2.5; stroke-linecap: round; }
   svg.trajectory .axis { stroke: var(--line); stroke-width: 1; } .legend svg { vertical-align: middle; }
+  #tour { position: fixed; right: 1rem; bottom: 1rem; z-index: 5; width: min(24rem, calc(100vw - 2rem)); margin: 0; border: 2px solid var(--accent); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+  #tour p { margin: .5rem 0; } #tour .actions button { margin: 0 .4rem 0 0; } #tour button.plain { background: none; color: var(--link); border: 1px solid var(--line); }
+  .tour-on { outline: 3px solid var(--accent); outline-offset: 4px; }
   @media (max-width: 520px) { main { padding: .5rem; } dl { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <main>
   <h1>PreReqAI</h1>
-  <p class="lead">Find out what to study before reading a research paper.</p>
+  <p class="lead">Find out what to study before reading a research paper. <button id="tourOpen" type="button" class="small">Take the tour</button></p>
 
   <section id="history" hidden>
     <h2>Resume an earlier analysis</h2>
@@ -196,6 +199,12 @@
     <div id="mydataMsg" role="status" aria-live="polite"></div>
   </section>
 </main>
+<section id="tour" role="region" aria-labelledby="tourTitle" hidden>
+  <p id="tourCount" class="meta"></p>
+  <h2 id="tourTitle" tabindex="-1"></h2>
+  <p id="tourText"></p>
+  <div class="actions"><button id="tourNext" type="button">Next</button><button id="tourBack" type="button" class="plain">Back</button><button id="tourSkip" type="button" class="plain">Skip tour</button></div>
+</section>
 <dialog id="authDialog" aria-labelledby="authTitle" aria-describedby="authWhy">
   <form id="authForm" method="dialog">
     <h2 id="authTitle">Access token needed</h2>
@@ -1725,6 +1734,50 @@ $("consentGive").addEventListener("click", async function () {
   if (await consentCall("PUT", payload)) { $("consentAgree").checked = false; $("consentGive").disabled = true; }
 });
 $("consentWithdraw").addEventListener("click", function () { consentCall("DELETE"); });
+
+// The first-time tour opens by itself on every visit until the learner presses "Skip tour" or finishes it once (remembered in this browser); "Take the tour" opens it at any time. It never blocks the page.
+var TOUR_KEY = "prereqai.tour";
+var TOUR = [
+  ["Welcome to PreReqAI", "Give it a research paper and it tells you what to learn before reading it, in what order and for how long. This tour takes about a minute.", null],
+  ["Choose a paper", "Pick a PDF from your computer, or paste an arXiv link or DOI in the box below it.", "paper"],
+  ["Say what you already know", "Optional. Type subjects such as Linear Algebra, separated by commas, and they are left out of your plan.", "known"],
+  ["Press Analyse paper", "Most papers take seconds. Everything else on the page opens below this button when it is done.", "submit"],
+  ["Follow your study plan", "Subjects are listed in the order to learn them, with hours and links. Tick Studied as you finish each one. You can also plan to a deadline.", "plan"],
+  ["Ask about the paper", "Try \u201cWhat should I study first?\u201d. Answers come from the paper and built-in definitions; it says so when it cannot find one.", "tutor"],
+  ["Test yourself", "The practice quiz has questions on each subject. The short assessment above it checks your answers and adjusts your plan.", "quizpanel"],
+  ["Come back later", "Your analyses are listed at the top of the page. Press Resume to carry on with one. That is everything!", "history"]
+];
+var tourStep = 0;
+function tourSeen() { try { return localStorage.getItem(TOUR_KEY) === "done"; } catch (e) { return false; } }
+function tourMark(id) {
+  document.querySelectorAll(".tour-on").forEach(function (n) { n.classList.remove("tour-on"); });
+  var target = id && $(id);
+  if (!target || !target.getClientRects().length) return false;
+  target.classList.add("tour-on"); target.scrollIntoView({ block: "center" });
+  return true;
+}
+function showTour(step, focus) {
+  var item = TOUR[step], last = step === TOUR.length - 1;
+  tourStep = step;
+  $("tour").hidden = false;
+  var shown = tourMark(item[2]);
+  $("tourCount").textContent = "Tour: " + (step + 1) + " of " + TOUR.length;
+  $("tourTitle").textContent = item[0];
+  $("tourText").textContent = item[1] + (item[2] && !shown ? " (This part appears after you analyse a paper.)" : "");
+  $("tourNext").textContent = last ? "Finish" : step ? "Next" : "Start";
+  $("tourBack").hidden = step === 0; $("tourSkip").hidden = last;
+  if (focus) $("tourTitle").focus({ preventScroll: true });
+}
+function closeTour() {
+  try { localStorage.setItem(TOUR_KEY, "done"); } catch (e) { /* storage unavailable: the tour opens again next time */ }
+  tourMark(null); $("tour").hidden = true; $("tourOpen").focus({ preventScroll: true });
+}
+$("tourOpen").addEventListener("click", function () { showTour(0, true); });
+$("tourNext").addEventListener("click", function () { if (tourStep === TOUR.length - 1) { closeTour(); window.scrollTo(0, 0); } else showTour(tourStep + 1, true); });
+$("tourBack").addEventListener("click", function () { showTour(tourStep - 1, true); });
+$("tourSkip").addEventListener("click", closeTour);
+$("tour").addEventListener("keydown", function (event) { if (event.key === "Escape") closeTour(); });
+if (!tourSeen()) showTour(0, false);
 </script>
 </body>
 </html>

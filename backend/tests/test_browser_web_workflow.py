@@ -67,6 +67,16 @@ def browser():
             instance = playwright.chromium.launch(args=["--no-sandbox"], **({"executable_path": path} if path else {}))
         except PlaywrightError as error:
             pytest.skip(f"no Chromium available ({str(error).splitlines()[0]}); run `python -m playwright install chromium`")
+        # these tests are about the page itself: each context starts as a learner who has already skipped the tour (the tour has its own tests)
+        plain = instance.new_context
+
+        def toured(**options):
+            context = plain(**options)
+            context.add_init_script("try { localStorage.setItem('prereqai.tour', 'done'); } catch (e) {}")
+            return context
+
+        instance.new_context, instance.new_page = toured, lambda **options: toured(**options).new_page()
+        instance.untoured_context = plain
         yield instance
         instance.close()
 

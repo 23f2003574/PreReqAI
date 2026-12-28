@@ -42,6 +42,8 @@ python -m uvicorn backend.main:app --port 8000
 
 Leave it running and open <http://127.0.0.1:8000/> in your browser. Choose a PDF or type an arXiv link, then press **Analyse paper**. Most papers take seconds; one with very dense plots can take a minute. Press Ctrl+C in the terminal to stop the server.
 
+A short tour opens on your first visit. **Skip tour** (or finishing it) stops it opening again; **Take the tour** at the top of the page brings it back. The terminal commands have one too: `python -m backend.cli prerequisites tour`.
+
 Next time, only the `cd`, `activate` and step 3 commands are needed.
 
 **4. Keep your analyses (optional)**

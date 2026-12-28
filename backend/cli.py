@@ -27,6 +27,7 @@ check_python_version()  # before the heavy imports below, which fail obscurely o
 from backend.generation_cli_parser import add_api_generation_parser
 from backend.version import __version__
 from backend.cli_common import EXIT_FAILURE, EXIT_OK, EXIT_USAGE  # noqa: F401
+from backend.cli_tour import offer_tour, run_tour
 from backend.cli_prerequisites import (
     add_prerequisites_parser,
     run_prerequisites_analyze,
@@ -322,6 +323,10 @@ def main(argv=None, facade=None, health_service=None, readiness_service=None) ->
     if args.command == "api-generation" and args.api_generation_command == "check":
         return _lazy("run_api_generation_check")(args)
 
+    if args.command == "prerequisites" and args.prerequisites_command == "tour":
+        return run_tour()
+    if args.command == "prerequisites" and args.prerequisites_command in ("analyze", "ask"):
+        offer_tour(args.as_json)
     if args.command == "prerequisites" and args.prerequisites_command == "analyze":
         return run_prerequisites_analyze(args)
     if args.command == "prerequisites" and args.prerequisites_command == "ask":

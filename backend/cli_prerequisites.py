@@ -100,6 +100,8 @@ def add_prerequisites_parser(subparsers):
     analyze.add_argument("--json", action="store_true", dest="as_json",
                          help="Print the workflow result envelope (status, stage, warnings, session_id, report, timings) as JSON")
     add_prerequisites_ask_parser(commands)
+    commands.add_parser("tour", help="A one-minute tour of these commands (type s to skip)", description="Shows what the prerequisites commands do, one step at a time. Nothing is analysed.",
+                        epilog="Example: python -m backend.cli prerequisites tour. Exit codes: 0 shown or skipped; 2 usage error.")
 
 
 def _print_tree(nodes, depth):
