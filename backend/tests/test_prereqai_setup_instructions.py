@@ -17,8 +17,15 @@ def test_quickstart_documents_activation_for_posix_and_windows():
     assert ".venv\\Scripts\\activate" in QUICKSTART
 
 
+def test_quickstart_starts_with_the_download_and_names_every_shell():
+    install = QUICKSTART.split("```bash", 1)[1].split("```", 1)[0]
+    assert install.index("git clone https://github.com/23f2003574/PreReqAI.git") < install.index("cd PreReqAI") < install.index("pip install")
+    assert "source .venv/bin/activate.fish" in QUICKSTART
+    assert "http://127.0.0.1:8000/" in QUICKSTART and "python -m uvicorn backend.main:app --port 8000" in QUICKSTART
+
+
 def test_every_file_the_quickstart_names_exists():
-    first_steps = QUICKSTART.split("```bash", 2)[1].split("```", 1)[0]  # the setup block; later examples use placeholder names such as paper.pdf
+    first_steps = "".join(block.split("```", 1)[0] for block in QUICKSTART.split("```bash")[1:3])  # the install block and the sample-paper block
     named = re.findall(r"(?:-r |analyze )([\w./-]+\.(?:txt|pdf))", first_steps)
     assert {"requirements.txt", "examples/prerequisites/sample-paper.pdf"} <= set(named)
     assert all((ROOT / path).is_file() for path in named), named

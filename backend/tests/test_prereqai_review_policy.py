@@ -92,7 +92,8 @@ def test_sparse_evidence_is_reviewed_earlier_than_the_forecast_lapse():
     assert all(c["review_by"] <= c["due"] for c in sparse.values())
 
 
-def test_the_review_api_schedule_and_calendar_show_one_plan(tmp_path):
+def test_the_review_api_schedule_and_calendar_show_one_plan(tmp_path, monkeypatch):
+    monkeypatch.setattr(spaced_review, "now", lambda: NOW)  # the answers are dated from NOW: against the real clock they fell overdue on 28 Dec 2026, more than two reviews a day can place in time
     path = tmp_path / "me.json"
     learner_profile.save(path, [], [], _profile(4, days_ago=1))
     schedule, problem = learner_profile.review_schedule(path, None, 2, 90)
