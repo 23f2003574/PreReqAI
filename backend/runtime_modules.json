@@ -307,6 +307,7 @@
 "backend/cli_api_generation.py",
 "backend/cli_common.py",
 "backend/cli_prerequisites.py",
+"backend/cli_tour.py",
 "backend/compilation_plan/__init__.py",
 "backend/compilation_plan/models.py",
 "backend/compilation_plan/service.py",

@@ -110,7 +110,7 @@ def test_the_calendar_shows_feasibility_dates_a_download_link_and_missed_work(br
     page.wait_for_function("document.querySelector('#calendarMsg').innerText.includes('study days')")
     assert "more a day" in page.locator("#calendarMsg").inner_text()  # a deadline too close to finish: the extra daily hours are named
     assert page.locator("#icsLink").is_visible() and "calendar.ics" in page.get_attribute("#icsLink", "href")
-    sid = page.evaluate("localStorage.getItem(Object.keys(localStorage)[0])")
+    sid = page.evaluate("localStorage.getItem('prereqai.session')")
     long_ago = (datetime.now(timezone.utc) - timedelta(days=10)).strftime("%Y-%m-%d")
     assert page.evaluate("async ([sid, d]) => (await fetch('/api/session/' + sid + '/plan-start?date=' + d, {method: 'POST'})).status", [sid, long_ago]) == 200
     page.reload()
