@@ -151,7 +151,7 @@ class RuleBasedTutor(BaseTutor):
             ("metadata", lambda: self._paper_metadata_answer(paper, question)),
             ("citation", lambda: self._citation_answer(paper, question)),
             ("section", lambda: self._section_answer(paper, question)),
-            ("table", lambda: self._table_value_answer(paper, question)),
+            ("table", lambda: self._table_value_answer(paper, question) or self._table_word_answer(paper, question)),
             ("built_in", lambda: self._built_in_answer(paper, context, question)),
             ("overview", lambda: self._overview_answer(paper, question)),
             ("plan", lambda: self._study_plan_answer(_adapted_paper(paper, session), question)),
@@ -584,6 +584,34 @@ class RuleBasedTutor(BaseTutor):
         return "From the paper's first page: " + "; ".join(parts) + "."
 
     @staticmethod
+    def _table_word_answer(paper, question):
+        """A setting held as a word ("What optimizer was used for WHAS?" -> "adam"): the cell of a settings table whose row and column the question both names in full. '' for any other question, a comparison or a ranking included."""
+        from backend.evidence import table_row_passages, verify_table_row
+
+        def key(text):
+            return " ".join(re.findall(r"[a-z0-9]+", str(text).lower()))
+
+        if _TABLE_SUPERLATIVE.search(question) or _TABLE_COMPARISON.search(question) or _TABLE_DIFFERENCE.search(question) or _YES_NO.match(question):
+            return ""
+        asked = f" {key(question)} "
+        found = {}
+        for row in table_row_passages(paper, words=True):
+            label, headers, cells = row.get("row_label") or "", row.get("headers") or [], row.get("cells") or []
+            if not key(label) or f" {key(label)} " not in asked or not _SETTINGS_CAPTION.search(str(row.get("sentence") or "")[:160]) or len(cells) not in (len(headers), len(headers) + 1):
+                continue
+            for header, value in zip(headers[1:] if len(cells) == len(headers) else headers, cells[1:]):
+                if key(header) and f" {key(header)} " in asked and re.search(r"[A-Za-z]", str(value)) and not re.search(r"\d", str(value)) and verify_table_row(paper, row):
+                    found[(row.get("table"), label, header)] = (len(key(header)), row, header, value)
+        if not found:
+            return ""
+        longest = max(size for size, *_ in found.values())  # "Sim Linear" and not a column "Linear" of the same name
+        best = [entry for entry in found.values() if entry[0] == longest]
+        if len(best) != 1:
+            return ""
+        _, row, header, value = best[0]
+        return f"{value}: Table {row['table']} (page {row['page_number']}), row {_plain(row['row_label'])}, column {_plain(header)}."
+
+    @staticmethod
     def _table_value_answer(paper, question):
         """A results-table figure asked of a named row and column (26 Dec 2026): "What does Mixtral 8x7B score on MMLU?" -> Table 2's row "Mixtral 8x7B", column "MMLU": 70.6%. Both the row's
         label and the column's header must be named in the question (as whole words, a model's size included, so "LLaMA 2 7B" is not "LLaMA 2 70B"); a table given the other way round (a benchmark per
@@ -895,7 +923,7 @@ class RuleBasedTutor(BaseTutor):
 
         for table in {t for t, _ in by_table}:  # a table of settings ("Hyper-parameters") ranks a model only when the question names one of its rows: "best on WHAS" is about the results table, not the dropout row of the settings (27 Dec 2026)
             mine = [r for r in every if r.get("table") == table]
-            if mine and _SETTINGS_CAPTION.search(str(mine[0].get("sentence") or "")[:160]) and not any(label_of(r) and f" {label_of(r)} " in asked for r in mine):
+            if mine and _SETTINGS_CAPTION.search(str(mine[0].get("sentence") or "")[:160]) and _holds_settings(mine) and not any(label_of(r) and f" {label_of(r)} " in asked for r in mine):
                 by_table = {k: v for k, v in by_table.items() if k[0] != table}
         if not by_table and not superlative.group("most"):  # a table with a benchmark per row and a model per column (a "WHAS" row, "RSF" and "DeepSurv" columns): the models are the headers (26 Dec 2026)
             for row in every:
@@ -1576,6 +1604,14 @@ _LOWER_WORDS = re.compile(r"\b(?:lower|worse|behind|below|less)\b", re.IGNORECAS
 
 
 _SETTINGS_CAPTION = re.compile(r"hyper-?\s?parameters?|\bsettings\b|configuration", re.IGNORECASE)
+_SETTING_LABEL = re.compile(r"optimi[sz]er|activation|dropout|learning ?rate|\blr\b|batch|epochs?\b|layers?\b|nodes?\b|hidden|momentum|decay|\breg\b|regulari[sz]ation|warm-?up|\bseed\b|temperature|\bsteps?\b", re.IGNORECASE)
+
+
+def _holds_settings(rows):
+    """Whether a table's rows are settings (Dropout, Momentum), and not models compared "under different hyper-parameter settings" whose scores can be ranked."""
+    return 2 * sum(bool(_SETTING_LABEL.search(row.get("row_label") or "")) for row in rows) >= len(rows)
+
+
 _LOWER_IS_ASKED = re.compile(r"\b(?:lower|higher|smaller|larger|greater|less|more|below|above)\b", re.IGNORECASE)  # the question names the direction itself
 
 

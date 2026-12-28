@@ -75,12 +75,13 @@ def _hide_server_path(outcome: dict, temp_path: str, name: str) -> dict:
 
                 if isinstance(holder.get(key), str):
 
-                    holder[key] = _SERVER_PATH.sub("<path>", holder[key].replace(temp_path, name))  # any other file path a library names is the server's, not the client's (code scanning alert 2, 28 Dec 2026)
+                    holder[key] = _SERVER_PATH.sub("<path>", _QUOTED_PATH.sub(r"\g<quote><path>\g<quote>", holder[key].replace(temp_path, name)))  # any other file path a library names is the server's, not the client's (code scanning alert 2, 28 Dec 2026)
 
     return outcome
 
 
-_SERVER_PATH = re.compile(r"(?<![\w:/.])(?!/api/)(?:[A-Za-z]:\\|/)(?:[\w.\-]+[/\\])+[\w.\-]+")  # an absolute path of at least two parts; a URL's "//host/path" and a bare "/api/..." route are not matched
+_QUOTED_PATH = re.compile(r"(?P<quote>['\"])(?!/api/)(?:[A-Za-z]:\\|/)[^'\"\n]*[/\\][^'\"\n]*(?P=quote)")  # a quoted path is replaced whole, whatever its folder names hold
+_SERVER_PATH = re.compile(r"(?<![\w:/.])(?!/api/)(?:[A-Za-z]:\\|/)(?:(?:[\w.\-]+|[\w\-]+(?: [\w\-]+){1,3})[/\\])+[\w.\-]+")  # an absolute path of at least two parts; a URL's "//host/path" and a bare "/api/..." route are not matched
 
 
 # The platform words known/studied warnings with these names; an HTTP client sent form fields, not command-line flags.

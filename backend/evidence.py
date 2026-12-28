@@ -270,10 +270,11 @@ def _as_printed(cell, text):
     return match.group(0) if match else cell
 
 
-def table_row_passages(paper):
+def table_row_passages(paper, words=False):
     """One evidence passage per data row of every table whose rows were extracted: [{passage_id, sentence, page_number, section, concepts, kind="table_row", table, row_label, cells}]. `sentence` is
     "Table N (caption) row <label>: <column>: <value>; ..." built only from the extracted cells and the caption, so it is a stored text a citation can be checked against, and `cells` lists every cell value used.
-    `headers` are the table's column headers. A row with no number in it, a table without a label or a header row, and tables whose rows were not found (nothing is invented for them) give no passage. `verify_table_row` checks the cells against the page."""
+    `headers` are the table's column headers. A row with no number in it, a table without a label or a header row, and tables whose rows were not found (nothing is invented for them) give no passage. `verify_table_row` checks the cells against the page.
+    `words=True` gives only the rows without a number instead ("Optimizer | sgd | adam")."""
     passages = []
     printed = {page.page_number: _flat(page.text) for page in getattr(paper, "pages", []) or []}
     for table in getattr(paper, "tables", []) or []:
@@ -312,7 +313,7 @@ def table_row_passages(paper):
                 family = ""
             raw = row[0] if row else ""
             values = text_values or [(header[i] if i < len(header) and header[i] else f"column {i}", _DELTA.sub("", v) if conditions else v) for i, v in enumerate(row) if i and v]
-            if not label or not any(re.search(r"\d", v) for _, v in values):
+            if not label or not values or any(re.search(r"\d", v) for _, v in values) == words:
                 continue
             split = {h: list(zip(subheaders.get(h, []), v.split())) for h, v in values if len(v.split()) > 1 and len(v.split()) == len(subheaders.get(h, [])) and all(_NUMBER_CELL.match(x) for x in v.split())}
             text = f"Table {table.label} ({caption}) row {label}: " + "; ".join(f"{h} ({' / '.join(subheaders[h])}): {v}" if h in split else f"{h}: {v}" for h, v in values)
