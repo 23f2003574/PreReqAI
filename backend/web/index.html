@@ -875,6 +875,13 @@ function renderMastery() {
                               : el("p", "No questions answered yet.", "msg info"));
 }
 
+// Answers the learner marked themselves are counted but never scored, so no percentage is shown until an answer has been checked.
+function overallNote(entry) {
+  if (!entry.graded_attempts || entry.p_mastery === null || entry.p_mastery === undefined)
+    return "Overall on " + entry.concept + ": no mastery estimate yet, because answers you mark yourself are counted but not scored.";
+  return "Overall on " + entry.concept + ": mastery estimate " + Math.round(entry.p_mastery * 100) + "%, from " + entry.graded_attempts + " checked answer" + (entry.graded_attempts === 1 ? "" : "s") + ".";
+}
+
 // A round is one pass through all the questions of the topic the learner chose; the score is the learner's own "I knew it" answers in it, and the
 // server's per-concept mastery (the existing scoring) is shown beside it. Without a chosen topic there is no round, only mastery.
 function renderRound() {
@@ -883,7 +890,7 @@ function renderRound() {
     var entry = (state.quiz.concepts || []).filter(function (c) { return c.concept === r.concept; })[0];
     var done = el("div", null, "msg info");
     done.appendChild(el("p", "Round complete on " + r.concept + ": you knew " + r.knew + " of " + r.total + " question" + (r.total === 1 ? "" : "s") + "."));
-    if (entry) done.appendChild(el("p", "Overall on " + r.concept + ": " + Math.round(entry.mastery * 100) + "% knew after " + entry.attempts + " answers (" + entry.status.replace("_", " ") + ")."));
+    if (entry) done.appendChild(el("p", overallNote(entry)));
     var again = el("button", "Practise " + r.concept + " again", "small"); again.type = "button"; again.disabled = state.quizBusy;
     again.addEventListener("click", function () { state.round = null; $("quizConcept").value = r.concept; nextQuestion(); });
     done.appendChild(again); box.appendChild(done);

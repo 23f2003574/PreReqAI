@@ -48,3 +48,9 @@ def test_the_overview_counts_the_mathematics_steps_the_plan_counts(monkeypatch):
 
 def test_no_answer_shows_internal_field_names():
     assert "supporting_concepts and" not in (ROOT / "backend/api/session_routes.py").read_text(encoding="utf-8")
+
+
+def test_a_finished_round_of_self_marked_answers_shows_no_percentage():
+    assert "Math.round(entry.mastery * 100)" not in PAGE and "el(\"p\", overallNote(entry))" in PAGE
+    note = PAGE[PAGE.index("function overallNote(entry)"):PAGE.index("function renderRound()")]
+    assert note.index("!entry.graded_attempts") < note.index("no mastery estimate yet") < note.index("Math.round(entry.p_mastery * 100)")
