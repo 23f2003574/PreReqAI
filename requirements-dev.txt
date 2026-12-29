@@ -1,7 +1,7 @@
 # Everything needed to run the tests (python -m pytest backend/tests) on top of the runtime.
 -r requirements.txt
 pytest>=8.0.0
-httpx2>=2.5.0
+httpx2>=2.16.2
 reportlab>=4.0.0
 pytest-xdist>=3.5.0  # runs the PreReqAI release checks on all CPUs in CI (pytest -n auto --dist loadfile); a plain `pytest` still works without it being used
 ruff>=0.6  # the F-rule lint gate in CI (ruff.toml)
